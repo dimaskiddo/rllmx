@@ -2233,11 +2233,20 @@ func TestTheComboListShowsTheSmallestLimits(t *testing.T) {
 	if strings.Contains(body, "Math.max") {
 		t.Error("a limit is folded with Math.max, which promises more than a member serves")
 	}
-	if !strings.Contains(body, "seen") || !strings.Contains(body, "> 3") {
-		t.Error("a nested combo is followed with no visited set or depth bound")
-	}
 	if !strings.Contains(body, "compactTokens") {
 		t.Error("the limits are not written by the shared formatter")
+	}
+	// The walk over nested combos has one home, and it is bounded there: a
+	// visited set and a depth cut, read by the limits and the badges alike.
+	walk := methodBody(js, "leaves")
+	if walk == "" {
+		t.Fatal("combos.js has no leaves walk")
+	}
+	if !strings.Contains(walk, "seen") || !strings.Contains(walk, "> 3") {
+		t.Error("a nested combo is followed with no visited set or depth bound")
+	}
+	if !strings.Contains(body, "this.leaves(") {
+		t.Error("comboLimits does not read the shared walk")
 	}
 	page := readWeb(t, "static/pages/combos.html")
 	for _, want := range []string{"comboLimits(combo).context", "comboLimits(combo).output"} {
@@ -3722,5 +3731,64 @@ func TestOnlyAnAdminChecksForUpdates(t *testing.T) {
 	}
 	if !strings.Contains(page, `x-t="about.checkAdmin"`) {
 		t.Error("a standard user is not told only an administrator may check")
+	}
+}
+
+// A combo used as a member of another combo carries its members' capabilities
+// into the parent, in the edit rows, the chips and the card, so the badges a
+// combo shows on its own card follow it wherever it is named.
+func TestANestedComboShowsItsMembersCapabilities(t *testing.T) {
+	js := readWeb(t, "static/js/pages/combos.js")
+	for _, want := range []string{"leaves(", "comboCaps(combo)"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("combos.js lacks %q", want)
+		}
+	}
+	// The router resolves a combo before an alias, and the badges must agree.
+	capsAt := strings.Index(js, "capsOf(member) {")
+	if capsAt < 0 {
+		t.Fatal("combos.js has no capsOf")
+	}
+	body := js[capsAt:]
+	end := strings.Index(body, "\n  },")
+	if end < 0 {
+		t.Fatal("capsOf does not close")
+	}
+	body = body[:end]
+	combo, index := strings.Index(body, "this.combos"), strings.Index(body, "this.capsBy")
+	if combo < 0 || index < 0 || combo > index {
+		t.Error("capsOf does not read a combo before the model index")
+	}
+}
+
+// The suggest dialog opens with nothing typed and three models, so Accept stays
+// disabled until a name is given.
+func TestTheSuggestDialogOpensBlankWithThreeModels(t *testing.T) {
+	js := readWeb(t, "static/js/pages/combos.js")
+	start := strings.Index(js, "function emptySuggest()")
+	if start < 0 {
+		t.Fatal("combos.js has no emptySuggest")
+	}
+	body := js[start:]
+	if end := strings.Index(body, "\n}"); end >= 0 {
+		body = body[:end]
+	}
+	if !strings.Contains(body, "limit: 3") || !strings.Contains(body, `name: ""`) {
+		t.Errorf("the suggest form does not open blank with three models: %s", body)
+	}
+	if strings.Contains(body, "auto-recommended") {
+		t.Error("the suggest form still pre-fills a name")
+	}
+}
+
+// The custom model form lists its capabilities audio, vision, reasoning.
+func TestTheCustomModelFormListsAudioVisionReasoning(t *testing.T) {
+	page := readWeb(t, "static/pages/provider.html")
+	audio, vision, reasoning := strings.Index(page, `id="model-audio"`), strings.Index(page, `id="model-vision"`), strings.Index(page, `id="model-reasoning"`)
+	if audio < 0 || vision < 0 || reasoning < 0 {
+		t.Fatalf("the form lost a capability checkbox: audio %d, vision %d, reasoning %d", audio, vision, reasoning)
+	}
+	if !(audio < vision && vision < reasoning) {
+		t.Error("the checkboxes are not in the order Audio, Vision, Reasoning")
 	}
 }

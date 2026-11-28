@@ -381,16 +381,16 @@
       <label class="form-label" for="model-name" x-t="models.name"></label>
       <input class="form-control" id="model-name" x-bind:value="modelAdd.name" x-on:input="setField('modelAdd.name', $event)">
       <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="model-audio" x-bind:checked="modelAdd.audio" x-on:change="toggleModelAudio()">
+        <label class="form-check-label" for="model-audio" x-t="models.audio"></label>
+      </div>
+      <div class="form-check">
         <input class="form-check-input" type="checkbox" id="model-vision" x-bind:checked="modelAdd.vision" x-on:change="toggleModelVision()">
         <label class="form-check-label" for="model-vision" x-t="models.vision"></label>
       </div>
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="model-reasoning" x-bind:checked="modelAdd.reasoning" x-on:change="toggleModelReasoning()">
         <label class="form-check-label" for="model-reasoning" x-t="models.reasoning"></label>
-      </div>
-      <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="model-audio" x-bind:checked="modelAdd.audio" x-on:change="toggleModelAudio()">
-        <label class="form-check-label" for="model-audio" x-t="models.audio"></label>
       </div>
       <p class="rl-error" x-show="modelAdd.error" x-text="modelAdd.error"></p>
       <div class="rl-dialog-actions">

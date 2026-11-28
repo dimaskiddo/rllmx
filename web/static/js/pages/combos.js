@@ -18,7 +18,7 @@ function emptyForm() {
 }
 
 function emptySuggest() {
-  return { weights: Object.assign({}, emptyWeights), prompt: "", limit: 7, name: "auto-recommended", busy: false, error: "", models: [], tested: [], summary: {}, };
+  return { weights: Object.assign({}, emptyWeights), prompt: "", limit: 3, name: "", busy: false, error: "", models: [], tested: [], summary: {}, };
 }
 
 window.Alpine.data("combosPage", () => Object.assign({
@@ -165,9 +165,46 @@ window.Alpine.data("combosPage", () => Object.assign({
     await this.commitAdapter(before);
   },
 
-  // capsOf is the member's declared capabilities; a name the model list does not
-  // know is plain text until it does.
+  // leaves flattens a member list into the models it reaches, following a
+  // nested combo to the router's depth. A cycle is cut, and a name the model
+  // list does not know is kept as a leaf so the caller can still look it up.
+  leaves(models) {
+    const byName = {};
+    for (const c of this.combos) {
+      byName[c.name] = c;
+    }
+    const out = [];
+    const seen = {};
+    const reach = (members, depth) => {
+      if (depth > 3) {
+        return;
+      }
+      for (const member of members || []) {
+        const nested = member.indexOf("/") < 0 ? byName[member] : null;
+        if (nested) {
+          if (seen[member]) {
+            continue;
+          }
+          seen[member] = true;
+          reach(nested.models, depth + 1);
+          continue;
+        }
+        out.push(member);
+      }
+    };
+    reach(models, 1);
+    return out;
+  },
+
+  // capsOf is the member's declared capabilities; a combo carries the union of
+  // its own members, and a name the model list does not know is plain text
+  // until it does.
   capsOf(member) {
+    const combo = member.indexOf("/") < 0 ? this.combos.find((c) => c.name === member) : null;
+    if (combo) {
+      const caps = this.comboCaps(combo);
+      return caps.vision || caps.reasoning || caps.audio ? caps : null;
+    }
     return this.capsBy[member] || null;
   },
 
@@ -175,7 +212,7 @@ window.Alpine.data("combosPage", () => Object.assign({
   // them does.
   comboCaps(combo) {
     const out = { vision: false, reasoning: false, audio: false };
-    for (const member of combo.models || []) {
+    for (const member of this.leaves(combo.models)) {
       const caps = this.capsBy[member];
       if (!caps) {
         continue;
@@ -192,39 +229,20 @@ window.Alpine.data("combosPage", () => Object.assign({
   // combo is followed to the router's depth, and a name the model list does not
   // know is skipped rather than guessed.
   comboLimits(combo) {
-    const byName = {};
-    for (const c of this.combos) {
-      byName[c.name] = c;
-    }
     let context = 0;
     let output = 0;
-    const reach = (members, depth, seen) => {
-      if (depth > 3) {
-        return;
+    for (const member of this.leaves(combo.models)) {
+      const caps = this.capsBy[member];
+      if (!caps) {
+        continue;
       }
-      for (const member of members || []) {
-        const nested = byName[member];
-        if (member.indexOf("/") < 0 && nested) {
-          if (seen[member]) {
-            continue;
-          }
-          seen[member] = true;
-          reach(nested.models, depth + 1, seen);
-          continue;
-        }
-        const caps = this.capsBy[member];
-        if (!caps) {
-          continue;
-        }
-        if (caps.contextWindow > 0) {
-          context = context === 0 ? caps.contextWindow : Math.min(context, caps.contextWindow);
-        }
-        if (caps.maxOutput > 0) {
-          output = output === 0 ? caps.maxOutput : Math.min(output, caps.maxOutput);
-        }
+      if (caps.contextWindow > 0) {
+        context = context === 0 ? caps.contextWindow : Math.min(context, caps.contextWindow);
       }
-    };
-    reach(combo.models, 1, {});
+      if (caps.maxOutput > 0) {
+        output = output === 0 ? caps.maxOutput : Math.min(output, caps.maxOutput);
+      }
+    }
     return {
       known: context > 0,
       context: context > 0 ? compactTokens(context) : "",
