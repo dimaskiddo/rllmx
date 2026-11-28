@@ -3782,6 +3782,47 @@ func TestTheSuggestDialogOpensBlankWithThreeModels(t *testing.T) {
 }
 
 // The custom model form lists its capabilities audio, vision, reasoning.
+// Every capability badge group reads in one order, the form's: audio first.
+func TestCapabilityBadgesReadAudioVisionReasoning(t *testing.T) {
+	order := capabilityBadge.FindAllStringSubmatch(readWeb(t, "static/pages/provider.html"), -1)
+	for _, page := range []string{"static/pages/combos.html"} {
+		order = append(order, capabilityBadge.FindAllStringSubmatch(readWeb(t, page), -1)...)
+	}
+	if len(order) == 0 || len(order)%3 != 0 {
+		t.Fatalf("%d capability badges; want three per group", len(order))
+	}
+	want := []string{"audio", "vision", "reasoning"}
+	for i, m := range order {
+		if m[1] != want[i%3] {
+			t.Errorf("badge %d is %q; want %q", i, m[1], want[i%3])
+		}
+	}
+}
+
+var capabilityBadge = regexp.MustCompile(`x-tip="models\.(audio|vision|reasoning)"`)
+
+// A node's prefix comes from its own row, so a node with no connection still
+// indexes its models under the spelling a combo stores.
+func TestANodeWithoutAConnectionKeepsItsPrefix(t *testing.T) {
+	js := readWeb(t, "static/js/pages/model-choices.js")
+	if !strings.Contains(js, `api("/api/provider-nodes")`) {
+		t.Error("model-choices.js never reads the node list, so a node with no connection has no prefix")
+	}
+	sig := "function nodePrefix(nodes, connections)"
+	start := strings.Index(js, sig)
+	if start < 0 {
+		t.Fatal("nodePrefix takes no node list")
+	}
+	body := js[start:]
+	if end := strings.Index(body, "\n}\n"); end > 0 {
+		body = body[:end]
+	}
+	at := strings.Index(body, "nodes")
+	if at < 0 || at > strings.Index(body, "connections") {
+		t.Error("nodePrefix reads the connection copy before the node row")
+	}
+}
+
 func TestTheCustomModelFormListsAudioVisionReasoning(t *testing.T) {
 	page := readWeb(t, "static/pages/provider.html")
 	audio, vision, reasoning := strings.Index(page, `id="model-audio"`), strings.Index(page, `id="model-vision"`), strings.Index(page, `id="model-reasoning"`)

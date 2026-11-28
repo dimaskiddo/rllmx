@@ -127,7 +127,7 @@
                 <span class="badge" x-show="model.source === 'custom'" x-t="models.custom"></span>
                 <span class="badge" x-show="model.source !== 'custom'" x-t="models.builtin"></span>
                 <span class="badge badge-ok" x-show="testFor(model.id) && testFor(model.id).ok" x-t="models.reachable"></span>
-                <span class="rl-cap" x-show="model.caps && model.caps.vision" x-tip="models.vision"><span class="rl-icon" x-icon="eye"></span><span class="visually-hidden" x-t="models.vision"></span></span><span class="rl-cap" x-show="model.caps && model.caps.reasoning" x-tip="models.reasoning"><span class="rl-icon" x-icon="brain"></span><span class="visually-hidden" x-t="models.reasoning"></span></span><span class="rl-cap" x-show="model.caps && model.caps.audio" x-tip="models.audio"><span class="rl-icon" x-icon="audio-lines"></span><span class="visually-hidden" x-t="models.audio"></span></span>
+                <span class="rl-cap" x-show="model.caps && model.caps.audio" x-tip="models.audio"><span class="rl-icon" x-icon="audio-lines"></span><span class="visually-hidden" x-t="models.audio"></span></span><span class="rl-cap" x-show="model.caps && model.caps.vision" x-tip="models.vision"><span class="rl-icon" x-icon="eye"></span><span class="visually-hidden" x-t="models.vision"></span></span><span class="rl-cap" x-show="model.caps && model.caps.reasoning" x-tip="models.reasoning"><span class="rl-icon" x-icon="brain"></span><span class="visually-hidden" x-t="models.reasoning"></span></span>
               </div>
               <p class="rl-hint" x-text="subtext(model)"></p>
               <p class="rl-error" x-show="testFor(model.id) && testFor(model.id).error" x-text="testFor(model.id) ? testFor(model.id).error : ''"></p>

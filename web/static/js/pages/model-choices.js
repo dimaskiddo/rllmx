@@ -8,12 +8,18 @@ let loaded = null;
 let loading = null;
 
 // nodePrefix maps a node's id to the prefix a client types in front of its
-// models. The connection carries a copy of the node's prefix.
-function nodePrefix(connections) {
+// models. The node row owns it; a connection carries a copy, which answers for
+// a node the list does not hold.
+function nodePrefix(nodes, connections) {
   const out = new Map();
+  for (const n of nodes) {
+    if (n.prefix) {
+      out.set(n.id, n.prefix);
+    }
+  }
   for (const c of connections) {
     const prefix = c.providerSpecificData && c.providerSpecificData.prefix;
-    if (prefix) {
+    if (prefix && !out.has(c.provider)) {
       out.set(c.provider, prefix);
     }
   }
@@ -25,7 +31,7 @@ function nodePrefix(connections) {
 // A registry list already holds its custom models; a node's come from the custom
 // list, under the node's prefix.
 export function liveModels(models, custom, catalog, connections) {
-  const prefixOf = nodePrefix(connections);
+  const prefixOf = nodePrefix([], connections);
   const live = new Set(connections.filter((c) => c.isActive !== false).map((c) => c.provider));
   const owners = new Set();
   const known = new Set();
@@ -123,15 +129,16 @@ export async function loadModelChoices(known) {
   }
   if (!loading) {
     loading = (async () => {
-      const [aliases, combos, models, custom, catalog, providers] = await Promise.all([
+      const [aliases, combos, models, custom, catalog, providers, nodes] = await Promise.all([
         api("/api/models/alias").catch(() => ({ aliases: {} })),
         have.combos ? Promise.resolve({ combos: have.combos }) : api("/api/combos").catch(() => ({ combos: [] })),
         have.models ? Promise.resolve({ models: have.models }) : api("/api/models").catch(() => ({ models: [] })),
         api("/api/models/custom").catch(() => ({ models: [] })),
         api("/api/providers/catalog").catch(() => ({ providers: [] })),
         api("/api/providers").catch(() => ({ connections: [] })),
+        api("/api/provider-nodes").catch(() => ({ nodes: [] })),
       ]);
-      const prefixOf = nodePrefix(providers.connections || []);
+      const prefixOf = nodePrefix(nodes.nodes || [], providers.connections || []);
       const names = (combos.combos || []).map((c) => c.name);
       for (const target of Object.values(aliases.aliases || {})) {
         if (typeof target === "string" && target.indexOf("/") > 0) {
