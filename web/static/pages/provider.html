@@ -107,6 +107,15 @@
     <div class="card-header rl-card-head">
       <h2 class="rl-card-title" x-t="models.title"></h2>
       <div class="rl-inline">
+        <select class="form-select form-select-sm" x-show="canThink()" x-bind:aria-label="label('provider.thinking')" x-tip="provider.thinkingHint" x-on:change="setThinking($event)">
+          <option value="" x-bind:selected="thinking === ''" x-t="provider.thinkingAuto"></option>
+          <option value="minimal" x-bind:selected="thinking === 'minimal'" x-t="provider.thinkingMinimal"></option>
+          <option value="low" x-bind:selected="thinking === 'low'" x-t="provider.thinkingLow"></option>
+          <option value="medium" x-bind:selected="thinking === 'medium'" x-t="provider.thinkingMedium"></option>
+          <option value="high" x-bind:selected="thinking === 'high'" x-t="provider.thinkingHigh"></option>
+          <option value="xhigh" x-bind:selected="thinking === 'xhigh'" x-t="provider.thinkingXhigh"></option>
+          <option value="max" x-bind:selected="thinking === 'max'" x-t="provider.thinkingMax"></option>
+        </select>
         <button type="button" class="btn btn-sm" x-show="!node" x-on:click="disableAll()"><span x-t="models.disableAll"></span></button>
         <button type="button" class="btn btn-sm" x-show="!node && models.disabled.length > 0" x-on:click="enableAll()"><span x-t="models.enableAll"></span></button>
         <button type="button" class="btn btn-sm" x-show="node" x-on:click="importModels()"><span x-t="models.import"></span></button>

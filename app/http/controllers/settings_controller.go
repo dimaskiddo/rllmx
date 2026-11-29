@@ -20,6 +20,7 @@ import (
 	"rllmx/app/gateway/plan"
 	"rllmx/app/gateway/saver/headroom"
 	"rllmx/app/gateway/skill"
+	"rllmx/app/gateway/switcher"
 	"rllmx/app/platform/text"
 	"rllmx/app/store/document"
 	"rllmx/app/store/repository"
@@ -69,6 +70,7 @@ type settingsView struct {
 	ComboStickyRoundRobinLimit int             `json:"comboStickyRoundRobinLimit"`
 	StickyRoundRobinLimit      int             `json:"stickyRoundRobinLimit"`
 	ProviderStrategies         json.RawMessage `json:"providerStrategies"`
+	ProviderThinking           json.RawMessage `json:"providerThinking"`
 	CapacityAdapter            json.RawMessage `json:"capacityAdapter"`
 	ResponseCache              json.RawMessage `json:"responseCache"`
 
@@ -95,6 +97,9 @@ type settingsView struct {
 	BuiltinSkillsEnabled        bool   `json:"builtinSkillsEnabled"`
 	CustomSkillsEnabled         bool   `json:"customSkillsEnabled"`
 	EccSkillsEnabled            bool   `json:"eccSkillsEnabled"`
+
+	AutoSwitchEnabled bool            `json:"autoSwitchEnabled"`
+	AutoSwitchRules   json.RawMessage `json:"autoSwitchRules"`
 
 	AutoPlanEnabled        bool   `json:"autoPlanEnabled"`
 	AutoPlanMode           string `json:"autoPlanMode"`
@@ -211,6 +216,9 @@ func (c *SettingsController) view(d document.Doc) settingsView {
 		ComboStickyRoundRobinLimit:   d.Int("comboStickyRoundRobinLimit", 1),
 		StickyRoundRobinLimit:        d.Int("stickyRoundRobinLimit", 3),
 		ProviderStrategies:           rawObject(d, "providerStrategies", "{}"),
+		ProviderThinking:             rawObject(d, "providerThinking", "{}"),
+		AutoSwitchEnabled:            d.Bool("autoSwitchEnabled", false),
+		AutoSwitchRules:              rawArray(d, "autoSwitchRules", "[]"),
 		CapacityAdapter:              rawObject(d, "capacityAdapter", "{}"),
 		ResponseCache:                rawObject(d, "responseCache", "{}"),
 		ClaudeAutoPing:               rawPing(d, "claudeAutoPing"),
@@ -325,6 +333,8 @@ var settingsRules = map[string]settingRule{
 	"customPromptEnabled":             boolRule,
 	"customPrompt":                    multilineRule(4000),
 	"watermarkStripEnabled":           boolRule,
+	"autoSwitchEnabled":               boolRule,
+	"autoSwitchRules":                 autoSwitchRulesRule,
 	"autoPlanEnabled":                 boolRule,
 	"autoPlanMode":                    enumRule("auto", "manual"),
 	"autoPlanComboId":                 textRule(128),
@@ -530,6 +540,39 @@ func urlListRule(scheme string, max, maxLen int) settingRule {
 		out, _ := json.Marshal(list)
 		return string(out), ""
 	}
+}
+
+// autoSwitchRulesRule accepts the switcher's rules as a list of exactly the four
+// fields, each inside the bounds the reader enforces. A write that holds one bad
+// rule stores nothing, so the page shows the error instead of a silently shorter
+// list.
+func autoSwitchRulesRule(raw json.RawMessage) (string, string) {
+	var in []map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return "", "must be a list of rules"
+	}
+	if len(in) > switcher.MaxRules {
+		return "", "holds too many rules"
+	}
+	out := make([]switcher.Rule, 0, len(in))
+	for _, m := range in {
+		for k := range m {
+			if k != "model" && k != "target" && k != "limit" {
+				return "", "a rule holds an unknown field"
+			}
+		}
+		var r switcher.Rule
+		if json.Unmarshal(m["model"], &r.Model) != nil || json.Unmarshal(m["target"], &r.Target) != nil ||
+			json.Unmarshal(m["limit"], &r.Limit) != nil {
+			return "", "each rule needs a model, a target and a limit"
+		}
+		if !switcher.Valid(r) {
+			return "", "a rule is out of range, or its model and target are the same"
+		}
+		out = append(out, r)
+	}
+	b, _ := json.Marshal(out)
+	return string(b), ""
 }
 
 func intRule(min, max int) settingRule {

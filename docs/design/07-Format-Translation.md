@@ -115,6 +115,10 @@ A model that cannot switch thinking off is asked for `minimal` instead of `none`
 - The level lists decide what the catalog and the dashboard offer. The writer sends the level the request carries, as the reference does.
 - Only Codex moves a level to the nearest listed one (`design doc 8`).
 
+### Provider Thinking Override
+
+`providerThinking` is `{<provider id>: {mode: <level>}}` in the settings row; the provider page writes it and the pipeline reads it for the destination provider of every request and every combo member (`app/gateway/pipeline/thinking.go`). The order is the model's fixed value, the name suffix, the provider level, the client's field, the model default; a model that does not reason gets none. The level is moved to what the model serves with `translate.ClampLevel`: a served level stays, `max` and `ultra` read as the highest served, any other falls to the highest served level below it, a level under the floor rises to it. A stored value outside the six levels the page offers (an imported `on`, `off`, `thinking`, `auto`) is no override. Off is not offered. The response cache key already holds the effective thinking.
+
 ### Wire Format by Model
 
 A model entry's `targetFormat` picks the codec **and** the address.
@@ -185,6 +189,7 @@ All go through the OpenAI hub; no direct pairs (design doc 7). References under 
 | openai to/from ollama | `*/*ollama*.js` | done (all four directions; D136) |
 | Concerns: thinking, tool calls, usage, finish reasons, images, modality, params | `concerns/*` | done (also same-format, D138; param rules in `params.json`: claude temperature, groq, openai, GitHub; OpenAI-shaped bodies drop `developer`, foreign blocks, blank messages as `filterToOpenAIFormat`; audit 2 fixes D183-D188) |
 | Capability, thinking-level and vision tables, and the models.dev catalog overlay (`/api/models/catalog-sync`) | `providers/{capabilities,thinkingLevels,visionPatterns}.js`, `lib/modelCatalog/sync.js`, `providers/catalogOverride.js` | done (`app/llm/upstream`, `data/capabilities/*.json`; diverged 381 to 386) |
+| Provider thinking level (`providerThinking`: the provider page's thinking select) | `open-sse/handlers/chatCore.js` (injection), `src/app/(dashboard)/dashboard/providers/[id]/page.js` | diverged (D472) |
 | gemini-cli, antigravity (from openai, and the answer back) | `request/openai-to-gemini.js`, `response/gemini-to-openai.js` | done |
 | openai to vertex | `request/openai-to-vertex.js` | done |
 | kiro (openai to kiro; the answer is read as events) | `request/openai-to-kiro.js`, `request/claude-to-kiro.js`, `concerns/kiroConversation.js`, `config/kiroConstants.js` | done |
@@ -246,6 +251,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 385 | The file is read once at start and swapped in memory; a hand edit applies at restart or the next sync **(trade-off)** | The reference stats the file on every capability lookup and parses it whenever the mtime moved, which a request pays for |
 | 448 | The OpenAI codec writes the reference's `qwen` shape (`enable_thinking` and `thinking_budget`) and `qwen` is a provider-wide format a data file may name on a transport or a lane. The capability rows are the reference's patterns, but a Qwen model behind another gateway is not given the shape unless that provider names it, and a level's budget is the model's own table row rather than the reference's single map | The reference applies `qwen` to every provider's Qwen model, including gateways whose API may not read the fields; keeping it off a gateway unless it says so avoids a refused request (improvement) |
 | 386 | The status answer names the file, not its absolute path, and a failure is bounded text **(built)** | The reference hands a dashboard reader the host's data path and stores any error text it receives |
+| 472 | The provider thinking level (`providerThinking`) is a decision on the hub's own thinking, not a field injected into the body. It sits after the model fixed value and the name suffix and before the client's own field and the model default, so it beats the client the same way whatever format the client spoke. It is clamped to what the destination model serves (`ClampLevel`, the one rule Gemini already used), each combo member reads its own provider's entry, and only `minimal low medium high xhigh max` are stored or read. A Claude client's `output_config.effort` is replaced with the decision and its other `output_config` keys stay. The write goes through one provider route (`PUT /api/providers/{id}/thinking`) that merges one entry in one transaction; the generic settings write refuses the key **(improvement)** | The reference injects `reasoning_effort` only when the body has none, so a client's Claude `thinking`, Responses `reasoning.effort` or Gemini `thinkingConfig` loses to it while `reasoning_effort` and `output_config.effort` win; a native passthrough forwards the injected field raw and the Codex path drops it; the picker can store `thinking`, `ultra` or `on`/`off` and the whole map is written by a read-then-patch that loses a concurrent save; the same select also rewrites the model names it copies |
 
 ---
 

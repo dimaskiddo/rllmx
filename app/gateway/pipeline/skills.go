@@ -16,6 +16,7 @@ import (
 	"rllmx/app/gateway/hermes"
 	"rllmx/app/gateway/plan"
 	"rllmx/app/gateway/skill"
+	"rllmx/app/gateway/switcher"
 	"rllmx/app/platform/text"
 	"rllmx/app/store/document"
 )
@@ -41,7 +42,7 @@ func (c *call) internalHeader() http.Header {
 	if ua := c.in.Header.Get("User-Agent"); ua != "" {
 		h.Set("User-Agent", ua)
 	}
-	for _, name := range []string{skill.BypassLocal, skill.BypassECC, plan.BypassHeader, saverBypassHeader} {
+	for _, name := range []string{skill.BypassLocal, skill.BypassECC, plan.BypassHeader, saverBypassHeader, switcher.BypassHeader} {
 		h.Set(name, "off")
 	}
 	return h

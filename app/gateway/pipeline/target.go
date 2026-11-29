@@ -89,7 +89,7 @@ func (c *call) resolve(ctx context.Context) (Output, bool) {
 	}
 	c.dest = dest
 
-	c.shapeTranslation(dest, t)
+	c.shapeTranslation(ctx, dest, t)
 
 	c.upStream = c.clientStream || dest.entry.ForceStream
 	if out, hit := c.cached(ctx); hit {
@@ -114,7 +114,7 @@ func (c *call) checkKey(ctx context.Context, t routing.Target) (Output, bool) {
 }
 
 // shapeTranslation fills the translation context for the chosen destination.
-func (c *call) shapeTranslation(dest destination, t routing.Target) {
+func (c *call) shapeTranslation(ctx context.Context, dest destination, t routing.Target) {
 	caps := onLane(c.p.d.Caps.For(dest.provider, dest.model), dest.lane)
 	tc := c.tctx
 	tc.TargetFormat, tc.Provider, tc.Model, tc.Caps, tc.Entry = dest.format, dest.provider, dest.model, caps, dest.entry
@@ -123,7 +123,7 @@ func (c *call) shapeTranslation(dest destination, t routing.Target) {
 	if store := newSignatureStore(c.p.d.Signatures, c.in.Caller.ID, dest.model); store != nil {
 		tc.Calls = store
 	}
-	tc.Thinking = translate.ResolveThinking(t.Thinking, c.req.Thinking, translate.ModelThinking{}, caps)
+	tc.Thinking = c.resolveThinking(ctx, dest, t.Thinking, caps, tc.Levels)
 }
 
 func (c *call) destinationOf(ctx context.Context, t routing.Target) (destination, Output, bool) {

@@ -89,6 +89,7 @@ func newMgmtRig(t *testing.T) *mgmtRig {
 	handle(nethttp.MethodPost, "/api/providers/{id}/test-models", pc.TestModels)
 	handle(nethttp.MethodGet, "/api/providers/{id}/overrides", pc.Overrides)
 	handle(nethttp.MethodPut, "/api/providers/{id}/overrides", pc.SetOverrides)
+	handle(nethttp.MethodPut, "/api/providers/{id}/thinking", pc.SetThinking)
 	handle(nethttp.MethodGet, "/api/provider-nodes", nc.List)
 	handle(nethttp.MethodPost, "/api/provider-nodes", nc.Create)
 	handle(nethttp.MethodPost, "/api/provider-nodes/validate", nc.Validate)
@@ -484,5 +485,39 @@ func TestAMaskedValueSentBackNeverReplacesAStoredSecret(t *testing.T) {
 		if _, _, body := m.call("GET", path, "", true); strings.Contains(body, "vela_ctrl_") {
 			t.Fatalf("%s shows the control key: %s", path, body)
 		}
+	}
+}
+
+func TestAThinkingLevelIsStoredPerProviderAndRefusesAnythingElse(t *testing.T) {
+	m := newMgmtRig(t)
+	for _, level := range []string{"none", "off", "on", "thinking", "auto", "ultra", "High", " high"} {
+		body := `{"level":"` + level + `"}`
+		if code, _, raw := m.call("PUT", "/api/providers/openai/thinking", body, true); code != 400 {
+			t.Errorf("%q: %d %s", level, code, raw)
+		}
+	}
+	if code, _, _ := m.call("PUT", "/api/providers/openai/thinking", `{"level":5}`, true); code != 400 {
+		t.Errorf("a number: %d", code)
+	}
+	if code, _, _ := m.call("PUT", "/api/providers/no-such-provider/thinking", `{"level":"high"}`, true); code != 404 {
+		t.Errorf("unknown provider: %d", code)
+	}
+	if set, _ := m.st.Settings().Get(context.Background()); set.Has("providerThinking") {
+		t.Fatalf("a refused level wrote the settings row: %s", set.String())
+	}
+
+	m.ok(t, "PUT", "/api/providers/cc/thinking", `{"level":"low"}`, 200)
+	m.ok(t, "PUT", "/api/providers/openai/thinking", `{"level":"max"}`, 200)
+	set, _ := m.st.Settings().Get(context.Background())
+	if got := gjson.Get(set.String(), "providerThinking.claude.mode").String(); got != "low" {
+		t.Fatalf("the alias and the id are not the same key: %s", set.String())
+	}
+	if got := gjson.Get(set.String(), "providerThinking.openai.mode").String(); got != "max" {
+		t.Fatalf("a second provider's write replaced the first: %s", set.String())
+	}
+	m.ok(t, "PUT", "/api/providers/claude/thinking", `{"level":""}`, 200)
+	set, _ = m.st.Settings().Get(context.Background())
+	if gjson.Get(set.String(), "providerThinking.claude").Exists() || !gjson.Get(set.String(), "providerThinking.openai").Exists() {
+		t.Fatalf("clearing one provider did not leave the other: %s", set.String())
 	}
 }

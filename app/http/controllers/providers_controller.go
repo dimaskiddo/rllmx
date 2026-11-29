@@ -684,6 +684,42 @@ func (c *ProvidersController) SetOverrides(ctx contractshttp.Context) contractsh
 }
 
 // canonical turns an id or alias into the registry id; a node id is its own.
+// thinkingLevels are the levels the provider page offers. Anything else is
+// refused, so a stored value always means one an upstream writer can send.
+var thinkingLevels = map[string]bool{"minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
+
+// SetThinking answers PUT /api/providers/{id}/thinking: it fixes one provider's
+// thinking level, or clears it with an empty level. The entry is written alone,
+// so two providers saved back to back keep both.
+func (c *ProvidersController) SetThinking(ctx contractshttp.Context) contractshttp.Response {
+	st := c.store()
+	if st == nil {
+		return storageDown(ctx)
+	}
+	canonical, ok := c.canonical(ctx.Request().Route("id"))
+	if !ok {
+		return flat(ctx, nethttp.StatusNotFound, "Provider not found")
+	}
+	var body struct {
+		Level string `json:"level"`
+	}
+	if err := bindJSON(ctx, &body); err != nil {
+		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if body.Level != "" && !thinkingLevels[body.Level] {
+		return flat(ctx, nethttp.StatusBadRequest, "Invalid thinking level")
+	}
+	value := "null"
+	if body.Level != "" {
+		raw, _ := json.Marshal(map[string]string{"mode": body.Level})
+		value = string(raw)
+	}
+	if err := st.Settings().MergeObjectField(ctx.Request().Origin().Context(), "providerThinking", canonical, value); err != nil {
+		return flat(ctx, nethttp.StatusInternalServerError, "Failed to save thinking level")
+	}
+	return ctx.Response().Json(nethttp.StatusOK, contractshttp.Json{"level": body.Level})
+}
+
 func (c *ProvidersController) canonical(id string) (string, bool) {
 	if upstream.NodeKind(id) != "" {
 		return id, true

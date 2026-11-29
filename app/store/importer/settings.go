@@ -45,6 +45,7 @@ var skippedSettings = map[string]bool{
 	"observabilityFlushIntervalMs": true, "observabilityMaxJsonSize": true,
 	"headroomAutoStart": true, "hermesServiceAutoStart": true,
 	"pxpipeEnabled": true, "pxpipeAutoInstall": true, "pxpipeMinChars": true, "pxpipeTimeoutMs": true,
+	"autoSwitchRules": true,
 }
 
 // classifySetting says what an import does with a settings key. A key it does

@@ -24,6 +24,7 @@ window.Alpine.data("providerPage", () => Object.assign({
   connections: [],
   settings: {},
   strategy: { roundRobin: false, sticky: "3" },
+  thinking: "",
   selected: [],
   now: Date.now(),
   testRun: null,
@@ -80,6 +81,7 @@ window.Alpine.data("providerPage", () => Object.assign({
       this.connections = (providers.connections || []).filter((c) => c.provider === this.id);
       this.settings = settings;
       this.applyStrategy();
+      this.applyThinking();
       await Promise.all([this.loadModels(), this.loadOverrides()]);
       if (this.gone) {
         return;

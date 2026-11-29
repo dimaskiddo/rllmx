@@ -162,7 +162,7 @@ func newRig(t *testing.T, steps ...tests.Reply) *rig {
 	glb := `{"id":"glb","category":"oauth","display":{"name":"B"},"transport":{"baseUrl":"{baseUrl}/api/v4/chat/completions","format":"openai"},"models":[{"id":"gm1"}]}`
 	cbn := `{"id":"cbn","category":"oauth","display":{"name":"CB"},"executor":"codebuddy-cn","forceStream":true,` +
 		`"transport":{"baseUrl":"` + up.URL + `/v2/chat/completions","format":"openai","thinkingFormat":"openai"},` +
-		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"cb-1"}]}`
+		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"cb-1"},{"id":"gpt-5-cb"}]}`
 	mmx := `{"id":"mmx","category":"oauth","display":{"name":"MM"},"executor":"minimax-code",` +
 		`"transport":{"baseUrl":"` + up.URL + `/mavis/api/v1/llm/v1/messages","format":"claude","headers":{"x-api-key":"sk-xxx","anthropic-version":"2023-06-01"}},` +
 		`"oauth":{"flow":"device","dialect":"minimax","deviceUrl":"https://a.example/device","tokenUrl":"https://a.example/token","scope":"s"},` +

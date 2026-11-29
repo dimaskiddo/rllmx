@@ -1107,6 +1107,23 @@ func TestEveryStoredFailureClassHasAWord(t *testing.T) {
 	}
 }
 
+// A meter starts determinate. Bound to 0, an indeterminate progress is never
+// written to, and Firefox paints one as a full bar.
+func TestAMeterStartsDeterminate(t *testing.T) {
+	ours(t, func(name, body string) {
+		if path.Dir(name) != "static/pages" || !strings.HasSuffix(name, ".html") {
+			return
+		}
+		for _, tag := range progressTag.FindAllString(body, -1) {
+			if !strings.Contains(tag, `value="0"`) {
+				t.Errorf("%s has a meter with no static value: %s", name, tag)
+			}
+		}
+	})
+}
+
+var progressTag = regexp.MustCompile(`<progress\b[^>]*>`)
+
 // A combo shows which members read a picture, a sound or a thought, wherever it
 // names a model, and a custom endpoint's models are in the same index.
 func TestTheComboShowsMemberCapabilitiesInEveryList(t *testing.T) {
@@ -3106,8 +3123,8 @@ func TestLevelsAndSwitchesAreNamedInText(t *testing.T) {
 		t.Error("a log line shows its level by colour only")
 	}
 	saver := readWeb(t, "static/pages/token-saver.html")
-	if n := strings.Count(saver, `x-bind:aria-label="label('saver.enabled') + ' ' + label('saver.`); n != 6 {
-		t.Errorf("%d of 6 saver switches name their card", n)
+	if n := strings.Count(saver, `x-bind:aria-label="label('saver.enabled') + ' ' + label('saver.`); n != 7 {
+		t.Errorf("%d of 7 saver switches name their card", n)
 	}
 }
 

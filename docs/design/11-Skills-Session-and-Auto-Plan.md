@@ -120,6 +120,16 @@ A made-up id is a random UUID plus the time in milliseconds, and it expires afte
 
 On a repeat turn a matched skill becomes the reference's one-line reminder instead of its full prompt. "Always" skills are never reminded. After a turn moves to another account, later turns of that conversation carry the failover notice. A request with no session header keeps no state. Session state is not part of the response-cache key (divergence 410).
 
+### Model Auto-Switcher (`app/gateway/switcher/`, built)
+
+Settings: `autoSwitchEnabled` (off) and `autoSwitchRules`, at most 32 of `{model, target, limit}`. `model` and `target` are 1 to 128 characters, trimmed, and differ; each is a combo name or `provider/model`; `limit` is 1 to 100000. The settings write refuses the whole list when one rule is outside these bounds or holds another field, and the reader drops such a rule from a stored row and ignores a field an older build wrote.
+
+A **task** is one user prompt and the steps the agent takes to answer it. A client sends the whole task with every step, so the steps already made are the assistant turns after the user's last prompt (`switcher.TaskSteps`). Nothing is stored: no timer, no table, nothing lost on a restart. A request moves when its task has made `limit` steps, so a task of limit 100 sends 100 requests to the watched model and the rest to the second one. The next prompt is a new task and starts on the watched model again. A tool result, an empty user turn, a text part that starts `<system-reminder>` and the router's own `[Image from tool result` label are not prompts. The edges: a subagent counts from its own prompt, a compacted conversation counts from its summary, and a client that sends tool results as plain user text never counts past zero, so it is never moved.
+
+The step runs in `call.run` after auto plan and before the target is resolved, so the response cache, the key check, the budget and a combo's failover all act on the model the request was moved to. It does nothing for an internal call, with `x-9router-auto-switch: off`, or when a skill rule already reroutes the request. A rule matches the model as asked, its `provider/model` form, or its bare id when the rule names no provider; the first match wins. A combo is watched by its own name: a rule on `watched` moves a request that asked for the combo `watched`. The match is on the asked name only, so a rule on a combo does not look into its members and a rule on a member does not catch a request that reaches it through a combo. The move happens only between two things a restricted key may call: a key that may not call the watched model or combo is left to be refused for it, and one that may not call the target stays on the watched one and is not refused. A moved request logs `AUTO-SWITCH ON` on its feature line and one DEBUG line with the two names and the key id, never the text. Plan mode is not detected: a plan task is counted like any other.
+
+**Choosing a limit.** The dashboard starts a new rule at 150 requests per task. It comes from one long agentic session of 340 user prompts (2026-11-29, the main thread only, one count per API message): a median of 41 requests per prompt, 109 at the 75th percentile, 194 at the 90th, 275 at the 95th and 505 at most. A limit of 100 would have moved 26 percent of those tasks, 150 would move 16 percent and 200 would move 9. 150 keeps five tasks in six on the watched model and moves the long tail. It is one maintainer's usage, not a measure of anyone else's: a deployment that keeps Opus for short plan tasks wants a lower number, and the field takes 1 to 100000.
+
 ### Auto Plan-Then-Code (`app/gateway/plan/`, built)
 
 Settings, all in the settings row: `autoPlanEnabled`, `autoPlanMode` (`auto` or `manual`), `autoPlanComboId`, `autoCodeComboId` (an id or a name), `autoPlanComplexityThreshold` (1-10, default 6), `autoPlanSmartClassify`, `autoPlanMaxTokens` (200-4000, default 800), `autoPlanTimeoutMs` (1000-60000, default 15000) and `autoPlanShowInResponse`. The last one is stored and answered but changes nothing: the plan never travels in the answer, as in the reference.
@@ -183,6 +193,7 @@ An error at any step fails open. Bypass: `x-9router-auto-plan: off`. The outcome
 | Session LRU and continuity notice | `src/lib/session/cache.js` | `app/gateway/conversation` | done (3.3) |
 | Skills Studio | `src/app/api/skills`, dashboard skills page | `app/gateway/skill`, `web` | done (3.3): routes; the dashboard page is not built yet |
 | Auto Plan-Then-Code | `src/lib/autoPlanRouter.js` | `app/gateway/plan` | done (3.4) |
+| Model Auto-Switcher | none (the reference has no usage-based switch) | `app/gateway/switcher` | done (D473) |
 | Setup wizard | `src/app/setup/page.js` | `web` | todo |
 | Proxy-pool fitness | `open-sse/services/proxyPoolFitness.js`, `proxyPoolFitnessRepo.js` | none | out (no proxies) |
 | Hermes Agent memory (MEMORY.md and USER.md injected by the `hermes-toolkit` skill, `HERMES_HOME`, bypass header `x-9router-hermes-memory`) | `src/lib/plugins/hermes/memory.js` | `app/gateway/hermes`, `app/gateway/skill` | done (read and inject; auto-save by LLM extraction is not built) |
@@ -242,6 +253,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 424 | Every internal call (the plan, its question and the smart router's) carries every bypass switch and no session id | A call this router makes for itself must not run a skill, a saver or a rule, or mark the conversation |
 | 433 | One switch turns every skill off: it stops the local and catalog routers and the rule hooks, and leaves the response-cache key empty | An operator needs one emergency switch; per-skill toggles would mean hunting each row while a prompt runs |
 | 455 | REA Allow is a built-in skill with its own switch, and enabling it asks for confirmation first | The reference runs it as a token-saver switch with no warning; a skill fits the page the operator already reads, and the dialog makes the safety cost visible before it is paid |
+| 473 | A task's steps past a limit move from a watched model or combo to a second model or combo, counted from the request itself **(new feature)** | The reference's `opusplan` is one preset combo, and its only automatic switch is a capability reorder inside a combo; nothing reacts to an agent running the expensive model for a long task |
 
 ---
 

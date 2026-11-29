@@ -13,6 +13,7 @@ require (
 	github.com/goravel/postgres v1.18.0
 	github.com/goravel/redis v1.18.0
 	github.com/goravel/sqlite v1.18.0
+	github.com/quic-go/quic-go v0.59.1
 	github.com/russellhaering/goxmldsig v1.6.1
 	github.com/spf13/cast v1.10.0
 	github.com/subosito/gotenv v1.6.0
@@ -105,7 +106,6 @@ require (
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
 	github.com/pterm/pterm v0.12.83 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
-	github.com/quic-go/quic-go v0.59.1 // indirect
 	github.com/redis/go-redis/v9 v9.21.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect

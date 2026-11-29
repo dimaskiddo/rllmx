@@ -1,5 +1,5 @@
-// The settings half of a provider page: the round-robin strategy, the custom
-// endpoint and the header overrides. Mixed into the page component.
+// The settings half of a provider page: the round-robin strategy, the thinking
+// level, the custom endpoint and the header overrides. Mixed into the page component.
 import { api, patchSettings } from "/static/js/ui/api.js";
 import { ask } from "/static/js/ui/dialog.js";
 import { t } from "/static/js/ui/i18n.js";
@@ -16,6 +16,29 @@ function strategyEntry(stored) {
 }
 
 export const settingsMethods = {
+  applyThinking() {
+    const own = (this.settings.providerThinking || {})[this.id];
+    this.thinking = own && typeof own.mode === "string" ? own.mode : "";
+  },
+
+  // A provider takes a level only when one of its models reasons; the server
+  // moves the level to one the destination model serves.
+  canThink() {
+    return this.models.items.some((m) => m.caps && m.caps.reasoning);
+  },
+
+  async setThinking(event) {
+    const level = event.target.value;
+    try {
+      await api("/api/providers/" + encodeURIComponent(this.id) + "/thinking", { method: "PUT", body: { level } });
+      this.thinking = level;
+      toast().success(t("provider.thinkingSaved"));
+    } catch (err) {
+      event.target.value = this.thinking;
+      toast().error(err.message);
+    }
+  },
+
   applyStrategy() {
     const raw = this.settings.providerStrategies || {};
     const own = strategyEntry(raw[this.id]);

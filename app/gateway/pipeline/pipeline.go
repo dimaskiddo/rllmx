@@ -196,6 +196,9 @@ type call struct {
 	// planInjected marks that an auto plan was written into the request, which
 	// the response cache must not answer for or store.
 	planInjected bool
+	// switchedTo names the target the auto-switcher moved this request to; empty
+	// when it did not.
+	switchedTo string
 	// planTurn is the plan text to put back into a body re-read for a combo
 	// member, because a member never reuses the previous one's request.
 	planTurn string
@@ -220,6 +223,7 @@ func (c *call) run(ctx context.Context) Output {
 	if out, ok := c.autoPlan(ctx); ok {
 		return out
 	}
+	c.autoSwitch(ctx)
 	if out, ok := c.resolve(ctx); !ok {
 		return out
 	}

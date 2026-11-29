@@ -201,26 +201,70 @@ func TestThinkingPrecedence(t *testing.T) {
 	suffix := routing.Thinking{Mode: "level", Level: "high"}
 	client := Thinking{Mode: "level", Level: "low"}
 	model := ModelThinking{Default: "medium", Fixed: ""}
-	if got := ResolveThinking(suffix, client, model, c); got.Level != "high" {
+	if got := ResolveThinking(suffix, Thinking{}, client, model, c); got.Level != "high" {
 		t.Errorf("suffix should beat the client: %+v", got)
 	}
-	if got := ResolveThinking(routing.Thinking{}, client, model, c); got.Level != "low" {
+	if got := ResolveThinking(routing.Thinking{}, Thinking{}, client, model, c); got.Level != "low" {
 		t.Errorf("client should beat the default: %+v", got)
 	}
-	if got := ResolveThinking(routing.Thinking{}, Thinking{}, model, c); got.Level != "medium" {
+	if got := ResolveThinking(routing.Thinking{}, Thinking{}, Thinking{}, model, c); got.Level != "medium" {
 		t.Errorf("default: %+v", got)
 	}
-	if got := ResolveThinking(suffix, client, ModelThinking{Fixed: "max", Default: "low"}, c); got.Level != "max" {
+	if got := ResolveThinking(suffix, Thinking{}, client, ModelThinking{Fixed: "max", Default: "low"}, c); got.Level != "max" {
 		t.Errorf("fixed should beat everything: %+v", got)
 	}
-	if got := ResolveThinking(routing.Thinking{}, Thinking{}, ModelThinking{}, c); got.Set() {
+	if got := ResolveThinking(routing.Thinking{}, Thinking{}, Thinking{}, ModelThinking{}, c); got.Set() {
 		t.Errorf("nothing asked: %+v", got)
 	}
-	if got := ResolveThinking(suffix, client, model, upstream.Capability{}); got.Set() {
+	if got := ResolveThinking(suffix, Thinking{}, client, model, upstream.Capability{}); got.Set() {
 		t.Errorf("a model that does not reason got thinking: %+v", got)
 	}
-	if got := ResolveThinking(routing.Thinking{}, Thinking{}, ModelThinking{Default: "8192"}, c); got.Mode != "budget" || got.Budget != 8192 {
+	if got := ResolveThinking(routing.Thinking{}, Thinking{}, Thinking{}, ModelThinking{Default: "8192"}, c); got.Mode != "budget" || got.Budget != 8192 {
 		t.Errorf("a budget default: %+v", got)
+	}
+}
+
+func TestAProviderOverrideSitsBetweenTheSuffixAndTheClient(t *testing.T) {
+	c := reasoningCaps()
+	suffix := routing.Thinking{Mode: "level", Level: "low"}
+	override := Thinking{Mode: "level", Level: "high"}
+	client := Thinking{Mode: "budget", Budget: 2048}
+	model := ModelThinking{Default: "medium"}
+	if got := ResolveThinking(routing.Thinking{}, override, client, model, c); got.Level != "high" {
+		t.Errorf("the override should beat the client: %+v", got)
+	}
+	if got := ResolveThinking(suffix, override, client, model, c); got.Level != "low" {
+		t.Errorf("the suffix should beat the override: %+v", got)
+	}
+	if got := ResolveThinking(routing.Thinking{}, override, client, ModelThinking{Fixed: "max"}, c); got.Level != "max" {
+		t.Errorf("a fixed model setting should beat the override: %+v", got)
+	}
+	if got := ResolveThinking(routing.Thinking{}, override, client, model, upstream.Capability{}); got.Set() {
+		t.Errorf("a model that does not reason got an override: %+v", got)
+	}
+}
+
+func TestClampLevel(t *testing.T) {
+	std := []string{"low", "medium", "high"}
+	for name, tc := range map[string]struct {
+		level  string
+		served []string
+		want   string
+	}{
+		"served kept":          {"medium", std, "medium"},
+		"xhigh falls to high":  {"xhigh", std, "high"},
+		"xhigh kept":           {"xhigh", []string{"low", "high", "xhigh"}, "xhigh"},
+		"max is the top":       {"max", std, "high"},
+		"ultra is the top":     {"ultra", []string{"low", "high", "xhigh"}, "xhigh"},
+		"minimal rises":        {"minimal", std, "low"},
+		"unknown is the floor": {"banana", std, "low"},
+		"gap falls below":      {"medium", []string{"low", "high"}, "low"},
+		"none is not served":   {"high", []string{"none", "low"}, "low"},
+		"no set known":         {"High", nil, "high"},
+	} {
+		if got := ClampLevel(tc.level, tc.served); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }
 

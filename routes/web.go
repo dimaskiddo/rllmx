@@ -163,6 +163,7 @@ func webProviders(router route.Route, guard *apphttp.Guard, base Base) {
 		guard.Handle(router, apphttp.ClassProtected, nethttp.MethodPost, "/api/providers/{id}/test-models", p.TestModels)
 		guard.Handle(router, apphttp.ClassProtected, nethttp.MethodGet, "/api/providers/{id}/overrides", p.Overrides)
 		guard.Handle(router, apphttp.ClassProtected, nethttp.MethodPut, "/api/providers/{id}/overrides", p.SetOverrides)
+		guard.Handle(router, apphttp.ClassProtected, nethttp.MethodPut, "/api/providers/{id}/thinking", p.SetThinking)
 	}
 
 	if n := base.Nodes; n != nil {

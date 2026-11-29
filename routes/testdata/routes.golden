@@ -213,5 +213,6 @@ PUT /api/models/alias class=2
 PUT /api/provider-nodes/{id} class=2
 PUT /api/providers/{id} class=2
 PUT /api/providers/{id}/overrides class=2
+PUT /api/providers/{id}/thinking class=2
 PUT /api/skills/{id} class=3
 PUT /api/users/{id} class=3

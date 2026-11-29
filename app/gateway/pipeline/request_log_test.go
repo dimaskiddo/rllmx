@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"rllmx/app/llm/routing"
 	"rllmx/tests"
 	"strings"
@@ -214,7 +215,7 @@ func TestAComboRequestNamesTheComboAndWhatTheClientAsked(t *testing.T) {
 func TestTheTranslateContextCarriesTheLevelsTheModelServes(t *testing.T) {
 	r := newRig(t, tests.Reply{ContentType: "application/json", Body: okJSON})
 	c := &call{p: r.p, tctx: translate.NewCtx("openai", "gemini-cli"), req: &translate.Request{}}
-	c.comboContext(destination{provider: "antigravity", model: "gemini-4-neon-high", format: "gemini-cli"}, routing.Target{})
+	c.comboContext(context.Background(), destination{provider: "antigravity", model: "gemini-4-neon-high", format: "gemini-cli"}, routing.Target{})
 	if got := strings.Join(c.tctx.Levels, ","); got != "low,medium,high,xhigh" {
 		t.Fatalf("levels %q", got)
 	}

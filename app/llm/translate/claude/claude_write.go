@@ -122,6 +122,8 @@ func (ClaudeCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte,
 	}
 	if c.Caps.DropOutputConfig {
 		delete(extra, "output_config")
+	} else if r.Thinking.Set() {
+		mergeOutputConfig(o, extra)
 	}
 	if !c.Entry.Transport.Quirks.KeepContextManagement {
 		delete(extra, "context_management")
@@ -268,6 +270,37 @@ func claudeToolChoice(tc *translate.ToolChoice, c *translate.Ctx, th translate.T
 		return translate.Obj{"type": "tool", "name": tc.Name}
 	}
 	return nil
+}
+
+// mergeOutputConfig keeps the client's output_config keys other than effort once
+// the hub holds a thinking decision: the decision owns the effort, and a stale
+// one from the client must not ride along or hide the keys beside it.
+func mergeOutputConfig(o translate.Obj, extra map[string]json.RawMessage) {
+	raw, ok := extra["output_config"]
+	if !ok {
+		return
+	}
+	delete(extra, "output_config")
+	var kept map[string]json.RawMessage
+	if json.Unmarshal(raw, &kept) != nil {
+		return
+	}
+	delete(kept, "effort")
+	if len(kept) == 0 {
+		return
+	}
+	merged := translate.Obj{}
+	if own, ok := o["output_config"].(translate.Obj); ok {
+		for k, v := range own {
+			merged[k] = v
+		}
+	}
+	for k, v := range kept {
+		if _, taken := merged[k]; !taken {
+			merged[k] = v
+		}
+	}
+	o["output_config"] = merged
 }
 
 func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx) {

@@ -121,6 +121,53 @@
 
     <section class="card">
       <div class="card-header rl-card-head">
+        <h2 class="rl-card-title" x-t="saver.autoSwitch"></h2>
+        <label class="form-check form-switch rl-switch">
+          <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('saver.enabled') + ' ' + label('saver.autoSwitch')" x-bind:checked="bool('autoSwitchEnabled')" x-on:change="setBool('autoSwitchEnabled', $event)">
+          <span class="form-check-label" x-t="saver.enabled"></span>
+        </label>
+      </div>
+      <div class="card-body">
+        <p class="rl-hint" x-t="saver.autoSwitchHint"></p>
+        <div x-show="bool('autoSwitchEnabled')">
+          <p class="rl-error" x-show="rulesError" x-text="rulesError"></p>
+          <datalist id="switch-models">
+            <template x-for="choice in choices" x-bind:key="choice"><option x-bind:value="choice"></option></template>
+          </datalist>
+          <div class="rl-table-wrap">
+            <table class="table table-sm">
+              <caption class="visually-hidden" x-t="saver.autoSwitch"></caption>
+              <thead>
+                <tr>
+                  <th scope="col" x-t="saver.autoSwitchModel"></th>
+                  <th scope="col" x-t="saver.autoSwitchTarget"></th>
+                  <th scope="col" x-t="saver.autoSwitchLimit"></th>
+                  <th scope="col"><span class="visually-hidden" x-t="common.remove"></span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="(rule, index) in rules" x-bind:key="index">
+                  <tr>
+                    <td><input class="form-control" list="switch-models" maxlength="128" x-bind:aria-label="label('saver.autoSwitchModel')" x-bind:value="rule.model" x-on:input="setRule(index, 'model', $event)"></td>
+                    <td><input class="form-control" list="switch-models" maxlength="128" x-bind:aria-label="label('saver.autoSwitchTarget')" x-bind:value="rule.target" x-on:input="setRule(index, 'target', $event)"></td>
+                    <td><input class="form-control" inputmode="numeric" x-bind:aria-label="label('saver.autoSwitchLimit')" x-bind:value="rule.limit" x-on:input="setRule(index, 'limit', $event)"></td>
+                    <td><button type="button" class="btn btn-sm btn-ghost" x-on:click="removeRule(index)" x-tip="common.remove"><span class="rl-icon" x-icon="x"></span><span class="visually-hidden" x-t="common.remove"></span></button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="rl-hint" x-show="rules.length === 0" x-t="saver.autoSwitchEmpty"></p>
+          <div class="rl-inline">
+            <button type="button" class="btn btn-sm" x-bind:disabled="rules.length >= maxRules" x-on:click="addRule()"><span class="rl-icon" x-icon="plus"></span><span x-t="saver.autoSwitchAdd"></span></button>
+            <button type="button" class="btn btn-sm btn-primary" x-bind:disabled="rulesBusy" x-on:click="saveRules()"><span x-t="common.save"></span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header rl-card-head">
         <h2 class="rl-card-title" x-t="saver.customPrompt"></h2>
         <label class="form-check form-switch rl-switch">
           <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('saver.enabled') + ' ' + label('saver.customPrompt')" x-bind:checked="bool('customPromptEnabled')" x-on:change="setBool('customPromptEnabled', $event)">

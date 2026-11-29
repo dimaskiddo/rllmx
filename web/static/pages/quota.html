@@ -68,7 +68,7 @@
                 <tr>
                   <td x-text="row.name"></td>
                   <td>
-                    <progress class="rl-meter" max="100" x-bind:value="row.percent" x-bind:data-level="level(row)" x-bind:aria-label="row.percent + '%'"></progress>
+                    <progress class="rl-meter" max="100" value="0" x-bind:value="row.percent" x-bind:data-level="level(row)" x-bind:aria-label="row.percent + '%'"></progress>
                     <span class="text-secondary" x-text="row.percent + '%'"></span>
                   </td>
                   <td class="text-end" x-text="amount(row)"></td>

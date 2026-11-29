@@ -1,6 +1,9 @@
 package translate
 
 import (
+	"slices"
+	"strings"
+
 	"rllmx/app/llm/routing"
 	"rllmx/app/llm/upstream"
 )
@@ -15,9 +18,10 @@ type ModelThinking struct {
 }
 
 // ResolveThinking decides what thinking a request gets. The order is the model's
-// fixed setting, then the name suffix, then the client's own field, then the
-// model's default. A model that does not reason gets none.
-func ResolveThinking(suffix routing.Thinking, client Thinking, model ModelThinking, c upstream.Capability) Thinking {
+// fixed setting, then the name suffix, then the provider's override, then the
+// client's own field, then the model's default. A model that does not reason
+// gets none.
+func ResolveThinking(suffix routing.Thinking, override, client Thinking, model ModelThinking, c upstream.Capability) Thinking {
 	if !c.Reasoning {
 		return Thinking{}
 	}
@@ -27,10 +31,40 @@ func ResolveThinking(suffix routing.Thinking, client Thinking, model ModelThinki
 	if suffix.Set() {
 		return Thinking{Mode: suffix.Mode, Level: suffix.Level, Budget: suffix.Budget}
 	}
+	if override.Set() {
+		return override
+	}
 	if client.Set() {
 		return client
 	}
 	return fromSuffix(model.Default)
+}
+
+// ClampLevel moves a thinking level into the set a model serves, because an
+// upstream answers a level outside it with a 400. A served level is kept; max and
+// ultra read as the highest served; any other falls to the highest served level
+// below it, and a level under the floor rises to it. With no set known the level
+// is returned as it came.
+func ClampLevel(level string, served []string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	served = slices.DeleteFunc(slices.Clone(served), func(l string) bool { return l == "none" })
+	if len(served) == 0 || slices.Contains(served, level) {
+		return level
+	}
+	if level == "max" || level == "ultra" {
+		return served[len(served)-1]
+	}
+	order := []string{"minimal", "low", "medium", "high", "xhigh"}
+	at := slices.Index(order, level)
+	if at < 0 {
+		return served[0]
+	}
+	for i := at; i >= 0; i-- {
+		if slices.Contains(served, order[i]) {
+			return order[i]
+		}
+	}
+	return served[0]
 }
 
 func fromSuffix(v string) Thinking {

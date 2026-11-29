@@ -166,6 +166,9 @@ func (c *call) featureLine() string {
 		"WATERMARK-REMOVER "+onOff(injected[watermarkRemover]),
 		"HEADROOM "+saverState(st.Headroom, st.Note != ""),
 	)
+	if c.switchedTo != "" {
+		parts = append(parts, "AUTO-SWITCH ON")
+	}
 	var named []string
 	seen := map[string]bool{}
 	for _, id := range append(append([]string{}, ss.Skills...), ss.Reminded...) {

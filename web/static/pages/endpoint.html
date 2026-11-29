@@ -54,7 +54,7 @@
                 <template x-for="meter in budgetMeters(key)" x-bind:key="meter.key">
                   <li class="rl-meter-row">
                     <span class="rl-hint" x-text="meter.label"></span>
-                    <progress class="rl-meter" max="100" x-bind:value="meter.percent" x-bind:data-level="meter.level" x-bind:aria-label="meter.label + ' ' + meter.text"></progress>
+                    <progress class="rl-meter" max="100" value="0" x-bind:value="meter.percent" x-bind:data-level="meter.level" x-bind:aria-label="meter.label + ' ' + meter.text"></progress>
                     <span class="text-secondary rl-tabular" x-text="meter.text"></span>
                   </li>
                 </template>

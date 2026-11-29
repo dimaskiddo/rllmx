@@ -591,3 +591,34 @@ func TestTheBillingLineIsDroppedFromASystemMessageWrittenToClaude(t *testing.T) 
 		t.Fatalf("the real prompt was lost with it: %s", raw)
 	}
 }
+
+func TestAThinkingDecisionOwnsTheEffortButKeepsTheOtherOutputConfigKeys(t *testing.T) {
+	body := `{"model":"m","max_tokens":9,"messages":[{"role":"user","content":"x"}],"output_config":{"effort":"high","format":{"type":"json"}}}`
+	for name, format := range map[string]string{"adaptive": "claude-adaptive", "budget": ""} {
+		c := cctx()
+		c.Caps.ThinkingFormat = format
+		req, err := claudeCodec(t).ReadRequest([]byte(body), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Thinking = translate.Thinking{Mode: "level", Level: "low"}
+		out, err := claudeCodec(t).WriteRequest(req, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(out, &m); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _ := m["output_config"].(map[string]any)
+		if _, ok := cfg["format"]; !ok {
+			t.Errorf("%s: the client's format key was lost: %s", name, out)
+		}
+		if name == "adaptive" && cfg["effort"] != "low" {
+			t.Errorf("%s: effort %v, want low: %s", name, cfg["effort"], out)
+		}
+		if name == "budget" && cfg["effort"] != nil {
+			t.Errorf("%s: the client's effort rode along: %s", name, out)
+		}
+	}
+}

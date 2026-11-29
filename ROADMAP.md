@@ -106,7 +106,7 @@ Status words: **built** (implemented and tested), **partial** (some behavior mis
 | Usage breakdown groups an API key into one row; compact chart axes | built |
 | Provider and model catalog sync with 9router 0.5.123 (Kiro, Antigravity, GPT 6.2, Kimi K3.1 and others) | built |
 | Kiro's Responses transport (`UPSTREAM_KIRO_CREATE_RESPONSE`), Gemini 4 Hydrogen long decode, a refused Antigravity prompt sent once more with its system text in the first turn | built |
-| OpenDesign Go, DeepRelay and QwenCloud providers; Synthetic, DeepRelay and OpenDesign Go usage readers; a per-lane thinking shape | built |
+| OpenDesign Go, DeepRelay and QwenCloud providers; Synthetic, DeepRelay and OpenDesign Go usage readers; a per-lane thinking shape; a per-provider thinking level on the provider page; a Model Auto-Switcher that moves the rest of a task to a second model once it has sent its limit of requests | built |
 
 ---
 

@@ -4,9 +4,19 @@ import { api, patchSettings } from "/static/js/ui/api.js";
 import { t } from "/static/js/ui/i18n.js";
 import { toast } from "/static/js/ui/toast.js";
 import { formatMethods } from "/static/js/ui/format.js";
+import { loadModelChoices } from "./model-choices.js";
 
 const levels = ["lite", "full", "ultra"];
 const watermarkSkill = "watermarks-remover";
+// maxRules is the server's cap, offered here so the add button stops there.
+const maxRules = 32;
+// defaultLimit is where a new rule starts: from one long agentic session, five
+// tasks in six finish inside it (design doc 11).
+const defaultLimit = 150;
+
+function ruleRow(rule) {
+  return { model: rule.model || "", target: rule.target || "", limit: String(rule.limit || "") };
+}
 
 window.Alpine.data("tokenSaverPage", () => Object.assign({
   loading: true,
@@ -16,6 +26,12 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
   // the settings view, which has no field for a skill, so it is read from the
   // skills list and re-read after each write.
   skill: { enabled: false, mode: "always" },
+  // rules are the auto-switcher's rows as typed; the server checks them whole.
+  rules: [],
+  rulesError: "",
+  rulesBusy: false,
+  maxRules,
+  choices: [],
 
   init() {
     this.load();
@@ -26,6 +42,8 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
     this.error = "";
     try {
       this.settings = await api("/api/settings");
+      this.rules = (this.settings.autoSwitchRules || []).map(ruleRow);
+      this.choices = await loadModelChoices();
       await this.loadSkill();
     } catch (err) {
       this.error = err.message;
@@ -72,6 +90,43 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
 
   bool(key) {
     return this.settings[key] === true;
+  },
+
+  addRule() {
+    this.rules.push({ model: "", target: "", limit: String(defaultLimit) });
+  },
+
+  removeRule(index) {
+    this.rules.splice(index, 1);
+  },
+
+  setRule(index, field, event) {
+    this.rules[index][field] = event.target.value;
+  },
+
+  // saveRules sends every row; the server refuses the whole list when one row is
+  // out of range, and the page shows what it said instead of a shorter list.
+  async saveRules() {
+    this.rulesError = "";
+    const rows = [];
+    for (const rule of this.rules) {
+      const limit = parseInt(rule.limit, 10);
+      if (isNaN(limit)) {
+        this.rulesError = t("saver.autoSwitchNumbers");
+        return;
+      }
+      rows.push({ model: rule.model.trim(), target: rule.target.trim(), limit });
+    }
+    this.rulesBusy = true;
+    try {
+      this.settings = await patchSettings({ autoSwitchRules: rows });
+      this.rules = (this.settings.autoSwitchRules || []).map(ruleRow);
+      toast().success(t("saver.autoSwitchSaved"));
+    } catch (err) {
+      this.rulesError = err.message;
+    } finally {
+      this.rulesBusy = false;
+    }
   },
 
   text(key) {

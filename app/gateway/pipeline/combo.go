@@ -202,7 +202,7 @@ func (c *call) comboMember(ctx context.Context, m routing.Member, shape func(*tr
 		plan.Inject(c.req, c.planTurn)
 	}
 	c.requested = m.Provider + "/" + m.Model
-	c.comboContext(dest, t)
+	c.comboContext(ctx, dest, t)
 
 	// The key hashes the client's own body, so a request a shape rewrote
 	// neither reads nor stores an entry.
@@ -223,7 +223,7 @@ func (c *call) comboMember(ctx context.Context, m routing.Member, shape func(*tr
 
 // comboContext fills the member's translate context from the request that was
 // just read into it; the context itself is created before the read.
-func (c *call) comboContext(dest destination, t routing.Target) {
+func (c *call) comboContext(ctx context.Context, dest destination, t routing.Target) {
 	caps := c.p.d.Caps.For(dest.provider, dest.model)
 	c.tctx.Provider, c.tctx.Model, c.tctx.Caps, c.tctx.Entry = dest.provider, dest.model, caps, dest.entry
 	c.tctx.BudgetOf = c.p.d.Caps.Budget
@@ -231,7 +231,7 @@ func (c *call) comboContext(dest destination, t routing.Target) {
 	if store := newSignatureStore(c.p.d.Signatures, c.in.Caller.ID, dest.model); store != nil {
 		c.tctx.Calls = store
 	}
-	c.tctx.Thinking = translate.ResolveThinking(t.Thinking, c.req.Thinking, translate.ModelThinking{}, caps)
+	c.tctx.Thinking = c.resolveThinking(ctx, dest, t.Thinking, caps, c.tctx.Levels)
 	c.upStream = c.clientStream || dest.entry.ForceStream
 }
 

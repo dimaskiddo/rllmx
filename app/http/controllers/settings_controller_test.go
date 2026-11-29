@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -728,5 +729,68 @@ func TestTheSettingsViewSaysWhetherThePasswordIsADefault(t *testing.T) {
 	}
 	if out := read(); out["defaultPassword"] != false || out["hasPassword"] != true {
 		t.Fatalf("a chosen password: %v", out)
+	}
+}
+
+func TestProviderThinkingIsReadableButOnlyTheProviderRouteWritesIt(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
+	if err := m.st.Store.Settings().Patch(context.Background(), map[string]string{"providerThinking": `{"openai":{"mode":"high"}}`}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, raw := m.call(nethttp.MethodGet, "/api/settings", "", true)
+	if code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if got, _ := out["providerThinking"].(map[string]any)["openai"].(map[string]any)["mode"].(string); got != "high" {
+		t.Fatalf("the view does not carry it: %s", raw)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"providerThinking":{"openai":{"mode":"thinking"}}}`, true); code != 400 {
+		t.Fatalf("the generic write took it: %d %s", code, raw)
+	}
+}
+
+func TestTheAutoSwitchRulesAreCheckedWholeAndRoundTrip(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
+	rule := `{"model":"opus","target":"sonnet","limit":100}`
+	var thirtyThree []string
+	for i := 0; i < 33; i++ {
+		thirtyThree = append(thirtyThree, `{"model":"m`+strconv.Itoa(i)+`","target":"t","limit":1}`)
+	}
+	for name, body := range map[string]string{
+		"not a list":     `{"autoSwitchRules":{}}`,
+		"33 rules":       `{"autoSwitchRules":[` + strings.Join(thirtyThree, ",") + `]}`,
+		"same model":     `{"autoSwitchRules":[{"model":"a","target":"a","limit":3}]}`,
+		"limit zero":     `{"autoSwitchRules":[{"model":"a","target":"b","limit":0}]}`,
+		"limit too big":  `{"autoSwitchRules":[{"model":"a","target":"b","limit":100001}]}`,
+		"limit as text":  `{"autoSwitchRules":[{"model":"a","target":"b","limit":"3"}]}`,
+		"missing limit":  `{"autoSwitchRules":[{"model":"a","target":"b"}]}`,
+		"window field":   `{"autoSwitchRules":[{"model":"a","target":"b","limit":1,"windowSeconds":60}]}`,
+		"mode field":     `{"autoSwitchRules":[{"model":"a","target":"b","limit":1,"mode":"task"}]}`,
+		"unknown field":  `{"autoSwitchRules":[{"model":"a","target":"b","limit":1,"extra":1}]}`,
+		"one bad of two": `{"autoSwitchRules":[` + rule + `,{"model":"","target":"b","limit":1}]}`,
+		"switch as text": `{"autoSwitchEnabled":"yes"}`,
+	} {
+		if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", body, true); code != 400 {
+			t.Errorf("%s: %d %s", name, code, raw)
+		}
+	}
+	d, err := m.st.Store.Settings().Effective(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.GetRaw("autoSwitchRules"); got != "[]" {
+		t.Fatalf("a refused write changed the rules: %s", got)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"autoSwitchEnabled":true,"autoSwitchRules":[`+rule+`]}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	_, out, raw := m.call(nethttp.MethodGet, "/api/settings", "", true)
+	rules, _ := out["autoSwitchRules"].([]any)
+	if out["autoSwitchEnabled"] != true || len(rules) != 1 || rules[0].(map[string]any)["target"] != "sonnet" || rules[0].(map[string]any)["limit"] != float64(100) {
+		t.Fatalf("%s", raw)
 	}
 }
