@@ -195,6 +195,7 @@ func (c *call) deliver(ctx context.Context, ans *translate.Response) (Output, *a
 	if c.cacheKey != "" {
 		c.remember(ans, out)
 		h.Set(CacheHeader, cacheMiss)
+		c.policyHeader(h)
 	}
 	return Output{Status: http.StatusOK, Header: h, Body: out}, nil
 }

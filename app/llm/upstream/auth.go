@@ -66,7 +66,7 @@ type Probe struct {
 // ones that frame a request or carry a credential.
 func ReservedHeader(name string) bool {
 	switch strings.ToLower(name) {
-	case "host", "content-length", "content-type", "connection", "transfer-encoding", "authorization", "cookie":
+	case "host", "content-length", "content-type", "connection", "transfer-encoding", "authorization", "cookie", "traceparent", "tracestate":
 		return true
 	}
 	return false

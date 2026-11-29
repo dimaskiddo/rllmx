@@ -13,6 +13,7 @@ func Prepare(r *Request, c *Ctx) {
 	if c.ClientFormat != c.TargetFormat {
 		r.Extra = nil
 	}
+	DropForeignHostedTools(r, c.ClientFormat, c.TargetFormat)
 	if c.Thinking.Set() {
 		r.Thinking = c.Thinking
 	}
@@ -21,6 +22,41 @@ func Prepare(r *Request, c *Ctx) {
 	EnsureToolIDs(r)
 	FixMissingToolResults(r)
 	AdjustMaxTokens(r, c.Caps)
+}
+
+// DropForeignHostedTools removes the hosted tools a request carries when the
+// upstream speaks a different tool wire than the client did. A server tool is a
+// declaration for the wire it was written on (an Anthropic server tool does
+// nothing on an OpenAI body, and the upstream refuses the unknown type), so it
+// is passed on only inside one family: Anthropic's, or OpenAI's two APIs.
+func DropForeignHostedTools(r *Request, client, target string) {
+	if SameToolWire(client, target) {
+		return
+	}
+	kept := r.Tools[:0:0]
+	for _, t := range r.Tools {
+		if len(t.Raw) == 0 {
+			kept = append(kept, t)
+		}
+	}
+	r.Tools = kept
+}
+
+// SameToolWire reports whether two formats declare hosted tools the same way.
+func SameToolWire(a, b string) bool {
+	if a == b {
+		return true
+	}
+	family := func(f string) string {
+		switch f {
+		case FormatClaude:
+			return "anthropic"
+		case FormatOpenAI, FormatResponses:
+			return "openai"
+		}
+		return f
+	}
+	return family(a) == family(b)
 }
 
 // Finish writes the final upstream body: the parameter rules run last, on the

@@ -25,7 +25,8 @@ const (
 var readHeaders = []string{
 	"User-Agent", "X-App", "X-Client", "Originator", "Anthropic-Beta", "Openai-Intent", "X-Initiator",
 	"X-Claude-Code-Session-Id", "X-Session-Id", "Session-Id", "Session_id", "X-Amp-Thread-Id", "X-Client-Request-Id",
-	saverBypassHeader, skill.BypassLocal, skill.BypassECC, plan.BypassHeader, switcher.BypassHeader,
+	saverBypassHeader, skill.BypassLocal, skill.BypassECC, plan.BypassHeader, switcher.BypassHeader, strictHeader,
+	"Traceparent", "Tracestate",
 }
 
 // PickHeaders copies the headers the pipeline reads.

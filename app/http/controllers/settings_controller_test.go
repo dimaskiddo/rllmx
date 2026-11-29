@@ -794,3 +794,50 @@ func TestTheAutoSwitchRulesAreCheckedWholeAndRoundTrip(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 }
+
+func TestTheCachePoliciesAreCheckedWholeAndRoundTrip(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
+	good := `{"route":"chat","model":"gpt-*","mode":"semantic","threshold":0.95,"ttlSeconds":120,"exclude":["tools","nonzero-temperature"]}`
+	var thirtyThree []string
+	for i := 0; i < 33; i++ {
+		thirtyThree = append(thirtyThree, `{"mode":"off"}`)
+	}
+	for name, body := range map[string]string{
+		"not a list":        `{"responseCache":{"enabled":true,"policies":{}}}`,
+		"33 rules":          `{"responseCache":{"enabled":true,"policies":[` + strings.Join(thirtyThree, ",") + `]}}`,
+		"no mode":           `{"responseCache":{"policies":[{"route":"chat"}]}}`,
+		"unknown mode":      `{"responseCache":{"policies":[{"mode":"all"}]}}`,
+		"unknown route":     `{"responseCache":{"policies":[{"route":"soap","mode":"off"}]}}`,
+		"unknown field":     `{"responseCache":{"policies":[{"mode":"off","scope":"x"}]}}`,
+		"unknown exclusion": `{"responseCache":{"policies":[{"mode":"exact","exclude":["everything"]}]}}`,
+		"low threshold":     `{"responseCache":{"policies":[{"mode":"semantic","threshold":0.5}]}}`,
+		"threshold as text": `{"responseCache":{"policies":[{"mode":"semantic","threshold":"0.9"}]}}`,
+		"negative ttl":      `{"responseCache":{"policies":[{"mode":"exact","ttlSeconds":-5}]}}`,
+		"a bad glob":        `{"responseCache":{"policies":[{"mode":"off","model":"["}]}}`,
+		"one bad of two":    `{"responseCache":{"policies":[` + good + `,{"mode":"mystery"}]}}`,
+		"a string entry":    `{"responseCache":{"policies":["off"]}}`,
+	} {
+		if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", body, true); code != 400 {
+			t.Errorf("%s: %d %s", name, code, raw)
+		}
+	}
+	d, err := m.st.Store.Settings().Effective(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.GetRaw("responseCache"); strings.Contains(got, "policies") {
+		t.Fatalf("a refused write changed the setting: %s", got)
+	}
+	body := `{"responseCache":{"enabled":true,"policies":[` + good + `,{"mode":"off","route":"messages"}]}}`
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", body, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	_, out, raw := m.call(nethttp.MethodGet, "/api/settings", "", true)
+	rc, _ := out["responseCache"].(map[string]any)
+	list, _ := rc["policies"].([]any)
+	if len(list) != 2 || list[0].(map[string]any)["model"] != "gpt-*" || list[1].(map[string]any)["mode"] != "off" {
+		t.Fatalf("%s", raw)
+	}
+}

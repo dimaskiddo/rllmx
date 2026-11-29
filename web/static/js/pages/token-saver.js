@@ -4,15 +4,30 @@ import { api, patchSettings } from "/static/js/ui/api.js";
 import { t } from "/static/js/ui/i18n.js";
 import { toast } from "/static/js/ui/toast.js";
 import { formatMethods } from "/static/js/ui/format.js";
+import { clampInt, setPath } from "/static/js/ui/fields.js";
 import { loadModelChoices } from "./model-choices.js";
 
 const levels = ["lite", "full", "ultra"];
 const watermarkSkill = "watermarks-remover";
 // maxRules is the server's cap, offered here so the add button stops there.
 const maxRules = 32;
-// defaultLimit is where a new rule starts: from one long agentic session, five
-// tasks in six finish inside it (design doc 11).
-const defaultLimit = 150;
+// defaultLimit is where a new rule starts: half the point where five tasks in six
+// of one long agentic session finish, so a long task moves sooner (design doc 11).
+const defaultLimit = 75;
+
+function planForm(settings) {
+  return {
+    autoPlanEnabled: settings.autoPlanEnabled === true,
+    autoPlanMode: settings.autoPlanMode || "auto",
+    autoPlanComboId: settings.autoPlanComboId || "",
+    autoCodeComboId: settings.autoCodeComboId || "",
+    autoPlanComplexityThreshold: settings.autoPlanComplexityThreshold || 6,
+    autoPlanSmartClassify: settings.autoPlanSmartClassify === true,
+    autoPlanMaxTokens: settings.autoPlanMaxTokens || 800,
+    autoPlanTimeoutMs: settings.autoPlanTimeoutMs || 15000,
+    autoPlanShowInResponse: settings.autoPlanShowInResponse === true,
+  };
+}
 
 function ruleRow(rule) {
   return { model: rule.model || "", target: rule.target || "", limit: String(rule.limit || "") };
@@ -32,6 +47,8 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
   rulesBusy: false,
   maxRules,
   choices: [],
+  plan: planForm({}),
+  combos: [],
 
   init() {
     this.load();
@@ -43,6 +60,8 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
     try {
       this.settings = await api("/api/settings");
       this.rules = (this.settings.autoSwitchRules || []).map(ruleRow);
+      this.plan = planForm(this.settings);
+      this.combos = (await api("/api/combos").catch(() => ({ combos: [] }))).combos || [];
       this.choices = await loadModelChoices();
       await this.loadSkill();
     } catch (err) {
@@ -126,6 +145,33 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
       this.rulesError = err.message;
     } finally {
       this.rulesBusy = false;
+    }
+  },
+
+  setPlanField(path, event) {
+    setPath(this.plan, path, event.target.value);
+    this.savePlan(path, this.plan[path]);
+  },
+
+  setPlanBool(path, event) {
+    this.plan[path] = event.target.checked;
+    this.savePlan(path, event.target.checked);
+  },
+
+  // savePlan clamps a number to the server's bounds and puts the form back on the
+  // stored values when the save is refused.
+  async savePlan(key, value) {
+    const bounds = {
+      autoPlanComplexityThreshold: [1, 10, 6],
+      autoPlanMaxTokens: [200, 4000, 800],
+      autoPlanTimeoutMs: [1000, 60000, 15000],
+    }[key];
+    if (bounds) {
+      value = clampInt(value, bounds[0], bounds[1]) ?? bounds[2];
+      this.plan[key] = value;
+    }
+    if (!(await this.patch({ [key]: value }))) {
+      this.plan = planForm(this.settings);
     }
   },
 

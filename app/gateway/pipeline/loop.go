@@ -24,6 +24,33 @@ func (c *call) serve(ctx context.Context) Output {
 // attempted runs one attempt with the account counted as serving the request
 // until the answer, a stream included, is finished.
 func (c *call) attempted(ctx context.Context, conn repository.Connection) (Output, *accountFail) {
+	ctx, sp := c.span(ctx, "attempt", Attr{attrProvider, c.dest.provider}, Attr{attrModel, c.dest.model}, Attr{attrAttempt, c.attempt})
+	out, fail := c.attemptedInflight(ctx, conn)
+	if fail != nil {
+		sp.Fail(attemptClass(fail))
+	} else {
+		sp.Set(Attr{attrStatusClass, statusClass(out.Status)})
+	}
+	sp.End()
+	return out, fail
+}
+
+// attemptClass names why an attempt failed without repeating the upstream's text.
+func attemptClass(f *accountFail) string {
+	switch {
+	case f.class != "":
+		return f.class
+	case f.expired:
+		return "expired"
+	case f.gated:
+		return "gated"
+	case f.empty:
+		return "empty"
+	}
+	return statusClass(f.status)
+}
+
+func (c *call) attemptedInflight(ctx context.Context, conn repository.Connection) (Output, *accountFail) {
 	if c.p.d.Inflight == nil {
 		return c.try(ctx, conn)
 	}

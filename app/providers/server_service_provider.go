@@ -40,6 +40,7 @@ import (
 	"rllmx/app/platform/file"
 	"rllmx/app/platform/network"
 	"rllmx/app/platform/settings"
+	"rllmx/app/platform/trace"
 	"rllmx/app/store/repository"
 )
 
@@ -100,6 +101,10 @@ type HTTP struct {
 	CaptchaKey string
 	// Metrics is the checked METRICS_* configuration.
 	Metrics *settings.Metrics
+	// Trace is the checked TRACE_* configuration, and Tracer the tracer it
+	// built; nil when tracing is off.
+	Trace  *settings.Trace
+	Tracer *trace.Tracer
 	// Meter holds the counters GET /metrics serves. Every finished request
 	// records into it through the usage sink.
 	Meter *metrics.Registry
@@ -256,7 +261,11 @@ func buildHTTP(app foundation.Application) (*HTTP, error) {
 		ClaudeCLI:     upstream.NewClaudeCLI(upstreamCfg.ClaudeCLIVersion),
 		OAuthSettings: rest.oauth,
 		Metrics:       rest.metrics,
+		Trace:         rest.trace,
 		Meter:         metrics.New(time.Now),
+	}
+	if h.Tracer, err = newTracer(rest.trace, upstreamCfg); err != nil {
+		return nil, err
 	}
 	wireCaptcha(h, rest.captcha, upstreamCfg)
 	h.Quota = newQuotaReader(h, cacheOrNil(app))
@@ -300,6 +309,7 @@ type serverSettings struct {
 	saver   *settings.Saver
 	captcha *settings.Captcha
 	metrics *settings.Metrics
+	trace   *settings.Trace
 }
 
 // loadRest reads the groups, refusing the start on the first bad value.
@@ -319,6 +329,9 @@ func loadRest(cfg config.Config) (serverSettings, error) {
 		return out, err
 	}
 	if out.metrics, err = settings.LoadMetrics(cfg); err != nil {
+		return out, err
+	}
+	if out.trace, err = settings.LoadTrace(cfg); err != nil {
 		return out, err
 	}
 	out.saver, err = settings.LoadSaver(cfg)
@@ -344,6 +357,7 @@ func newAuthenticator(app foundation.Application, cfg config.Config, db func() *
 	a.SAMLUsable = func(entryPoint, cert, idpEntity string) bool {
 		return saml.Settings{EntryPoint: entryPoint, Cert: cert, IDPEntityID: idpEntity}.Usable()
 	}
+	a.Limiter.Shared = cacheOrNil(app)
 	a.SSOAdmin = sso.ParseAdmins(cfg.GetString("auth.sso_admin")).IsAdmin
 	a.ClientAddr = trust.ClientAddr
 	a.SessionTTL = s.SessionTTL
@@ -469,7 +483,7 @@ func (r *ServerServiceProvider) Runners(app foundation.Application) []foundation
 	route := app.MakeRoute()
 	server := apphttp.NewServer(h.Settings, apphttp.Rewrite(route), h.Guard, route.GetRoutes, app.MakeLog())
 	server.WaitFor(DataOf(app).Gate)
-	return []foundation.Runner{server, newOAuthRunner(app, h, h.OAuthSettings), newClaudeRunner(app, h), newQuotaPingRunner(app, h), newProbeRunner(app, h.Probes, h), newCatalogRunner(app, h.CatalogSync, h.CatalogSync.Enabled), newDeclaredRunner(app, h)}
+	return []foundation.Runner{server, newOAuthRunner(app, h, h.OAuthSettings), newClaudeRunner(app, h), newQuotaPingRunner(app, h), newProbeRunner(app, h.Probes, h), newCatalogRunner(app, h.CatalogSync, h.CatalogSync.Enabled), newDeclaredRunner(app, h), newTraceRunner(app, h.Tracer)}
 }
 
 // cacheOrNil returns the grouped cache, or nil when the cache provider is not

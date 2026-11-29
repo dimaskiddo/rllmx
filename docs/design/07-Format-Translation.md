@@ -115,6 +115,33 @@ A model that cannot switch thinking off is asked for `minimal` instead of `none`
 - The level lists decide what the catalog and the dashboard offer. The writer sends the level the request carries, as the reference does.
 - Only Codex moves a level to the nearest listed one (`design doc 8`).
 
+### Fidelity and Strict Translation
+
+A request is translated through the hub, and a destination can carry less than a client sent. `translate.Losses(request, clientFormat, destFormat, capability)` lists what would be left out, measured on the request as the client sent it, **before** `Prepare` swaps unreadable media for a line of text. Kinds fall in two groups: the ones that change what the model is asked (images, audio, documents, video, hosted tools, `response_format`, stop sequences) and the hints that only tune it (`top_k`, `seed`, frequency and presence penalties, earlier reasoning text). Only the first group is **refusable**.
+
+What each writer leaves out even when the model behind it could use it is the table `writerDrops`, and `TestTheWriterDropTableMatchesWhatTheWritersDo` writes one request that carries every kind to every writer and fails when the table and the writer disagree:
+
+| Writer | Leaves out |
+|---|---|
+| `openai` | `top_k` |
+| `claude` | audio, earlier reasoning, `seed`, penalties |
+| `openai-responses` | audio, `top_k`, `seed`, penalties, stop sequences |
+| `gemini`, `gemini-cli`, `vertex` | hosted tools |
+| `ollama` | audio, documents, hosted tools |
+| `kiro` | audio, documents, hosted tools, earlier reasoning, `response_format`, `top_k`, `seed`, penalties, stop sequences |
+| `commandcode` | audio, documents, hosted tools, `response_format`, `top_k`, `seed`, penalties, stop sequences |
+| `cursor` | an image is refused by the writer (`ErrImages`); also audio, documents, hosted tools, `response_format`, `top_k`, `seed`, penalties, stop sequences |
+
+Beyond the writer, a model's capability row decides images, audio, documents and video. A hosted tool is a declaration for the wire it came from, so it stays inside one family (Anthropic's, or OpenAI's two APIs) and is removed on any other.
+
+**Default behaviour is unchanged:** the content is dropped, the request runs, and the route log carries one content-free note (`· DROPPED hosted tools, top_k`) naming the kinds.
+
+**Strict mode** refuses instead. It is on when the settings row's `strictTranslationEnabled` is true (the Settings page's Routing card) or the request carries `X-Rllm-Strict: on`. The header can only tighten: `off` is ignored, so a client never loosens the operator's setting. A strict request that loses a refusable kind is answered 400 `invalid_request`, in the client's own format, with `<provider>/<model> cannot carry <kinds>; resend without it, or use a model that supports it`. The message names the kinds and never repeats the content, and no upstream is called. A hint kind is reported and never refused. A combo skips a member that cannot carry the request and answers with the refusal only when every member does; the capability adapters (vision, audio) still run first, so a combo with an adapter keeps serving. The router's own calls (the plan, a probe, a smart choice) are never strict.
+
+A body that cannot be written for the chosen model now says which model and which format, not only "Invalid request body".
+
+**Preserved, not dropped.** A Responses body keeps its `text` object (structured output and verbosity) and `parallel_tool_calls` on the Responses wire; `text.format` is also read as the hub's `response_format`, and a chat client's `response_format` is written to a Responses upstream as `text.format`. A Gemini body keeps its own `safetySettings`.
+
 ### Provider Thinking Override
 
 `providerThinking` is `{<provider id>: {mode: <level>}}` in the settings row; the provider page writes it and the pipeline reads it for the destination provider of every request and every combo member (`app/gateway/pipeline/thinking.go`). The order is the model's fixed value, the name suffix, the provider level, the client's field, the model default; a model that does not reason gets none. The level is moved to what the model serves with `translate.ClampLevel`: a served level stays, `max` and `ultra` read as the highest served, any other falls to the highest served level below it, a level under the floor rises to it. A stored value outside the six levels the page offers (an imported `on`, `off`, `thinking`, `auto`) is no override. Off is not offered. The response cache key already holds the effective thinking.
@@ -252,6 +279,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 448 | The OpenAI codec writes the reference's `qwen` shape (`enable_thinking` and `thinking_budget`) and `qwen` is a provider-wide format a data file may name on a transport or a lane. The capability rows are the reference's patterns, but a Qwen model behind another gateway is not given the shape unless that provider names it, and a level's budget is the model's own table row rather than the reference's single map | The reference applies `qwen` to every provider's Qwen model, including gateways whose API may not read the fields; keeping it off a gateway unless it says so avoids a refused request (improvement) |
 | 386 | The status answer names the file, not its absolute path, and a failure is bounded text **(built)** | The reference hands a dashboard reader the host's data path and stores any error text it receives |
 | 472 | The provider thinking level (`providerThinking`) is a decision on the hub's own thinking, not a field injected into the body. It sits after the model fixed value and the name suffix and before the client's own field and the model default, so it beats the client the same way whatever format the client spoke. It is clamped to what the destination model serves (`ClampLevel`, the one rule Gemini already used), each combo member reads its own provider's entry, and only `minimal low medium high xhigh max` are stored or read. A Claude client's `output_config.effort` is replaced with the decision and its other `output_config` keys stay. The write goes through one provider route (`PUT /api/providers/{id}/thinking`) that merges one entry in one transaction; the generic settings write refuses the key **(improvement)** | The reference injects `reasoning_effort` only when the body has none, so a client's Claude `thinking`, Responses `reasoning.effort` or Gemini `thinkingConfig` loses to it while `reasoning_effort` and `output_config.effort` win; a native passthrough forwards the injected field raw and the Codex path drops it; the picker can store `thinking`, `ultra` or `on`/`off` and the whole map is written by a read-then-patch that loses a concurrent save; the same select also rewrites the model names it copies |
+| 474 | A request is translated through the hub and the content a destination cannot carry is now listed (`translate.Losses`), reported in the route line and, when `strictTranslationEnabled` or `X-Rllm-Strict: on` is set, refused with a 400 naming the kinds instead of dropped; a Responses `text` object and `parallel_tool_calls` and a Gemini `safetySettings` are kept on their own wire; a chat `response_format` reaches a Responses upstream; a hosted tool is removed on a different tool wire; the reference silently drops all of this by field allow-lists (new feature) | A client that needs a structured answer, a picture read or a tool run is told when the route cannot do it, instead of getting a plausible answer to a different question; the reference's allow-list strips a field and says nothing |
 
 ---
 
@@ -288,3 +316,4 @@ One row per lesson; the decision is what the code does because of it.
 | 4.52: the reference's own model rows say Alibaba's Max line is text-only and `o1-mini` has no vision, while its broad `*qwen*max*` and `o1*` patterns claimed both. | The Max pattern and an `o1-mini` row now say text-only; the Qwen test pins it. |
 | 4.49: the strip treated "we never heard of this model" as "it cannot read images", which is the one case where a picture can be lost for no reason. | `VisionSet` records whether a table, the catalog or an operator said anything about vision; only a known `false` strips, an unset model is tried with the image, and `Needs.Met` counts it as capable so ordering and the adapter leave it in front. |
 | 4.92: `Extra` reached every writer whatever the target format, so a Claude client's `context_management` or `output_config` was sent to OpenAI and Gemini upstreams. | `Prepare` and `Convert` clear `Extra` when the client and target formats differ; the Claude writer keeps its own quirk filter for the same-format case. |
+| 4.96: the router could drop an image, audio, a document, a hosted tool, `response_format` or a stop list without saying so, and the Responses `text` and `parallel_tool_calls` and Gemini `safetySettings` were lost even between two ends of one format. | `translate.Losses` and a measured per-writer table, a route-line note, strict mode (setting plus a tightening header) refused with a 400 naming the kinds, member skipping in a combo, and the three fields kept on their own wire (design doc 07). |

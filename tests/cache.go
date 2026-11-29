@@ -85,6 +85,20 @@ func (s *CacheStore) Put(key string, value any, t time.Duration) error {
 	return nil
 }
 
+func (s *CacheStore) Add(key string, value any, t time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.call("Add")
+	if s.down {
+		return false
+	}
+	if _, ok := s.data[key]; ok {
+		return false
+	}
+	s.data[key], s.ttl[key] = value, t
+	return true
+}
+
 func (s *CacheStore) Get(key string, def ...any) any {
 	s.mu.Lock()
 	defer s.mu.Unlock()

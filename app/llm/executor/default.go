@@ -223,6 +223,11 @@ func Headers(h http.Header, req Request, auth *upstream.Auth) {
 	if req.Stream && h.Get("Accept") == "" {
 		h.Set("Accept", "text/event-stream")
 	}
+	for _, k := range []string{"Traceparent", "Tracestate"} {
+		if v := req.Trace.Get(k); v != "" && !text.HasASCIIControl(v) {
+			h.Set(k, v)
+		}
+	}
 	for k, v := range req.Overrides {
 		if upstream.ReservedHeader(k) || !upstream.HeaderName(k) || text.HasASCIIControl(v) {
 			continue

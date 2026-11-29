@@ -7,6 +7,37 @@ import { formatMethods } from "/static/js/ui/format.js";
 import { clampInt, fieldMethods, setPath } from "/static/js/ui/fields.js";
 
 const modes = ["password", "oidc", "saml", "sso", "both"];
+// The names a cache rule may use, mirrored from the server, which checks them
+// again on every save.
+const cacheRoutes = ["chat", "messages", "responses", "gemini", "ollama"];
+const cacheExcludes = ["tools", "nonzero-temperature", "attachments", "tool-results", "thinking"];
+const cacheModes = ["off", "exact", "semantic"];
+const maxCachePolicies = 32;
+
+function policyRow(p) {
+  return {
+    route: p.route || "",
+    model: p.model || "",
+    mode: p.mode || "exact",
+    threshold: p.threshold ? String(p.threshold) : "",
+    ttlSeconds: p.ttlSeconds ? String(p.ttlSeconds) : "",
+    exclude: Array.isArray(p.exclude) ? p.exclude.slice() : [],
+  };
+}
+
+// cacheForm reads the stored setting into what the card edits.
+function cacheForm(rc) {
+  const sem = rc && rc.semantic ? rc.semantic : {};
+  return {
+    enabled: rc && rc.enabled === true,
+    ttlSeconds: String((rc && rc.ttlSeconds) || 3600),
+    maxEntryKb: String((rc && rc.maxEntryKb) || 512),
+    semEnabled: sem.enabled !== false,
+    semModel: sem.embeddingModel || "",
+    semThreshold: String(sem.threshold || 0.92),
+    policies: rc && Array.isArray(rc.policies) ? rc.policies.map(policyRow) : [],
+  };
+}
 
 window.Alpine.data("settingsPage", () => Object.assign({
   loading: true,
@@ -32,7 +63,13 @@ window.Alpine.data("settingsPage", () => Object.assign({
     stickyRoundRobinLimit: 3,
     comboStrategy: "fallback",
     comboStickyRoundRobinLimit: 1,
+    strictTranslationEnabled: false,
   },
+  cache: cacheForm({}),
+  cacheRoutes,
+  cacheExcludes,
+  cacheModes,
+  maxCachePolicies,
   secret: { oidcClientSecret: "" },
   fieldError: "",
 
@@ -55,6 +92,7 @@ window.Alpine.data("settingsPage", () => Object.assign({
 
   apply(view) {
     this.settings = view;
+    this.cache = cacheForm(view.responseCache);
     for (const key of Object.keys(this.form)) {
       if (view[key] !== undefined) {
         this.form[key] = view[key];
@@ -149,7 +187,11 @@ window.Alpine.data("settingsPage", () => Object.assign({
   },
 
   savedRouting() {
-    const body = { fallbackStrategy: this.form.fallbackStrategy, comboStrategy: this.form.comboStrategy };
+    const body = {
+      fallbackStrategy: this.form.fallbackStrategy,
+      comboStrategy: this.form.comboStrategy,
+      strictTranslationEnabled: this.form.strictTranslationEnabled === true,
+    };
     const sticky = clampInt(this.form.stickyRoundRobinLimit, 1, 100);
     if (sticky !== null) {
       body.stickyRoundRobinLimit = sticky;
@@ -159,6 +201,88 @@ window.Alpine.data("settingsPage", () => Object.assign({
       body.comboStickyRoundRobinLimit = comboSticky;
     }
     this.patch(body, "settings.savedRouting");
+  },
+
+  setCache(path, event) {
+    setPath(this.cache, path, event.target.value);
+  },
+
+  setCacheBool(path, event) {
+    setPath(this.cache, path, event.target.checked);
+  },
+
+  addPolicy() {
+    this.cache.policies.push(policyRow({}));
+  },
+
+  removePolicy(index) {
+    this.cache.policies.splice(index, 1);
+  },
+
+  setPolicy(index, field, event) {
+    this.cache.policies[index][field] = event.target.value;
+  },
+
+  hasExclude(index, kind) {
+    return this.cache.policies[index].exclude.indexOf(kind) >= 0;
+  },
+
+  toggleExclude(index, kind, event) {
+    const list = this.cache.policies[index].exclude;
+    const at = list.indexOf(kind);
+    if (event.target.checked && at < 0) {
+      list.push(kind);
+    } else if (!event.target.checked && at >= 0) {
+      list.splice(at, 1);
+    }
+  },
+
+  // savedCache sends the whole setting: a write replaces the object, so a card
+  // that sent only the rules would clear the switch and the lifetime.
+  savedCache() {
+    const c = this.cache;
+    const ttl = clampInt(c.ttlSeconds, 1, 604800);
+    const kb = clampInt(c.maxEntryKb, 1, 4096);
+    const threshold = parseFloat(c.semThreshold);
+    if (ttl === null || kb === null || isNaN(threshold) || threshold < 0.8 || threshold > 0.99) {
+      this.fieldError = t("settings.cacheNumbers");
+      return;
+    }
+    const policies = [];
+    for (const row of c.policies) {
+      const p = { mode: row.mode };
+      if (row.route) {
+        p.route = row.route;
+      }
+      if (row.model.trim()) {
+        p.model = row.model.trim();
+      }
+      if (row.threshold !== "") {
+        const th = parseFloat(row.threshold);
+        if (isNaN(th) || th < 0.8 || th > 0.99) {
+          this.fieldError = t("settings.cacheNumbers");
+          return;
+        }
+        p.threshold = th;
+      }
+      if (row.ttlSeconds !== "") {
+        const secs = clampInt(row.ttlSeconds, 1, 604800);
+        if (secs === null) {
+          this.fieldError = t("settings.cacheNumbers");
+          return;
+        }
+        p.ttlSeconds = secs;
+      }
+      if (row.exclude.length > 0) {
+        p.exclude = row.exclude.slice();
+      }
+      policies.push(p);
+    }
+    const semantic = { enabled: c.semEnabled, threshold };
+    if (c.semModel.trim()) {
+      semantic.embeddingModel = c.semModel.trim();
+    }
+    return this.patch({ responseCache: { enabled: c.enabled, ttlSeconds: ttl, maxEntryKb: kb, semantic, policies } }, "settings.savedCache");
   },
 
   ssoType() {

@@ -250,6 +250,29 @@ func (c *Cache) Set(g Group, key string, val []byte, ttl time.Duration) {
 	})
 }
 
+// Add stores a copy of val for ttl only when the key holds nothing, and reports
+// whether it did. The check and the write are one call on the store, so two
+// instances sharing it cannot both win. A store that cannot answer, or a ttl
+// that stores nothing, reports true: the cache never refuses what it could not
+// check, and the caller keeps its own floor. The Redis driver answers false for
+// a key that exists and for a call that failed alike, so a false is believed
+// only when the key is really there.
+func (c *Cache) Add(g Group, key string, val []byte, ttl time.Duration) (added bool) {
+	added = true
+	if ttl <= 0 || len(val) > MaxValueBytes || len(key) > MaxKeyBytes {
+		return added
+	}
+	c.guard(g, func(st gocache.Driver) {
+		k := valueKey(g, generation(st, g), key)
+		added = st.Add(k, string(val), ttl) || !st.Has(k)
+	})
+	return added
+}
+
+// Shared reports whether the shared groups reach a store other processes can
+// read, as opposed to this process's memory.
+func (c *Cache) Shared() bool { return c.shared != memoryStore }
+
 // Delete removes one value.
 func (c *Cache) Delete(g Group, key string) {
 	c.guard(g, func(st gocache.Driver) { st.Forget(valueKey(g, generation(st, g), key)) })

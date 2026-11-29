@@ -2,7 +2,7 @@
 
 What Router-LLM does today and what is planned. One line per area; design detail lives in [`docs/design/`](docs/design/).
 
-Status words: **built** (implemented and tested), **partial** (some behavior missing), **planned** (not started).
+Status words: **built** (implemented and tested; a design document marked `unverified` is built with its live check still owed), **partial** (some behavior missing), **planned** (not started). They summarise each design document's `Status` line, which is the source; [`docs/PARITY.md`](docs/PARITY.md) defines the full vocabulary and how these three map onto it.
 
 ## Server and access
 
@@ -16,18 +16,19 @@ Status words: **built** (implemented and tested), **partial** (some behavior mis
 | API key management API | built |
 | Per-key model allow-lists | built |
 | Per-key request, token and cost budgets | built |
-| Health, circuit breaker and model probes | built |
+| Health, circuit breaker and model probes (the table and the breaker are per instance, see the limits below) | built |
 
 ## Storage and usage
 
 | Area | Status |
 |---|---|
 | SQLite storage, migration, credential sealing | built |
-| PostgreSQL storage | built (the `make test-pg` run against a server is still pending) |
+| PostgreSQL storage | built |
 | Import from an existing 9router database (config and usage history) | built |
 | Usage rows, pricing and cost | built |
 | Usage dashboard routes (stats, chart, history, logs, providers, live feed), per-connection quota readings with the two refill routes, and the client connection list | built |
-| OpenMetrics `GET /metrics` (requests, tokens, cost, latency, in-flight, key and account info) behind a bearer token or Basic pair, with a Prometheus/Grafana guide and a starter dashboard | built |
+| OpenMetrics `GET /metrics` (requests, tokens, cost, latency, in-flight, response-cache decisions, key and account info) behind a bearer token or Basic pair, with a Prometheus/Grafana guide and a starter dashboard | built |
+| OpenTelemetry request tracing over OTLP/HTTP (`TRACE_*`), off by default: a span per stage, route names and timings only, never a key, a prompt or a body | built |
 
 ## Requests
 
@@ -106,7 +107,27 @@ Status words: **built** (implemented and tested), **partial** (some behavior mis
 | Usage breakdown groups an API key into one row; compact chart axes | built |
 | Provider and model catalog sync with 9router 0.5.123 (Kiro, Antigravity, GPT 6.2, Kimi K3.1 and others) | built |
 | Kiro's Responses transport (`UPSTREAM_KIRO_CREATE_RESPONSE`), Gemini 4 Hydrogen long decode, a refused Antigravity prompt sent once more with its system text in the first turn | built |
+| Container image: one non-root user (uid 1000) owning only the data directory, the binary root-owned, a start that cannot write its folder says which and why, and `make test-docker` runs it on a bind mount | built |
+| Several instances on one PostgreSQL: account locks and rotation shared through the database, the login lock and the SAML replay claim shared through Redis; every other piece of state is per instance | partial |
+| Translation fidelity: what a destination cannot carry is listed and named in the route log, and strict translation (a setting, and a header that can only tighten) refuses it with a 400 that names the kinds | built |
+| Redis over TLS: a verified server certificate and name, a private CA, a client certificate pair, an ACL user | built |
+| Response cache rules per route and model (off, exact or similar; threshold, lifetime, exclusions), an unreadable list that serves nothing, and cache counters | built |
 | OpenDesign Go, DeepRelay and QwenCloud providers; Synthetic, DeepRelay and OpenDesign Go usage readers; a per-lane thinking shape; a per-provider thinking level on the provider page; a Model Auto-Switcher that moves the rest of a task to a second model once it has sent its limit of requests | built |
+
+
+## Known limits
+
+What the build does not do, so a deployment can plan around it. Each line is kept true by the design document it names.
+
+| Limit | Where |
+|---|---|
+| More than one instance is supported on PostgreSQL behind sticky routing for the dashboard; SQLite is one instance per data file, and two data directories pointed at one SQLite file are unsupported. Health, the breaker, combo rotation, the upstream pacer, pending sign-ins and metrics are per instance | design doc 24 |
+| The login failure count is per instance, so N instances give a guesser up to N times the free attempts before the first lock (the lock itself is shared when Redis is configured) | design doc 24 |
+| The semantic cache index is per instance; the exact layer is shared through Redis | design doc 20 |
+| Strict translation covers what the router can measure (media the model cannot read, hosted tools on another wire, `response_format`, stop sequences); sampling hints (`top_k`, `seed`, penalties) are reported and never refused | design doc 07 |
+| Tracing is off by default, records no prompt or key, and does not follow a request into the upstream unless `TRACE_PROPAGATE_UPSTREAM` is set; a Claude-login request never carries a trace header | `docs/TRACING.md` |
+| Metrics are in memory and restart at zero | `docs/METRICS.md` |
+| PostgreSQL storage and Redis TLS have not been run against a live server | design docs 15 and 20 |
 
 ---
 

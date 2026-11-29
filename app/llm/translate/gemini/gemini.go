@@ -19,7 +19,7 @@ func init() { translate.Register(GeminiCodec{}) }
 func (GeminiCodec) Name() string { return translate.FormatGemini }
 
 var geminiKnown = translate.Set("contents", "systemInstruction", "system_instruction", "tools", "toolConfig", "tool_config",
-	"generationConfig", "generation_config", "safetySettings", "model")
+	"generationConfig", "generation_config", "model")
 
 // ReadRequest reads a generateContent body. The model comes from the URL, so
 // the caller sets translate.Request.Model.

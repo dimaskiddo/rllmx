@@ -22,7 +22,7 @@ func (ResponsesCodec) Name() string { return translate.FormatResponses }
 const maxCallID = 64
 
 var responsesKnown = translate.Set("model", "input", "instructions", "tools", "tool_choice", "stream", "max_output_tokens",
-	"temperature", "top_p", "user", "reasoning", "parallel_tool_calls", "text", "store")
+	"temperature", "top_p", "user", "reasoning", "store")
 
 // ReadRequest reads a Responses body.
 func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Request, error) {
@@ -141,6 +141,7 @@ func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Req
 	req.Params.Temperature = translate.FloatPtr(g.Get("temperature"))
 	req.Params.TopP = translate.FloatPtr(g.Get("top_p"))
 	req.Params.User = g.Get("user").String()
+	req.Params.ResponseFormat = responsesFormat(g.Get("text.format"))
 	if e := g.Get("reasoning.effort").String(); e != "" {
 		req.Thinking = translate.EffortToThinking(e)
 	}
@@ -218,6 +219,43 @@ func responsesReasoningText(it gjson.Result) string {
 		}
 	}
 	return ""
+}
+
+// responsesFormat reads the structured-output request a Responses body carries
+// under text.format as the hub's response_format, so a chat, Claude or Gemini
+// upstream is asked for the same shape. The whole text object also stays in the
+// body's extra fields, which keeps verbosity and the exact format for an
+// upstream that speaks Responses.
+func responsesFormat(f gjson.Result) json.RawMessage {
+	switch f.Get("type").String() {
+	case "json_object":
+		return json.RawMessage(`{"type":"json_object"}`)
+	case "json_schema":
+		spec := translate.Obj{"name": f.Get("name").String(), "schema": json.RawMessage(f.Get("schema").Raw)}
+		if s := f.Get("strict"); s.Exists() {
+			spec["strict"] = s.Bool()
+		}
+		return json.RawMessage(translate.MustJSON(translate.Obj{"type": "json_schema", "json_schema": spec}))
+	}
+	return nil
+}
+
+// responsesTextFormat writes the hub's response_format as the Responses text
+// format. A body that came in on the Responses wire keeps its own text object in
+// the extra fields, which the merge never lets this override.
+func responsesTextFormat(rf json.RawMessage) any {
+	g := gjson.ParseBytes(rf)
+	switch g.Get("type").String() {
+	case "json_object":
+		return translate.Obj{"type": "json_object"}
+	case "json_schema":
+		f := translate.Obj{"type": "json_schema", "name": g.Get("json_schema.name").String(), "schema": json.RawMessage(g.Get("json_schema.schema").Raw)}
+		if s := g.Get("json_schema.strict"); s.Exists() {
+			f["strict"] = s.Bool()
+		}
+		return f
+	}
+	return nil
 }
 
 // readResponsesTool reads a tool declaration. A hosted tool with no name cannot
@@ -310,6 +348,11 @@ func (ResponsesCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]by
 	}
 	if p.User != "" {
 		o["user"] = p.User
+	}
+	if _, own := r.Extra["text"]; !own {
+		if f := responsesTextFormat(p.ResponseFormat); f != nil {
+			o["text"] = translate.Obj{"format": f}
+		}
 	}
 	if r.Thinking.Set() && r.Thinking.Mode != "budget" {
 		effort := r.Thinking.Level

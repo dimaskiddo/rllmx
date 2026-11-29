@@ -158,3 +158,23 @@ func TestInside(t *testing.T) {
 		}
 	}
 }
+
+func TestPrepareNamesThePathAndTheRefusalForAnUnwritableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a read-only directory does not stop this user")
+	}
+	data := t.TempDir()
+	if err := os.Chmod(data, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(data, 0o700) })
+	err := prepare(data, "")
+	if err == nil {
+		t.Fatal("an unwritable directory was accepted")
+	}
+	for _, want := range []string{filepath.Join(data, "db"), "permission denied", "uid 1000"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not say %q", err, want)
+		}
+	}
+}

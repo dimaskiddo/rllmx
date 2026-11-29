@@ -27,6 +27,9 @@ func Boot() {
 		dir := cfg.GetString("app.data_dir")
 		err = prepare(dir, databaseFile(cfg.GetString("database.default"), dir))
 	}
+	if err == nil {
+		err = bindRedisTLS(cfg)
+	}
 	for _, w := range notices.Warnings {
 		color.Warnln(w)
 	}
@@ -34,6 +37,20 @@ func Boot() {
 		color.Errorln(err.Error())
 		os.Exit(1)
 	}
+}
+
+// bindRedisTLS hands the Redis driver its TLS configuration. The driver reads a
+// *tls.Config from this one key, so the loader's result is stored under it; with
+// TLS off nothing is stored and the connection is plain.
+func bindRedisTLS(cfg contractsconfig.Config) error {
+	c, err := settings.LoadCache(cfg)
+	if err != nil {
+		return err
+	}
+	if c.TLS != nil {
+		cfg.Add("database.redis.default.tls", c.TLS)
+	}
+	return nil
 }
 
 // check is what Boot refuses to start on, and where a setting that has a safe
@@ -53,6 +70,11 @@ func check(envFile string, cfg contractsconfig.Config, notices *settings.Notices
 		return err
 	}
 	notices.Warnings = append(notices.Warnings, cache.Warnings...)
+	tr, err := settings.LoadTrace(cfg)
+	if err != nil {
+		return err
+	}
+	notices.Warnings = append(notices.Warnings, tr.Warnings...)
 	settings.CheckLogging(cfg, notices)
 	if err := settings.CheckSecretFormat(cfg); err != nil {
 		return err

@@ -123,7 +123,7 @@ flowchart TD
 | Five free attempts, then locks of 30 s, 2 m, 10 m, 30 m. One hour of quiet starts over |
 | Entries live 2 h (longer than the longest lock plus the quiet hour); constants are in `app/access/auth/limiter.go` |
 | A dedicated, separately capped in-process store, because the shared cache evicts across namespaces |
-| With the Redis store as default, counters are also kept there under the SHA-256 of the client key. Each attempt loads both copies, takes the stricter value per field and writes both back. A Redis outage never lifts a lock. The read-modify-write is not atomic: instances racing on one address can let a few extra guesses through |
+| With a shared store configured, each lock is also copied to the `limiter` cache group under the SHA-256 of the client key, and `Locked` returns the larger of the two, re-reading the copy at most every two seconds. The failure count is not shared, so N instances give a guesser up to N times the free attempts before the first lock. A Redis outage never lifts a lock (design doc 24) |
 
 Change-password shares this counter. SSO counts differently (below).
 

@@ -13,7 +13,7 @@ VERSION     := $(if $(VERSION_GIT),$(VERSION_GIT),dev)
 COMMIT_GIT  := $(shell git rev-parse --short HEAD 2>/dev/null)
 COMMIT      := $(if $(COMMIT_GIT),$(COMMIT_GIT),none)
 
-.PHONY: init init-dist deps deps-download deps-verify tidy release publish build docker-build run vet test test-race test-pg mutant clean-dist clean-build clean-vendor clean-cache clean commit rebase push pull
+.PHONY: init init-dist deps deps-download deps-verify tidy release publish build docker-build run vet test test-race test-pg test-docker mutant clean-dist clean-build clean-vendor clean-cache clean commit rebase push pull
 
 .SILENT:
 
@@ -76,6 +76,9 @@ test-race:
 test-pg:
 	@test -n "$(TEST_PG_DSN)" || { echo "TEST_PG_DSN is not set"; exit 1; }
 	CGO_ENABLED=1 TEST_PG_DSN="$(TEST_PG_DSN)" go test -tags $(BUILD_TAGS) -race -count=1 ./...
+
+test-docker:
+	tools/docker_check.sh
 
 mutant:
 	tools/mutant.sh "$(LABEL)" "$(FILE)" "$(OLD)" "$(NEW)"

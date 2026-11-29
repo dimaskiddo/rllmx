@@ -68,6 +68,11 @@ type cacheSettings struct {
 	TTL      time.Duration    `json:"ttl"`
 	MaxKB    int              `json:"maxKb"`
 	Semantic semanticSettings `json:"semantic"`
+	// Policies narrow the cache per route and model, first match first.
+	Policies []CachePolicy `json:"policies,omitempty"`
+	// PoliciesBad means the list could not be read; the cache then serves
+	// nothing, because an unreadable rule must never widen it.
+	PoliciesBad bool `json:"policiesBad,omitempty"`
 }
 
 // semanticSettings is the similarity layer under an enabled response cache. It
@@ -104,6 +109,7 @@ func projectSettings(raw string, present bool) cacheSettings {
 	if k := v.Get("maxEntryKb"); k.Type == gjson.Number && k.Int() >= 1 && k.Int() <= maxCacheEntryKB {
 		s.MaxKB = int(k.Int())
 	}
+	s.Policies, s.PoliciesBad = readPolicies(v)
 	if sem := v.Get("semantic"); sem.IsObject() {
 		if e := sem.Get("enabled"); e.Type == gjson.True || e.Type == gjson.False {
 			s.Semantic.Enabled = e.Type == gjson.True
@@ -185,6 +191,10 @@ func (c *call) cached(ctx context.Context) (Output, bool) {
 	if !on || !c.keyFlag(ctx) {
 		return Output{}, false
 	}
+	s, serve := c.applyPolicy(s)
+	if !serve {
+		return Output{}, false
+	}
 	body, ok := canonicalBody(c.in.Body)
 	if !ok {
 		return Output{}, false
@@ -197,14 +207,17 @@ func (c *call) cached(ctx context.Context) (Output, bool) {
 	}
 	var e cachedAnswer
 	if json.Unmarshal(raw, &e) != nil || len(e.Body) == 0 {
+		c.cacheKey = ""
 		return Output{}, false
 	}
+	c.noteCache("exact", "hit")
 	r := &c.row
 	r.Cached = true
 	r.PromptTokens, r.CompletionTokens, r.CachedTokens, r.ReasoningTokens = e.Prompt, e.Completion, e.Cached, e.Reasoning
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
 	h.Set(CacheHeader, cacheHit)
+	c.policyHeader(h)
 	return Output{Status: http.StatusOK, Header: h, Body: e.Body}, true
 }
 
@@ -219,7 +232,7 @@ func (c *call) cachedSimilar(ctx context.Context, s cacheSettings) (Output, bool
 	if rc == nil || rc.Semantic == nil || c.p.d.Embed == nil || !s.Semantic.Enabled || s.Semantic.Model == "" {
 		return Output{}, false
 	}
-	if len(c.req.Messages) > 3 || len(c.req.Tools) > 0 {
+	if len(c.req.Messages) > 3 || len(c.req.Tools) > 0 || carriesWork(c.req) {
 		return Output{}, false
 	}
 	text := c.req.LastUserText()
@@ -253,6 +266,11 @@ func (c *call) cachedSimilar(ctx context.Context, s cacheSettings) (Output, bool
 	h.Set("Content-Type", "application/json")
 	h.Set(CacheHeader, cacheHit)
 	h.Set(CacheSimilarity, strconv.FormatFloat(score, 'f', 3, 64))
+	c.policyHeader(h)
+	c.noteCache("semantic", "hit")
+	if c.p.d.CacheMeter != nil {
+		c.p.d.CacheMeter.Similarity(score)
+	}
 	return Output{Status: http.StatusOK, Header: h, Body: e.Body}, true
 }
 

@@ -8,10 +8,12 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"rllmx/app/gateway/pipeline"
 	"rllmx/app/gateway/plan"
 	"rllmx/app/llm/upstream"
 	"rllmx/web"
@@ -904,7 +906,7 @@ func TestTheModelPickerNeverOffersABareAliasAsAModel(t *testing.T) {
 	}
 }
 
-// The Auto plan card follows the card wrapper, so the card gap has to come from
+// The skills cards follow the card wrapper, so the card gap has to come from
 // the wrapper instead of the sibling rule.
 func TestTheSkillsCardStackKeepsItsGap(t *testing.T) {
 	page := readWeb(t, "static/pages/skills.html")
@@ -2310,7 +2312,7 @@ func TestTheSkillsPageWritesOnlyAllowedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	controller := string(raw)
-	page := readWeb(t, "static/pages/skills.html")
+	page := readWeb(t, "static/pages/token-saver.html")
 	js := readWeb(t, "static/js/pages/skills.js")
 	for _, key := range []string{
 		"autoPlanEnabled", "autoPlanMode", "autoPlanComboId", "autoCodeComboId",
@@ -2318,7 +2320,7 @@ func TestTheSkillsPageWritesOnlyAllowedKeys(t *testing.T) {
 		"autoPlanShowInResponse",
 	} {
 		if !strings.Contains(page, "'"+key+"'") {
-			t.Errorf("skills.html never writes %s", key)
+			t.Errorf("token-saver.html never writes %s", key)
 		}
 		if !strings.Contains(controller, `"`+key+`"`) {
 			t.Errorf("settingsRules does not accept %s", key)
@@ -2374,15 +2376,17 @@ func TestTheSkillsPageSeparatesTheCatalogFromTheBuiltInList(t *testing.T) {
 	if !strings.Contains(page, `x-for="card in cards()"`) {
 		t.Error("skills.html does not draw one card per list")
 	}
-	// The plan card opens the page, and every card shares one stack so the gap
-	// between them comes from one rule.
-	plan := strings.Index(page, "skills.planTitle")
-	drawn := strings.Index(page, `x-for="card in cards()"`)
-	if plan < 0 || drawn < 0 || plan > drawn {
-		t.Error("the Auto-Plan card does not open the card stack")
+	if strings.Contains(page, "skills.planTitle") {
+		t.Error("the Auto-Plan card is still on the skills page")
 	}
+	// Every card shares one stack so the gap between them comes from one rule.
 	if !strings.Contains(page, `class="rl-card-stack"`) || strings.Contains(page, `class="rl-card-stack" x-show=`) {
-		t.Error("the card stack is conditional, so the plan card cannot live in it")
+		t.Error("the card stack is conditional")
+	}
+	saver := readWeb(t, "static/pages/token-saver.html")
+	mark, plan, auto := strings.Index(saver, "saver.watermark"), strings.Index(saver, "skills.planTitle"), strings.Index(saver, "saver.autoSwitch")
+	if mark < 0 || plan < mark || auto < plan {
+		t.Error("the Auto-Plan card is not between the Watermark Remover and the Model Auto-Switcher")
 	}
 	if !strings.Contains(page, `<section class="card" x-show="!loading && visible().length > 0">`) {
 		t.Error("a list card renders while the list has no rows")
@@ -2439,14 +2443,14 @@ func TestTheCatalogSyncAsksForNoRepository(t *testing.T) {
 // The auto-plan inputs are bounded where the server clamps, so a person cannot
 // type a value the plan reader would silently change.
 func TestTheAutoPlanBoundsMatchTheServer(t *testing.T) {
-	body := readWeb(t, "static/pages/skills.html")
+	body := readWeb(t, "static/pages/token-saver.html")
 	for _, want := range []string{
 		`min="` + strconv.Itoa(plan.MinThreshold) + `" max="` + strconv.Itoa(plan.MaxThreshold) + `"`,
 		`min="` + strconv.Itoa(plan.MinMaxTokens) + `" max="` + strconv.Itoa(plan.MaxMaxTokens) + `"`,
 		`min="` + strconv.Itoa(plan.MinTimeoutMS) + `" max="` + strconv.Itoa(plan.MaxTimeoutMS) + `"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("skills.html lacks %s", want)
+			t.Errorf("token-saver.html lacks %s", want)
 		}
 	}
 }
@@ -3123,8 +3127,8 @@ func TestLevelsAndSwitchesAreNamedInText(t *testing.T) {
 		t.Error("a log line shows its level by colour only")
 	}
 	saver := readWeb(t, "static/pages/token-saver.html")
-	if n := strings.Count(saver, `x-bind:aria-label="label('saver.enabled') + ' ' + label('saver.`); n != 7 {
-		t.Errorf("%d of 7 saver switches name their card", n)
+	if n := strings.Count(saver, `x-bind:aria-label="label('saver.enabled') + ' ' + label(`); n != 8 {
+		t.Errorf("%d of 8 saver switches name their card", n)
 	}
 }
 
@@ -3848,5 +3852,55 @@ func TestTheCustomModelFormListsAudioVisionReasoning(t *testing.T) {
 	}
 	if !(audio < vision && vision < reasoning) {
 		t.Error("the checkboxes are not in the order Audio, Vision, Reasoning")
+	}
+}
+
+// The cache card offers exactly the routes and exclusions the server accepts,
+// so a choice it draws can never be refused at the save, and every name it
+// builds a label from exists in both languages.
+func TestTheCachePolicyCardOffersWhatTheServerAccepts(t *testing.T) {
+	js := readWeb(t, "static/js/pages/settings.js")
+	for name, want := range map[string][]string{
+		"cacheRoutes":   pipeline.CachePolicyRoutes(),
+		"cacheExcludes": pipeline.CachePolicyExcludes(),
+	} {
+		m := regexp.MustCompile(`const ` + name + ` = \[([^\]]*)\]`).FindStringSubmatch(js)
+		if m == nil {
+			t.Fatalf("settings.js has no %s", name)
+		}
+		var got []string
+		for _, item := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(m[1], -1) {
+			got = append(got, item[1])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s offers %v, the server accepts %v", name, got, want)
+		}
+	}
+	if m := regexp.MustCompile(`const maxCachePolicies = (\d+)`).FindStringSubmatch(js); m == nil || m[1] != strconv.Itoa(pipeline.MaxCachePolicies) {
+		t.Errorf("the card's rule cap is not the server's %d", pipeline.MaxCachePolicies)
+	}
+	for _, name := range []string{"static/i18n/en.json", "static/i18n/id.json"} {
+		var words map[string]string
+		if err := json.Unmarshal([]byte(readWeb(t, name)), &words); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range pipeline.CachePolicyExcludes() {
+			if words["settings.cacheExclude."+kind] == "" {
+				t.Errorf("%s has no label for the exclusion %q", name, kind)
+			}
+		}
+		for _, mode := range []string{"off", "exact", "semantic"} {
+			if words["settings.cacheMode."+mode] == "" {
+				t.Errorf("%s has no label for the mode %q", name, mode)
+			}
+		}
+	}
+	// A save sends the whole setting, or the switch and the lifetime would be
+	// cleared by a card that only sent the rules.
+	save := methodBody(js, "savedCache")
+	for _, want := range []string{"enabled: c.enabled", "ttlSeconds: ttl", "maxEntryKb: kb", "semantic", "policies"} {
+		if !strings.Contains(save, want) {
+			t.Errorf("savedCache does not send %q", want)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -416,9 +417,16 @@ func TestProjectSettingsFillsAndBoundsEveryField(t *testing.T) {
 		{`null`, true, cacheSettings{}},
 		{`true`, true, cacheSettings{}},
 		{`[]`, true, cacheSettings{}},
+		{`{"enabled":true,"policies":[{"route":"chat","model":"gpt-*","mode":"exact","ttlSeconds":60,"exclude":["tools"]}]}`, true,
+			cacheSettings{Enabled: true, TTL: time.Hour, MaxKB: 512, Semantic: semanticSettings{Enabled: true, Threshold: 0.92},
+				Policies: []CachePolicy{{Route: "chat", Model: "gpt-*", Mode: "exact", TTLSeconds: 60, Exclude: []string{"tools"}}}}},
+		{`{"enabled":true,"policies":[{"mode":"exact"},{"mode":"mystery"}]}`, true,
+			cacheSettings{Enabled: true, TTL: time.Hour, MaxKB: 512, Semantic: semanticSettings{Enabled: true, Threshold: 0.92}, PoliciesBad: true}},
+		{`{"enabled":true,"policies":"all"}`, true,
+			cacheSettings{Enabled: true, TTL: time.Hour, MaxKB: 512, Semantic: semanticSettings{Enabled: true, Threshold: 0.92}, PoliciesBad: true}},
 	}
 	for _, c := range cases {
-		if got := projectSettings(c.raw, c.present); got != c.want {
+		if got := projectSettings(c.raw, c.present); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%q: %+v, want %+v", c.raw, got, c.want)
 		}
 	}

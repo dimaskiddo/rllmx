@@ -1,6 +1,6 @@
 # Metrics
 
-Router-LLM serves its counters at `GET /metrics` in [OpenMetrics 1.0](https://github.com/OpenObservability/OpenMetrics/blob/main/specification/OpenMetrics.md) text, so Prometheus can scrape them and Grafana can chart them. It uses no OpenTelemetry pipeline and no outbound call: the process answers, the scraper asks.
+Router-LLM serves its counters at `GET /metrics` in [OpenMetrics 1.0](https://github.com/OpenObservability/OpenMetrics/blob/main/specification/OpenMetrics.md) text, so Prometheus can scrape them and Grafana can chart them. The counters use no OpenTelemetry pipeline and make no outbound call (request tracing is a separate, optional export described in [`TRACING.md`](TRACING.md)): the process answers, the scraper asks.
 
 The analytics database stays the record of everything. The endpoint counts what this process has served since it started, on the same dimensions the Usage page groups by, so an outside dashboard can rebuild that page.
 
@@ -93,6 +93,8 @@ Names are not labels on these counters. They join in from the two `_info` famili
 | `rllmx_cost_unknown_requests` (`_total`) | counter | tuple | Requests whose model has no price. The page's "unknown cost" count. |
 | `rllmx_request_duration_seconds` | histogram | `provider`, `model` | Request time, arrival to the last byte. |
 | `rllmx_ttfb_seconds` | histogram | `provider`, `model` | Time to the first token. |
+| `rllmx_cache_lookups` (`_total`) | counter | `layer`, `result` | What the response cache decided for a request that asked for it. `layer` is `exact` or `semantic`; `result` is `hit`, `miss` or `bypass` (a rule or the `bypass` header kept the request out). Every combination is written, at zero until it happens. A request that never asked for the cache counts nothing. |
+| `rllmx_cache_similarity` | histogram | none | The cosine score of each semantic hit, in buckets `0.80, 0.85, 0.90, 0.92, 0.94, 0.96, 0.98, 0.99` and `+Inf`. A score crowding the lowest bucket says the threshold is too loose. |
 | `rllmx_metrics_series_folded` (`_total`) | counter | none | Tuples filed under `other` after the series cap. |
 | `rllmx_inflight_requests` | gauge | `provider`, `model`, `connection_id` | Requests running right now, read at scrape time. |
 | `rllmx_api_key` (`_info`) | info | `api_key_id`, `api_key_name`, `user` | One series per API key. `user` is the owning standard user, empty for the admin's keys. Never the key itself. |

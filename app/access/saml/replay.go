@@ -1,8 +1,12 @@
 package saml
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"sync"
 	"time"
+
+	"rllmx/app/platform/cache"
 )
 
 // The replay set's limits: it holds assertion ids until they could no longer be
@@ -13,10 +17,16 @@ const (
 )
 
 // Replay remembers assertion ids that have been used, so a captured response
-// cannot be presented twice. It lives in process memory: a sign-in must finish on
-// the instance that started it, and a shared set would need a lock on the
-// request path for no benefit.
+// cannot be presented twice. The in-process set is the floor. When Shared
+// reaches a store other instances read, each id is also claimed there with one
+// atomic add, so a response captured on one instance cannot be presented to
+// another. A sign-in still has to finish on the instance that started it,
+// because its pending state is in that process.
 type Replay struct {
+	// Shared is the cache the claim is made in. Nil, or a cache that reaches
+	// only this process's memory, leaves the set in-process.
+	Shared *cache.Cache
+
 	mu      sync.Mutex
 	entries map[string]time.Time
 	Now     func() time.Time
@@ -32,6 +42,12 @@ func NewReplay() *Replay {
 func (r *Replay) Take(id string, until, now time.Time) bool {
 	if until.After(now.Add(maxReplayLife)) {
 		until = now.Add(maxReplayLife)
+	}
+	if r.Shared != nil && r.Shared.Shared() {
+		sum := sha256.Sum256([]byte(id))
+		if !r.Shared.Add(cache.Limiter, "saml:"+hex.EncodeToString(sum[:]), []byte("1"), until.Sub(now)) {
+			return false
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

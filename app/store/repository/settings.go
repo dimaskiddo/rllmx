@@ -74,7 +74,7 @@ var settingDefaults = []settingDefault{
 	{"builtinSkillsEnabled", "true"}, {"customSkillsEnabled", "true"}, {"eccSkillsEnabled", "true"}, {"ecc_auto_skill_routerEnabled", "false"}, {"ecc_auto_skill_routerConfidence", "0.35"},
 	{"ecc_auto_skill_routerMaxSkills", "1"},
 	{"responseCache", `{"enabled":false,"ttlSeconds":3600,"maxEntryKb":512,"semantic":{"enabled":true,"threshold":0.92}}`},
-	{"claudeAutoPing", "false"}, {"codexAutoPing", "false"}, {"autoSwitchEnabled", "false"}, {"autoSwitchRules", "[]"},
+	{"claudeAutoPing", "false"}, {"codexAutoPing", "false"}, {"autoSwitchEnabled", "false"}, {"autoSwitchRules", "[]"}, {"strictTranslationEnabled", "false"},
 }
 
 const (

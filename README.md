@@ -22,7 +22,7 @@ It is a Go rewrite of [9Router](https://github.com/decolua/9router) and follows 
 *   **🩺 Health Aware:** latency and success tracking, a circuit breaker, model probes, ranked combo suggestions, and a quota tracker that reads each provider's limits and, where the provider grants one, resets a window.
 *   **🗂️ Drop-In Database:** the 9router SQLite schema for providers, keys, combos and settings; SQLite by default, PostgreSQL optional, credentials sealed.
 *   **📈 Usage Analytics:** one metadata-only row per request (key, model, tokens, cost, latency) in a separate store; no bodies, no prompts.
-*   **⚡ Cache:** in-process by default, Redis optional, requests survive a Redis loss. An exact response cache plus an optional semantic layer that answers a rephrased request from a stored one.
+*   **⚡ Cache:** in-process by default, Redis optional (over TLS with a verified server), requests survive a Redis loss. An exact response cache plus an optional semantic layer that answers a rephrased request from a stored one.
 *   **📊 Dashboard & Binary:** sign-in, endpoint and keys with users and roles, every provider login flow, combos, usage, quota, pricing, console log, settings and single sign-on, skills, token savers, and an About page whose admin action updates the binary. Pure Go, Linux, macOS and Windows, amd64 and arm64.
 
 ---
@@ -68,17 +68,18 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the module map, the des
 
 | Doc | Covers |
 |---|---|
+| [.env.example](.env.example) | The same variables as a file to copy |
+| [ROADMAP.md](ROADMAP.md) | What is built, partial and planned |
+| [docs/design/](docs/design/) | One design document per area: status, design, parity rows, divergences, findings |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module map, design decisions, approved modules, Go conventions |
 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Pipeline, startup order and operator procedures |
-| [docs/MIGRATING.md](docs/MIGRATING.md) | Moving from 9Router to Router-LLM and back, step by step |
-| [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) | Every dashboard page, from sign-in to About |
-| [docs/PARITY.md](docs/PARITY.md) | The reference version and the status vocabulary |
 | [docs/DIVERGENCES.md](docs/DIVERGENCES.md) | Every deliberate difference from the reference, indexed |
-| [docs/design/](docs/design/) | One design document per area: status, design, parity rows, divergences, findings |
-| [ROADMAP.md](ROADMAP.md) | What is built, partial and planned |
+| [docs/PARITY.md](docs/PARITY.md) | The reference version and the status vocabulary |
+| [docs/MIGRATING.md](docs/MIGRATING.md) | Moving from 9Router to Router-LLM and back, step by step |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Every environment variable, in `.env.example` order |
 | [docs/METRICS.md](docs/METRICS.md) | The `GET /metrics` export for Prometheus and Grafana, with every metric and its queries |
-| [.env.example](.env.example) | The same variables as a file to copy |
+| [docs/TRACING.md](docs/TRACING.md) | Optional OpenTelemetry tracing: what a span holds and never holds, and how to connect a collector |
+| [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) | Every dashboard page, from sign-in to About |
 
 ---
 
@@ -93,7 +94,7 @@ rllmx artisan upgrade           # download, verify the checksum, replace this bi
 
 `--yes` skips the confirmation. An administrator can run the same upgrade from the dashboard's About page. The archive is checked against the release's `checksums.txt` before the running binary is replaced, and the process re-executes itself with no shell and no child command.
 
-Container deployments pull the new tag instead (`docker pull dimaskiddo/rllmx:latest`) and are recreated with the same volume, because the binary inside the image is root-owned and cannot replace itself. The image is distroless: no shell, no package manager, and it runs as uid 65532.
+Container deployments pull the new tag instead (`docker pull dimaskiddo/rllmx:latest`) and are recreated with the same volume, because the binary inside the image is root-owned and cannot replace itself. The image is distroless: no shell, no package manager, and it runs as uid 1000.
 
 > **Credentials are sealed on first start.** A database opened with `DB_ENCRYPTION_SECRET` set is sealed in place after a full backup is written; 9router cannot open it afterwards. Going back is `rllmx artisan db:export-plain`. Keep the secret: losing it loses every stored credential.
 
@@ -129,7 +130,7 @@ docker run -d \
 
 `DB_ENCRYPTION_SECRET` is required and seals every stored credential; generate it once, because losing it is unrecoverable. Open `http://localhost:20128`, sign in with `AUTH_INITIAL_PASSWORD`, add a provider, create an API key.
 
-The image runs as uid 65532 and ships no shell. Use a named volume as above; a bind mount must be owned by that user first (`chown -R 65532:65532 /path/to/storage`). Codex login only is on port 1455 and `OAUTH_CALLBACK_HOST`: Codex returns the browser to `http://localhost:1455/auth/callback`, so the login self-completes only on the machine that publishes that port; elsewhere, paste the address it landed on. Claude needs no extra port: the login returns to the router's port, or takes the same paste step.
+The image runs as uid 1000, gid 1000 and ships no shell. Use a named volume as above. A bind mount must be writable by that user: on most Linux hosts the first account is already 1000, so a folder you made yourself works as it is; otherwise run `chown -R 1000:1000 /path/to/storage`. Rootless Podman takes `-v /path/to/storage:/usr/local/rllmx/storage:U`, and Docker can run as your own account with `--user "$(id -u):$(id -g)"`. Codex login only is on port 1455 and `OAUTH_CALLBACK_HOST`: Codex returns the browser to `http://localhost:1455/auth/callback`, so the login self-completes only on the machine that publishes that port; elsewhere, paste the address it landed on. Claude needs no extra port: the login returns to the router's port, or takes the same paste step.
 
 ### 📦 **Using Pre-Built Binaries**
 
@@ -178,7 +179,7 @@ go run .              # start from source
 
 | Command | What it does |
 |---|---|
-| `rllmx` | Start the HTTP server (the default with no command). One server per data directory; a second server, or `db:vacuum` while serving, is refused. Ctrl+C or SIGTERM drains the server within the grace period. |
+| `rllmx` | Start the HTTP server (the default with no command). One server per data directory; a second server, or `db:vacuum` while serving, is refused. Several servers on one PostgreSQL are supported behind sticky routing for the dashboard ([`docs/design/24-Multi-Instance.md`](docs/design/24-Multi-Instance.md)). Ctrl+C or SIGTERM drains the server within the grace period. |
 | `rllmx artisan version` | Version and commit hash. |
 | `rllmx artisan upgrade [--check --yes]` | Replace this binary with the newest release for the platform, checksum verified, and restart it. |
 | `rllmx artisan health` | Check `/api/health` of the local server; the exit code reflects the result. Used by the container health check. |

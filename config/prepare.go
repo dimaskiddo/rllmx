@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,13 +28,13 @@ func databaseFile(connection, dir string) string {
 // folder never made.
 func prepare(dataDir, dbFile string) error {
 	if err := os.MkdirAll(filepath.Join(dataDir, "db"), 0o700); err != nil {
-		return errors.New("settings: DATA_DIR: cannot create the db folder")
+		return fmt.Errorf("settings: DATA_DIR: cannot create the db folder %q: %s; it must be writable by the user the process runs as (uid 1000 in the container image)", filepath.Join(dataDir, "db"), reason(err))
 	}
 	if dbFile == "" || !inside(dataDir, dbFile) {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dbFile), 0o700); err != nil {
-		return errors.New("settings: DATA_DIR: cannot create the database folder")
+		return fmt.Errorf("settings: DATA_DIR: cannot create the database folder %q: %s", filepath.Dir(dbFile), reason(err))
 	}
 	f, err := os.OpenFile(dbFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	switch {
@@ -42,7 +43,17 @@ func prepare(dataDir, dbFile string) error {
 	case errors.Is(err, os.ErrExist):
 		return nil
 	}
-	return fmt.Errorf("settings: DATA_DIR: cannot create %s", filepath.Base(dbFile))
+	return fmt.Errorf("settings: DATA_DIR: cannot create %s in %q: %s", filepath.Base(dbFile), filepath.Dir(dbFile), reason(err))
+}
+
+// reason names what the system refused without repeating the path it already
+// sits beside.
+func reason(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
 }
 
 // inside reports whether path is below dir, after both are cleaned, so a

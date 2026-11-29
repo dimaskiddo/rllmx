@@ -2,9 +2,12 @@ package responses
 
 import (
 	"encoding/json"
-	"rllmx/app/llm/translate"
 	"strings"
 	"testing"
+
+	"github.com/tidwall/gjson"
+
+	"rllmx/app/llm/translate"
 )
 
 func rctx() *translate.Ctx {
@@ -208,5 +211,44 @@ func TestOpenAIToResponsesToOpenAIKeepsTheConversation(t *testing.T) {
 	}
 	if strings.Join(roles, ",") != "system,user,assistant,tool" {
 		t.Fatalf("%v", roles)
+	}
+}
+
+func TestAStructuredOutputRequestSurvivesBothDirections(t *testing.T) {
+	// A Responses client's text.format reaches a chat upstream as response_format.
+	body := `{"model":"m","input":"x","text":{"format":{"type":"json_schema","name":"out","schema":{"type":"object","properties":{"a":{"type":"string"}}},"strict":true},"verbosity":"low"}}`
+	req := readResponses(t, body, rctx())
+	rf := gjson.ParseBytes(req.Params.ResponseFormat)
+	if rf.Get("type").String() != "json_schema" || rf.Get("json_schema.name").String() != "out" || !rf.Get("json_schema.strict").Bool() {
+		t.Fatalf("text.format was not read: %s", req.Params.ResponseFormat)
+	}
+	// The same body written back keeps its own text object, verbosity included.
+	out, err := ResponsesCodec{}.WriteRequest(req, translate.NewCtx(translate.FormatResponses, translate.FormatResponses))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gjson.GetBytes(out, "text.verbosity").String() != "low" || gjson.GetBytes(out, "text.format.name").String() != "out" {
+		t.Fatalf("the Responses text object did not survive: %s", out)
+	}
+	// A chat client's response_format reaches a Responses upstream as text.format.
+	chat := &translate.Request{Model: "m", Messages: []translate.Message{{Role: translate.RoleUser, Content: translate.TextPart("x")}},
+		Params: translate.Params{ResponseFormat: json.RawMessage(`{"type":"json_schema","json_schema":{"name":"n","schema":{"type":"object"},"strict":true}}`)}}
+	out, err = ResponsesCodec{}.WriteRequest(chat, translate.NewCtx(translate.FormatOpenAI, translate.FormatResponses))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gjson.GetBytes(out, "text.format.type").String() != "json_schema" || gjson.GetBytes(out, "text.format.name").String() != "n" || !gjson.GetBytes(out, "text.format.strict").Bool() {
+		t.Fatalf("response_format was dropped: %s", out)
+	}
+}
+
+func TestParallelToolCallsSurviveTheResponsesWire(t *testing.T) {
+	req := readResponses(t, `{"model":"m","input":"x","parallel_tool_calls":false}`, rctx())
+	out, err := ResponsesCodec{}.WriteRequest(req, translate.NewCtx(translate.FormatResponses, translate.FormatResponses))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := gjson.GetBytes(out, "parallel_tool_calls"); !v.Exists() || v.Bool() {
+		t.Fatalf("parallel_tool_calls was lost: %s", out)
 	}
 }

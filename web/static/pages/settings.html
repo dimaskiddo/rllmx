@@ -119,8 +119,100 @@
       <input class="form-control" id="combo-sticky" type="number" min="1" max="1000" x-bind:value="form.comboStickyRoundRobinLimit" x-on:input="setField('form.comboStickyRoundRobinLimit', $event)">
       <p class="rl-hint" x-t="settings.comboStickyHint"></p>
 
+      <div class="form-check form-switch rl-switch">
+        <input class="form-check-input" type="checkbox" id="strict-translation" role="switch" x-bind:checked="form.strictTranslationEnabled" x-on:change="setBool('form.strictTranslationEnabled', $event)">
+        <label class="form-check-label" for="strict-translation" x-t="settings.strictTranslation"></label>
+      </div>
+      <p class="rl-hint" x-t="settings.strictTranslationHint"></p>
+
       <div class="rl-actions">
         <button type="button" class="btn btn-primary" x-bind:disabled="busy === true" x-on:click="savedRouting()" x-t="common.save"></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" x-show="!loading">
+    <div class="card-header rl-card-head">
+      <h2 class="rl-card-title" x-t="settings.cache"></h2>
+      <label class="form-check form-switch rl-switch">
+        <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('settings.cacheOn') + ' ' + label('settings.cache')" x-bind:checked="cache.enabled" x-on:change="setCacheBool('enabled', $event)">
+        <span class="form-check-label" x-t="settings.cacheOn"></span>
+      </label>
+    </div>
+    <div class="card-body">
+      <p class="rl-hint" x-t="settings.cacheHint"></p>
+      <label class="form-label" for="cache-ttl" x-t="settings.cacheTtl"></label>
+      <input class="form-control" id="cache-ttl" type="number" min="1" max="604800" x-bind:value="cache.ttlSeconds" x-on:input="setCache('ttlSeconds', $event)">
+      <label class="form-label" for="cache-kb" x-t="settings.cacheEntryKb"></label>
+      <input class="form-control" id="cache-kb" type="number" min="1" max="4096" x-bind:value="cache.maxEntryKb" x-on:input="setCache('maxEntryKb', $event)">
+      <div class="form-check form-switch rl-switch">
+        <input class="form-check-input" type="checkbox" id="cache-sem" role="switch" x-bind:checked="cache.semEnabled" x-on:change="setCacheBool('semEnabled', $event)">
+        <label class="form-check-label" for="cache-sem" x-t="settings.cacheSemantic"></label>
+      </div>
+      <label class="form-label" for="cache-model" x-t="settings.cacheEmbedModel"></label>
+      <input class="form-control" id="cache-model" maxlength="256" x-bind:value="cache.semModel" x-on:input="setCache('semModel', $event)">
+      <label class="form-label" for="cache-threshold" x-t="settings.cacheThreshold"></label>
+      <input class="form-control" id="cache-threshold" type="number" min="0.8" max="0.99" step="0.01" x-bind:value="cache.semThreshold" x-on:input="setCache('semThreshold', $event)">
+      <p class="rl-hint" x-t="settings.cacheThresholdHint"></p>
+
+      <h3 class="h5 mt-4" x-t="settings.cachePolicies"></h3>
+      <p class="rl-hint" x-t="settings.cachePoliciesHint"></p>
+      <div class="rl-table-wrap">
+        <table class="table table-sm">
+          <caption class="visually-hidden" x-t="settings.cachePolicies"></caption>
+          <thead>
+            <tr>
+              <th scope="col" x-t="settings.cacheRoute"></th>
+              <th scope="col" x-t="settings.cacheModel"></th>
+              <th scope="col" x-t="settings.cacheMode"></th>
+              <th scope="col" x-t="settings.cacheRuleThreshold"></th>
+              <th scope="col" x-t="settings.cacheRuleTtl"></th>
+              <th scope="col" x-t="settings.cacheExclude"></th>
+              <th scope="col"><span class="visually-hidden" x-t="common.remove"></span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="(rule, index) in cache.policies" x-bind:key="index">
+              <tr>
+                <td>
+                  <select class="form-select" x-bind:aria-label="label('settings.cacheRoute')" x-on:change="setPolicy(index, 'route', $event)">
+                    <option value="" x-bind:selected="rule.route === ''" x-t="settings.cacheAnyRoute"></option>
+                    <template x-for="route in cacheRoutes" x-bind:key="route">
+                      <option x-bind:value="route" x-bind:selected="rule.route === route" x-text="route"></option>
+                    </template>
+                  </select>
+                </td>
+                <td><input class="form-control" maxlength="128" x-bind:aria-label="label('settings.cacheModel')" x-bind:value="rule.model" x-on:input="setPolicy(index, 'model', $event)"></td>
+                <td>
+                  <select class="form-select" x-bind:aria-label="label('settings.cacheMode')" x-on:change="setPolicy(index, 'mode', $event)">
+                    <template x-for="mode in cacheModes" x-bind:key="mode">
+                      <option x-bind:value="mode" x-bind:selected="rule.mode === mode" x-text="label('settings.cacheMode.' + mode)"></option>
+                    </template>
+                  </select>
+                </td>
+                <td><input class="form-control" type="number" min="0.8" max="0.99" step="0.01" x-bind:aria-label="label('settings.cacheRuleThreshold')" x-bind:value="rule.threshold" x-on:input="setPolicy(index, 'threshold', $event)"></td>
+                <td><input class="form-control" type="number" min="1" max="604800" x-bind:aria-label="label('settings.cacheRuleTtl')" x-bind:value="rule.ttlSeconds" x-on:input="setPolicy(index, 'ttlSeconds', $event)"></td>
+                <td>
+                  <template x-for="kind in cacheExcludes" x-bind:key="kind">
+                    <label class="form-check">
+                      <input class="form-check-input" type="checkbox" x-bind:checked="hasExclude(index, kind)" x-on:change="toggleExclude(index, kind, $event)">
+                      <span class="form-check-label" x-text="label('settings.cacheExclude.' + kind)"></span>
+                    </label>
+                  </template>
+                </td>
+                <td><button type="button" class="btn btn-sm btn-ghost" x-on:click="removePolicy(index)" x-tip="common.remove"><span class="rl-icon" x-icon="x"></span><span class="visually-hidden" x-t="common.remove"></span></button></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <p class="rl-hint" x-show="cache.policies.length === 0" x-t="settings.cacheNoPolicies"></p>
+      <div class="rl-inline">
+        <button type="button" class="btn btn-sm" x-bind:disabled="cache.policies.length >= maxCachePolicies" x-on:click="addPolicy()"><span class="rl-icon" x-icon="plus"></span><span x-t="settings.cacheAddPolicy"></span></button>
+      </div>
+
+      <div class="rl-actions">
+        <button type="button" class="btn btn-primary" x-bind:disabled="busy === true" x-on:click="savedCache()" x-t="common.save"></button>
       </div>
     </div>
   </section>

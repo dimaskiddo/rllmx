@@ -37,6 +37,11 @@ Status changes go in the document holding the row; pins and status values stay h
 | `diverged` | On purpose differently; see the design document's `Divergences` section |
 | `deferred` | Not in v1, may come later |
 | `out` | Excluded for good (needs a spawned process other than the filter-gated `git clone`, outside scope) |
+| `experimental` | Built and tested, but its behaviour or format may still change; documented as such where it is offered |
+| `deprecated` | Still works, scheduled for removal; the design document names the replacement and the release it goes in |
+| `n/a` | Policy or a list, not a build target (design document 22) |
+
+`ROADMAP.md` is written for readers and uses three words. They map onto these: **built** is `done` or `unverified` (the second says the live check is still owed), **partial** is `partial`, and **planned** is `todo` or `deferred`.
 
 ---
 

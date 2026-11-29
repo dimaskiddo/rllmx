@@ -223,3 +223,49 @@ func TestTheSinkRecordsAndForwardsTheSameRecord(t *testing.T) {
 		t.Fatal("the record was not counted")
 	}
 }
+
+func TestTheCacheCountersWriteEveryCombinationAndBoundTheLabels(t *testing.T) {
+	r := New(nil)
+	r.Lookup("exact", "hit")
+	r.Lookup("exact", "hit")
+	r.Lookup("semantic", "miss")
+	r.Lookup("nonsense", "hit")
+	r.Lookup("exact", "invented")
+	r.Similarity(0.93)
+	r.Similarity(0.99)
+	r.Similarity(1.5)
+	r.Similarity(-1)
+	var b strings.Builder
+	if err := r.Write(&b, Info{}); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{
+		`rllmx_cache_lookups_total{layer="exact",result="hit"} 2`,
+		`rllmx_cache_lookups_total{layer="exact",result="miss"} 0`,
+		`rllmx_cache_lookups_total{layer="exact",result="bypass"} 0`,
+		`rllmx_cache_lookups_total{layer="semantic",result="miss"} 1`,
+		`rllmx_cache_lookups_total{layer="semantic",result="hit"} 0`,
+		`rllmx_cache_similarity_bucket{le="0.92"} 0`,
+		`rllmx_cache_similarity_bucket{le="0.94"} 1`,
+		`rllmx_cache_similarity_bucket{le="0.99"} 2`,
+		`rllmx_cache_similarity_bucket{le="+Inf"} 2`,
+		`rllmx_cache_similarity_count 2`,
+		`# TYPE rllmx_cache_similarity histogram`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the scrape lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"nonsense", "invented"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("a label outside the fixed set reached the scrape: %s", bad)
+		}
+	}
+	if n := strings.Count(out, "rllmx_cache_lookups_total{"); n != 6 {
+		t.Errorf("%d lookup series, want 6", n)
+	}
+	var nilReg *Registry
+	nilReg.Lookup("exact", "hit")
+	nilReg.Similarity(0.9)
+}

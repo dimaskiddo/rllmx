@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"os"
 	"path/filepath"
 	"slices"
@@ -149,5 +150,58 @@ func TestCheckRefusesAConnectionThatIsNotAnEngine(t *testing.T) {
 	values["database.default"] = "sqlite"
 	if err := check(envFile(t, ""), tests.Config{Values: values}, &settings.Notices{}); err != nil {
 		t.Fatalf("the default engine was refused: %v", err)
+	}
+}
+
+// addRecorder is a Config that remembers what was added to it, standing in for
+// the framework's store the Redis driver reads.
+type addRecorder struct {
+	tests.Config
+	added map[string]any
+}
+
+func (a *addRecorder) Add(name string, v any) {
+	if a.added == nil {
+		a.added = map[string]any{}
+	}
+	a.added[name] = v
+}
+
+func TestTheRedisDriverIsHandedTheTLSConfigUnderItsOwnKey(t *testing.T) {
+	values := tests.ServerValues()
+	values["database.redis.default.host"] = "redis.example.test"
+	values["database.redis.default.tls_enabled"] = true
+	cfg := &addRecorder{Config: tests.Config{Values: values}}
+	if err := bindRedisTLS(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := cfg.added["database.redis.default.tls"].(*tls.Config)
+	if !ok || got == nil {
+		t.Fatalf("the driver reads database.redis.default.tls as a *tls.Config and got %#v", cfg.added)
+	}
+	if got.ServerName != "redis.example.test" || got.MinVersion < tls.VersionTLS12 || got.InsecureSkipVerify {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestPlainRedisAddsNoTLSConfig(t *testing.T) {
+	values := tests.ServerValues()
+	values["database.redis.default.host"] = "127.0.0.1"
+	cfg := &addRecorder{Config: tests.Config{Values: values}}
+	if err := bindRedisTLS(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.added) != 0 {
+		t.Fatalf("a plain connection was given a TLS config: %#v", cfg.added)
+	}
+}
+
+func TestABadTLSSettingStopsTheStartBeforeTheDriverIsBuilt(t *testing.T) {
+	values := tests.ServerValues()
+	values["database.redis.default.host"] = "redis.example.test"
+	values["database.redis.default.tls_enabled"] = "ture"
+	err := check(envFile(t, ""), tests.Config{Values: values}, &settings.Notices{})
+	if err == nil || !strings.Contains(err.Error(), "REDIS_TLS") {
+		t.Fatalf("error = %v", err)
 	}
 }

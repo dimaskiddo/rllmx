@@ -94,7 +94,7 @@ sequenceDiagram
 | 9 | `PRAGMA optimize` and WAL checkpoint on both SQLite files, incremental vacuum on analytics, `ANALYZE` on PostgreSQL analytics |
 | 10 | Memory, or Redis when configured. Unreachable Redis logs once; every lookup misses |
 | 11 | Load and validate embedded provider data (unique ids, known executors); read settings row, merge defaults, keep unknown keys. `ServerServiceProvider` loads the registry (`upstream.Default`) when it binds, so a bad data file stops the start with the file and field named; a test also fails the build on bad data |
-| 12 | Token refresh (`OAUTH_BACKGROUND_REFRESH`), the model catalog sync (`CATALOG_SYNC`, `app/providers/catalog_runner.go`) and the maintenance jobs (`app/store/data`). Planned: quota auto-ping |
+| 12 | Token refresh (`OAUTH_BACKGROUND_REFRESH`), the model catalog sync (`CATALOG_SYNC`, `app/providers/catalog_runner.go`) and the maintenance jobs (`app/store/data`), the quota auto-ping and the model probe |
 | 13 | Route table checked first: route outside guarded group fails the start |
 | 14 | `GET /api/health` on configured host (wildcard dialled as loopback): 3 s, no proxy, at most three redirects inside those 3 s, exit 0 only for `200` with `{"ok":true}` |
 
@@ -215,7 +215,7 @@ Member loop, empty-answer rule: design doc 4. Each member runs the account loop;
 4. Request-scoped 4xx: no lock; return error (combo moves on).
 5. All accounts locked: 503 with `retryAfter`.
 6. Later success clears that model's lock, the account lock, expired locks; resets `backoffLevel`. Successful dashboard test (`testStatus: active`) clears every lock.
-7. Planned (step): health records every attempt; open breaker steers selection elsewhere.
+7. Health records every attempt that moved to another account; five failures in a row open that provider's breaker, and a combo tries an open provider last (design doc 12).
 
 Rules and numbers: design doc 5.
 
@@ -356,11 +356,11 @@ Source row whose JSON does not parse: skipped and counted.
 | Lock | `DATA_DIR/rllmx.lock` |
 | Secrets | `DATA_DIR/jwt-secret`, `DATA_DIR/machine-id` (`0600`) |
 | Skills | `DATA_DIR/skills/<id>/manifest.json`, `prompt.txt` or `prompt.md`, `rules.json`; ECC catalog in `skills/ecc-imported/` |
-| Catalog cache (planned,) | `DATA_DIR/model-catalog.json` |
+| Catalog cache | `DATA_DIR/model-catalog.json` |
 | Provider data | `app/llm/upstream/data/<providerId>.json`; capabilities in `data/capabilities/`, prices in `data/pricing/` |
-| Translators (planned) | `app/llm/translate/<format>_*.go`, one file group per format (request, response, stream) |
-| Executors (planned) | `app/llm/executor/default.go`; specialized ones in `app/llm/executor/<provider_id>.go` |
-| Dashboard (planned) | `web/static/<page>.html`, `web/static/js/<module>.js`, `web/static/i18n/<locale>.json` |
+| Translators | `app/llm/translate/<format>/`, one package per client format (request, response, stream); the shared hub and concerns in `app/llm/translate/` |
+| Executors | `app/llm/executor/default.go`; a provider family's own in `app/llm/executor/<family>/` |
+| Dashboard | `web/static/pages/<page>.html`, `web/static/js/pages/<page>.js`, `web/static/i18n/<locale>.json` |
 | API key | `sk-{machineId}-{keyId}-{crc8}` |
 | Model lock field | `modelLock_<model>` and `modelLock___all` in `providerConnections.data` |
 
@@ -403,3 +403,19 @@ Source row whose JSON does not parse: skipped and counted.
 | Login failures | Limiter locks the client address in growing steps |
 | Config reload | Not supported: restart to change env; runtime settings apply live |
 | Shutdown during streams | Stop accepting, drain up to grace period, close |
+
+---
+
+## Release Checklist
+
+Run before a release is tagged. The maintainer owns the release itself; every line here is something that has gone out of step before.
+
+1. **Gate.** `go vet ./... && go test -race ./... && staticcheck ./... && make build`, then `govulncheck ./...` and `deadcode ./...`. Nothing called is vulnerable.
+2. **Storage on PostgreSQL.** `make test-pg` with `TEST_PG_DSN` set. Design doc 15 stays `unverified` until this has run against a real server.
+3. **The image.** `make test-docker`: the image builds, runs as uid 1000 without root on an empty bind mount, and refuses an unwritable one with a message that names the folder.
+4. **Status.** Each design document's `Status` line is true, the index (`docs/design/README.md`) matches, and `ROADMAP.md` says the same in its three words (`go test ./tests`). A feature that is built has its parity row marked and its tests named; one that is not has no row marked built.
+5. **Architecture.** A package added or removed under `app/` is in the module map (`docs/ARCHITECTURE.md`), and a command added or removed is in its Terminal Commands table and in `README.md`; `tests/docs_test.go` fails if not.
+6. **Deployment text.** The container's user and the numbers in `README.md` and `docs/MIGRATING.md` are the Dockerfile's (`tests/docker_test.go`); every environment variable the code reads is in `.env.example` and `docs/ENVIRONMENT.md`.
+7. **Known limits.** `ROADMAP.md`'s limitations section and `docs/design/24-Multi-Instance.md` still describe what the build does.
+8. **Browser pass.** Sign in, add a provider, route a request, open the Usage and Settings pages in both languages and a narrow window.
+9. **Divergences.** `docs/DIVERGENCES.md` counts match (`go test ./tests -run Divergence`), and a copied reference bug has a row instead.

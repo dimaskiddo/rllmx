@@ -175,7 +175,7 @@ The image has no entrypoint, so the command after the image name replaces the se
 ```sh
 mkdir -p rllmx-source
 sudo cp ~/.9router/db/data.sqlite* rllmx-source/
-sudo chown -R 65532:65532 rllmx-source
+sudo chown -R 1000:1000 rllmx-source
 sudo chmod 700 rllmx-source
 
 docker run --rm -it --env-file rllmx.env \
@@ -193,7 +193,7 @@ docker run --rm -it --env-file rllmx.env \
   dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx artisan db:import-analytics --from /import/data.sqlite
 ```
 
-The image runs as uid 65532, which is why the copy is handed to that user. Leave `DATA_DIR` empty: the working directory is `/usr/local/rllmx` and the volume is mounted over `storage`.
+The image runs as uid 1000, which is why the copy is handed to that user. Leave `DATA_DIR` empty: the working directory is `/usr/local/rllmx` and the volume is mounted over `storage`.
 
 ---
 

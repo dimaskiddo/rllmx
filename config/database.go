@@ -154,6 +154,14 @@ func init() {
 				"password": config.Env("REDIS_PASSWORD", ""),
 				"port":     config.Env("REDIS_PORT", 6379),
 				"database": config.Env("REDIS_DB", 0),
+				"username": config.Env("REDIS_USERNAME", ""),
+				// TLS to Redis: the loader in app/platform/settings reads these,
+				// checks them and hands the driver a *tls.Config under "tls".
+				"tls_enabled":     config.Env("REDIS_TLS", false),
+				"tls_ca_file":     config.Env("REDIS_TLS_CA_FILE", ""),
+				"tls_cert_file":   config.Env("REDIS_TLS_CERT_FILE", ""),
+				"tls_key_file":    config.Env("REDIS_TLS_KEY_FILE", ""),
+				"tls_server_name": config.Env("REDIS_TLS_SERVER_NAME", ""),
 			},
 		},
 	})

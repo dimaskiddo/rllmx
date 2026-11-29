@@ -226,7 +226,22 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 		overrides = applyRuleHeaders(overrides, c.rules.Headers, authHeader)
 	}
 	req.Overrides = overrides
-	return c.p.d.Executor.Execute(ctx, req)
+	ctx, sp := c.span(ctx, "upstream", Attr{attrProvider, c.dest.provider}, Attr{attrModel, c.dest.model}, Attr{attrUpstreamFmt, c.dest.format})
+	if c.p.d.TracePropagate && c.p.d.Tracer != nil && !p.cloaked {
+		req.Trace = http.Header{}
+		c.p.d.Tracer.Inject(ctx, req.Trace)
+	}
+	resp, err := c.p.d.Executor.Execute(ctx, req)
+	if err != nil {
+		sp.Fail("network")
+	} else {
+		sp.Set(Attr{attrStatusClass, statusClass(resp.Status)})
+		if resp.Status >= http.StatusInternalServerError {
+			sp.Fail(statusClass(resp.Status))
+		}
+	}
+	sp.End()
+	return resp, err
 }
 
 func (c *call) executeFailed(ctx context.Context, err error) (Output, *accountFail) {

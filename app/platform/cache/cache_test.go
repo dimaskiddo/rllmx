@@ -524,3 +524,43 @@ func TestASuccessClosesTheBreaker(t *testing.T) {
 		t.Fatalf("the store did not recover: %q %v", got, ok)
 	}
 }
+
+func TestAddClaimsAKeyOnceAcrossInstancesSharingTheStore(t *testing.T) {
+	fake := tests.NewCache()
+	a, b := New(fake), New(fake)
+	if !a.Add(Limiter, "k", []byte("1"), time.Minute) {
+		t.Fatal("the first claim was refused")
+	}
+	if b.Add(Limiter, "k", []byte("1"), time.Minute) {
+		t.Fatal("a second instance claimed the same key")
+	}
+	if got, ok := b.Get(Limiter, "k"); !ok || string(got) != "1" {
+		t.Fatalf("the claim is not readable: %q %v", got, ok)
+	}
+}
+
+func TestAddNeverRefusesWhatItCouldNotCheck(t *testing.T) {
+	fake := tests.NewCache()
+	c := New(fake)
+	fake.StoreNamed("redis").SetDown(true)
+	if !c.Add(Limiter, "k", []byte("1"), time.Minute) {
+		t.Fatal("a down store refused a claim")
+	}
+	fake.StoreNamed("redis").SetDown(false)
+	fake.StoreNamed("redis").SetPanics(true)
+	if !c.Add(Limiter, "k", []byte("1"), time.Minute) {
+		t.Fatal("a panicking store refused a claim")
+	}
+	if c.Add(Limiter, "k", []byte("1"), 0) != true {
+		t.Fatal("a claim with no lifetime was refused")
+	}
+}
+
+func TestSharedSaysWhetherAnotherProcessCanReadTheStore(t *testing.T) {
+	if !New(tests.NewCache()).Shared() {
+		t.Error("a cache with Redis configured says it is not shared")
+	}
+	if New(tests.NewCache(), WithoutShared()).Shared() {
+		t.Error("a cache with no Redis says it is shared")
+	}
+}

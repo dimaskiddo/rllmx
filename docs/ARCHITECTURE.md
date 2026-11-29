@@ -1,6 +1,6 @@
 # Router-LLM - Architecture
 
-Router-LLM is an LLM gateway in Go on Goravel Lite v1.18.0. A client sends a request in the OpenAI, Anthropic, Gemini or Responses format. The router picks an account for the model, translates the request to the provider's format, streams the answer back in the client's format and records usage.
+Router-LLM is an LLM gateway in Go on Goravel Lite v1.18.0. A client sends a request in the OpenAI, Anthropic (Claude), Gemini, Responses or Ollama format. The router picks an account for the model, translates the request to the provider's format, streams the answer back in the client's format and records usage.
 
 It is one static binary. The only process it ever starts is `git`, for the skill sync. Configuration defaults live in `.env.example`; never guess a value. The operator reference for every variable is `docs/ENVIRONMENT.md`.
 
@@ -18,17 +18,17 @@ Per-area design and status live in `docs/design/`. `AGENTS.md` holds scope, buil
 ```mermaid
 graph LR
     subgraph cmd["app/console/commands/"]
-        Main["db:*, keys:*, health, version"]
+        Main["db:*, keys:*, auth:mode, password:reset, skills:sync, upgrade, health, version"]
     end
 
     subgraph internal["app/"]
         App["providers"]
-        GW["gateway/ pipeline catalog conversation prefetch account"]
-        LLM["llm/ upstream routing translate executor oauth stream quota zed"]
-        ACC["access/ auth identity oidc saml sso"]
+        GW["gateway/ pipeline account catalog combo conversation health hermes media metrics plan prefetch probe saver skill switcher"]
+        LLM["llm/ upstream routing translate executor oauth stream media quota zed catalog qoder"]
+        ACC["access/ auth identity oidc saml sso captcha quota"]
         ST["store/ repository data importer analytics sealer dialect document lock"]
-        PROT["protocol/ sigv4 eventstream cosy keccak"]
-        PLAT["platform/ cache network settings file text relevance ttl redactor logbook failure"]
+        PROT["protocol/ sigv4 eventstream cosy keccak websocket"]
+        PLAT["platform/ cache network settings file text relevance ttl redactor logbook failure ratelimit trace upgrade"]
         API["http, routes/"]
     end
 
@@ -50,7 +50,7 @@ graph LR
 
 ## Module Map
 
-Every node in the diagram is built. The table says what each package holds and who calls it.
+The status of a feature is not kept here: each design document's `Status` line is the one source, `ROADMAP.md` summarises it, and `docs/PARITY.md` defines the words. This table says what each package holds and who calls it, and a test (`tests/docs_test.go`) fails when a package under `app/` is missing from it.
 
 | Package | Holds | Called by |
 |---|---|---|
@@ -61,17 +61,31 @@ Every node in the diagram is built. The table says what each package holds and w
 | `gateway/conversation` | The session a request belongs to | `pipeline` |
 | `gateway/prefetch` | Remote image URLs turned into inline data, on a guarded client | `pipeline` |
 | `gateway/account` | Account selection, error rules, backoff and locks | `pipeline` |
+| `gateway/combo` | A combo's member order: the strategies, rotation, the smart router's sticky choice and the capability and breaker ordering | `pipeline` |
+| `gateway/health` | The per-provider health table, the circuit breaker and the in-flight counts | `pipeline`, `http` |
+| `gateway/probe` | The model probe, its cache, its background runner and the suggested-model ranking | `providers`, `http` |
+| `gateway/saver` | The token savers: RTK, Headroom, Caveman, Ponytail and the custom prompt | `pipeline` |
+| `gateway/skill` | The skill registry, the two routers, rule hooks and the Studio's validation | `pipeline`, `http` |
+| `gateway/plan` | Auto Plan: the complexity classifier and the plan request | `pipeline` |
+| `gateway/switcher` | The Model Auto-Switcher's rules and the per-task count | `pipeline`, `http` |
+| `gateway/hermes` | Reads the memory a local Hermes Agent keeps, for the skill that injects it | `pipeline` |
+| `gateway/media` | The embeddings, image, speech, video and search endpoints | `http` |
+| `gateway/metrics` | The counters behind `GET /metrics` | `providers`, `http` |
 | `llm/upstream` | The provider registry, the price table, the capability tables and the synced catalog overlay | the router |
 | `llm/routing` | A model name turned into a provider, model or combo | `pipeline` |
 | `llm/translate` | The typed hub and the format codecs, one package per client format | `pipeline` |
 | `llm/executor` | One request to one account; the answer is returned unread | `pipeline` |
 | `llm/oauth` | Account logins and token renewal, one package per provider | the OAuth controller, `pipeline` |
 | `llm/stream` | The SSE and NDJSON writers, the upstream readers, the pump and its timers | `pipeline` |
+| `llm/catalog` | The live model list a provider reports for its own account, and the guard that checks a model against it | `pipeline`, `http` |
+| `llm/quota` | Quota readers, one per provider that reports one | `http`, `providers` |
+| `llm/qoder` | Qoder's session and signing, which its executor and quota reader share | `llm/executor`, `llm/quota` |
+| `llm/zed` | Zed's hosted-model client and token store | `llm/oauth`, `llm/executor` |
 | `llm/media` | The media adapters, one package per family | `gateway/media` |
-| `access/*` | Callers, API keys, dashboard sessions and OIDC, SAML and SSO | `http` |
-| `store/*` | The repositories, the analytics store, the importer, the sealer, the document and dialect formats, and the data lock | `llm`, `gateway` |
+| `access/*` | `auth` (sessions, password rules, the login limiter, the authenticator), `identity` (the key format and the machine id), `oidc`, `saml` and `sso` (single sign-on), `captcha` (the sign-in challenge) and `quota` (an API key's budgets) | `http` |
+| `store/*` | `repository` (the tables), `data` (the store's runner and maintenance), `analytics` (usage rows and rollups), `importer` (the 9router import), `sealer` (credential sealing), `dialect` and `document` (the stored value and JSON formats) and `lock` (the data-directory lock) | `llm`, `gateway` |
 | `protocol/*` | `sigv4`, `eventstream`, `cosy`, `keccak`, `websocket`: wire code that imports nothing in `app/` | `llm`, `store` |
-| `platform/*` | `cache`, `network`, `settings`, `file`, `text`, `relevance`, `ttl`, `redactor`, `logbook`, `failure` | every domain |
+| `platform/*` | `cache`, `network`, `settings`, `file`, `text`, `relevance`, `ttl`, `redactor`, `logbook`, `failure`, `ratelimit` (upstream pacing), `trace` (the only OpenTelemetry importer) and `upgrade` (the release check and self-update) | every domain |
 | `web/` | The embedded dashboard files: the callback page, our CSS and scripts, and the vendored libraries in `static/lib/` | `http` |
 
 | Source | Why it is built lazily |
@@ -90,7 +104,7 @@ Every node in the diagram is built. The table says what each package holds and w
 
 The root `tests` package may import only packages whose own tests do not import it back, and `tests/imports_test.go` fails when it does. A helper that needs `repository` or `analytics` lives in a sub-package.
 
-Built: `saver`, `skill`, `combo`, `health`, `probe` and `app/git`. Planned, not built: `plan`. See `ROADMAP.md`.
+`app/git` is the one deny-by-default gate for `os/exec`.
 
 ---
 
@@ -135,6 +149,7 @@ Every module here is CGO-free, on the approved-module list above and named at th
 | `google.golang.org/protobuf` | Record and read the fields of Cursor's agent protocol, which is protobuf on the wire. The library is the framework's own requirement (through gRPC), and only its `encoding/protowire` field reader and writer are used: the messages, their numbers and their meaning stay ours, in `app/llm/executor/cursor`. A generated binding would need the vendor's `.proto` files, which the reference does not ship |
 | `andybalholm/brotli` | Encode an answer with Brotli, which no standard-library package does. It is pure Go and CGO-free, so the static binary and every cross-build are unchanged. Its encoder is used in `app/http/compress.go` and its decoder in that package's tests; gzip stays the standard library's, and the negotiation, the type and size rules and the wrapper are ours. `design doc 1` |
 | `google/uuid` | Version 4 ids for connections, nodes and rows (`app/store/dialect.NewID`, the node id in the nodes controller). The framework already requires it, so it adds nothing to the build; the stored id format is the 9router one, a lower-case v4 UUID. |
+| `go.opentelemetry.io/otel`, `otel/trace`, `otel/sdk`, `otel/propagation`, `otel/exporters/otlp/otlptrace/otlptracehttp`; `otel/sdk/trace/tracetest` in tests only | Optional request tracing (`TRACE_ENABLED`, off by default). The W3C trace-context format, the sampler, the batching span processor and the OTLP/HTTP protobuf encoding are a specification and a wire format, and a hand-written copy of either drifts from the collector it must talk to. The modules are the framework's own requirements, at the versions it pins (v1.44.0), so they add nothing to the build that is not already in it; only the exporter's HTTP client is ours, built through the SSRF guard. Only `app/platform/trace` imports them, and the pipeline sees a small interface. Approved by the maintainer for step 4.98. `design doc 22`, `docs/TRACING.md` |
 | `quic-go/quic-go` (`http3`) | Carry a chat upstream call over HTTP/3, for a host that advertised it, with an HTTP/2 fallback. The standard library has no QUIC client, and a hand-written one is a TLS 1.3 and flow-control implementation, not a transport wrapper. It is the framework's own requirement (through gin), is pure Go and CGO-free, and every QUIC dial still passes the guard (`app/platform/network/quic.go`). `design doc 14` |
 
 The session cookie's HS256 is our own `crypto/hmac`, not a JWT module.
@@ -207,7 +222,7 @@ Product code may use `Route`, `Http` (Gin), `Schedule`, `Cache`, `Log`, `DB`, `S
 | Group | Facades |
 |---|---|
 | Installed as a dependency only | `Orm`, `RateLimiter`, `Session`, `Storage`, `Validation`, `View` |
-| Not installed | `Auth`, `Crypt` (the sealed format is ours), `Queue`, `Mail`, `Event`, `Telemetry` (metrics are our own OpenMetrics text at `GET /metrics`, `docs/METRICS.md`) |
+| Not installed | `Auth`, `Crypt` (the sealed format is ours), `Queue`, `Mail`, `Event`, `Telemetry` (metrics are our own OpenMetrics text at `GET /metrics`, `docs/METRICS.md`; traces use the OpenTelemetry SDK directly, `docs/TRACING.md`) |
 | Installed, unused | `Process` |
 
 Install a facade only for a use listed here.
@@ -218,7 +233,7 @@ Install a facade only for a use listed here.
 
 Artisan commands live in `app/console/commands` and run against the local store.
 
-| Built | `db:backup`, `db:check`, `db:migrate`, `db:vacuum`, `db:import-config`, `db:import-analytics`, `db:export-plain`, `auth:mode`, `keys:create`, `keys:list`, `keys:revoke`, `password:reset`, `health`, `version` |
+| Built | `db:backup`, `db:check`, `db:migrate`, `db:vacuum`, `db:import-config`, `db:import-analytics`, `db:export-plain`, `auth:mode`, `keys:create`, `keys:list`, `keys:revoke`, `password:reset`, `skills:sync`, `upgrade`, `health`, `version`. `tests/docs_test.go` fails when this row and the command signatures disagree |
 |---|---|
 | Tracked in | `design doc 23` |
 

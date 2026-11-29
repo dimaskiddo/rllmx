@@ -10,8 +10,13 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"rllmx/app/platform/cache"
+	"rllmx/tests"
 )
 
 func TestAuthnRequestIsAnUnsignedRedirect(t *testing.T) {
@@ -179,5 +184,77 @@ func TestReplayRefusesPastItsCap(t *testing.T) {
 	}
 	if r.Take("a-new-id", now.Add(time.Hour), now) {
 		t.Fatal("the set accepted an entry past its cap")
+	}
+}
+
+func TestAnAssertionUsedOnOneInstanceIsRefusedOnAnother(t *testing.T) {
+	shared := cache.New(tests.NewCache())
+	a, b := NewReplay(), NewReplay()
+	a.Shared, b.Shared = shared, shared
+	now := time.Now()
+	if !a.Take("assertion-1", now.Add(time.Minute), now) {
+		t.Fatal("the first use was refused")
+	}
+	if b.Take("assertion-1", now.Add(time.Minute), now) {
+		t.Fatal("a captured response was accepted by a second instance")
+	}
+	if !b.Take("assertion-2", now.Add(time.Minute), now) {
+		t.Fatal("a different assertion was refused")
+	}
+}
+
+func TestReplayWithNoSharedStoreStaysPerProcess(t *testing.T) {
+	fake := tests.NewCache()
+	c := cache.New(fake, cache.WithoutShared())
+	a, b := NewReplay(), NewReplay()
+	a.Shared, b.Shared = c, c
+	now := time.Now()
+	a.Take("x", now.Add(time.Minute), now)
+	if !b.Take("x", now.Add(time.Minute), now) {
+		t.Fatal("two processes with no Redis shared a claim")
+	}
+	if n := len(fake.StoreNamed("redis").Keys("")); n != 0 {
+		t.Fatalf("%d keys reached a store that is not configured", n)
+	}
+}
+
+func TestReplayStillRefusesWhenTheSharedStoreIsDown(t *testing.T) {
+	fake := tests.NewCache()
+	r := NewReplay()
+	r.Shared = cache.New(fake)
+	fake.StoreNamed("redis").SetDown(true)
+	now := time.Now()
+	if !r.Take("x", now.Add(time.Minute), now) {
+		t.Fatal("the first use was refused while the store was down")
+	}
+	if r.Take("x", now.Add(time.Minute), now) {
+		t.Fatal("the in-process floor stopped refusing a replay when the store was down")
+	}
+}
+
+func TestConcurrentClaimsOfOneAssertionAdmitExactlyOne(t *testing.T) {
+	shared := cache.New(tests.NewCache())
+	sets := make([]*Replay, 4)
+	for i := range sets {
+		sets[i] = NewReplay()
+		sets[i].Shared = shared
+	}
+	now := time.Now()
+	var won atomic.Int32
+	var wg sync.WaitGroup
+	for _, r := range sets {
+		for i := 0; i < 8; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if r.Take("one", now.Add(time.Minute), now) {
+					won.Add(1)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	if won.Load() != 1 {
+		t.Fatalf("%d claims of one assertion were admitted", won.Load())
 	}
 }

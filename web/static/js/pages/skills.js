@@ -1,28 +1,14 @@
 // Skills: the installed list, each skill's switch and config fields, the
-// catalog sync and the auto-plan orchestration.
+// catalog sync.
 import { api, patchSettings } from "/static/js/ui/api.js";
 import { ask } from "/static/js/ui/dialog.js";
 import { t } from "/static/js/ui/i18n.js";
 import { toast } from "/static/js/ui/toast.js";
-import { clampInt, setPath } from "/static/js/ui/fields.js";
+import { clampInt } from "/static/js/ui/fields.js";
 import { studioMethods } from "./skills-studio.js";
 import { formatMethods } from "/static/js/ui/format.js";
 
 const hooks = ["all", "system-prompt", "pre-route", "pre-request"];
-
-function planForm(settings) {
-  return {
-    autoPlanEnabled: settings.autoPlanEnabled === true,
-    autoPlanMode: settings.autoPlanMode || "auto",
-    autoPlanComboId: settings.autoPlanComboId || "",
-    autoCodeComboId: settings.autoCodeComboId || "",
-    autoPlanComplexityThreshold: settings.autoPlanComplexityThreshold || 6,
-    autoPlanSmartClassify: settings.autoPlanSmartClassify === true,
-    autoPlanMaxTokens: settings.autoPlanMaxTokens || 800,
-    autoPlanTimeoutMs: settings.autoPlanTimeoutMs || 15000,
-    autoPlanShowInResponse: settings.autoPlanShowInResponse === true,
-  };
-}
 
 window.Alpine.data("skillsPage", () => Object.assign({
   loading: true,
@@ -36,11 +22,9 @@ window.Alpine.data("skillsPage", () => Object.assign({
   eccOn: false,
   eccConfidence: 0.35,
   eccMax: 1,
-  combos: [],
   search: "",
   hook: "all",
   sync: { force: false, busy: false, result: "", error: "" },
-  plan: planForm({}),
   studio: null,
 
   init() {
@@ -51,7 +35,7 @@ window.Alpine.data("skillsPage", () => Object.assign({
     this.loading = true;
     this.error = "";
     try {
-      const [list, settings, combos] = await Promise.all([api("/api/skills"), api("/api/settings"), api("/api/combos")]);
+      const [list, settings] = await Promise.all([api("/api/skills"), api("/api/settings")]);
       this.skills = list.skills || [];
       this.problems = list.problems || [];
       this.globalOn = settings.globalSkillsEnabled !== false;
@@ -61,8 +45,6 @@ window.Alpine.data("skillsPage", () => Object.assign({
       this.eccOn = settings.ecc_auto_skill_routerEnabled === true;
       this.eccConfidence = settings.ecc_auto_skill_routerConfidence || 0.35;
       this.eccMax = settings.ecc_auto_skill_routerMaxSkills || 1;
-      this.plan = planForm(settings);
-      this.combos = combos.combos || [];
     } catch (err) {
       this.error = err.message;
     } finally {
@@ -322,32 +304,6 @@ window.Alpine.data("skillsPage", () => Object.assign({
     } finally {
       this.sync.busy = false;
     }
-  },
-
-  setPlanField(path, event) {
-    setPath(this.plan, path, event.target.value);
-    this.savePlan(path, this.plan[path]);
-  },
-
-  setPlanBool(path, event) {
-    this.plan[path] = event.target.checked;
-    this.savePlan(path, event.target.checked);
-  },
-
-  async savePlan(key, value) {
-    if (key === "autoPlanComplexityThreshold") {
-      value = clampInt(value, 1, 10) ?? 6;
-      this.plan[key] = value;
-    }
-    if (key === "autoPlanMaxTokens") {
-      value = clampInt(value, 200, 4000) ?? 800;
-      this.plan[key] = value;
-    }
-    if (key === "autoPlanTimeoutMs") {
-      value = clampInt(value, 1000, 60000) ?? 15000;
-      this.plan[key] = value;
-    }
-    await this.saveOrReload({ [key]: value });
   },
 
 }, studioMethods, formatMethods));

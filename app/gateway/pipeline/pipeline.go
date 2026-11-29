@@ -116,8 +116,10 @@ func (p *Pipeline) Handle(ctx context.Context, in Input, open Opener) Output {
 		Time: c.start, RequestID: in.RequestID, APIKeyID: in.Caller.ID, APIKeyName: in.Caller.Name,
 		Endpoint: in.Path,
 	}
+	ctx, root := c.rootSpan(ctx)
 	out := c.run(ctx)
 	c.finish(out)
+	c.endRoot(root, out)
 	return out
 }
 
@@ -173,6 +175,11 @@ type call struct {
 	// the answer is stored under it and carries the miss header.
 	cacheKey  string
 	cacheOpts cacheSettings
+	// cachePolicy is the rule that covered this request, or -1; cacheResult is
+	// what the cache did for it (hit, miss, bypass) and cacheLayer the layer.
+	cachePolicy int
+	cacheResult string
+	cacheLayer  string
 
 	requested string
 	// asked is the model name the client sent, kept for the log: a combo or a
@@ -196,6 +203,9 @@ type call struct {
 	// planInjected marks that an auto plan was written into the request, which
 	// the response cache must not answer for or store.
 	planInjected bool
+	// dropped is what the chosen destination cannot carry from the request, as
+	// measured before it was written.
+	dropped []translate.Loss
 	// switchedTo names the target the auto-switcher moved this request to; empty
 	// when it did not.
 	switchedTo string
@@ -216,15 +226,26 @@ func (c *call) run(ctx context.Context) Output {
 	if out, ok := c.parse(); !ok {
 		return out
 	}
-	c.evaluateRules(ctx)
+	stage := func(name string, f func(context.Context)) {
+		sctx, sp := c.span(ctx, name)
+		defer sp.End()
+		f(sctx)
+	}
+	stage("rules", c.evaluateRules)
 	if out, ok := c.bypass(ctx); ok {
 		return out
 	}
-	if out, ok := c.autoPlan(ctx); ok {
+	sctx, sp := c.span(ctx, "auto_plan")
+	out, planned := c.autoPlan(sctx)
+	sp.End()
+	if planned {
 		return out
 	}
-	c.autoSwitch(ctx)
-	if out, ok := c.resolve(ctx); !ok {
+	stage("auto_switch", c.autoSwitch)
+	sctx, sp = c.span(ctx, "resolve")
+	out, ok := c.resolve(sctx)
+	sp.End()
+	if !ok {
 		return out
 	}
 	return c.serve(ctx)

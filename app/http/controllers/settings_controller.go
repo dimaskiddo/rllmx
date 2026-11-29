@@ -17,6 +17,7 @@ import (
 	"rllmx/app/access/oidc"
 	"rllmx/app/gateway/account"
 	"rllmx/app/gateway/combo"
+	"rllmx/app/gateway/pipeline"
 	"rllmx/app/gateway/plan"
 	"rllmx/app/gateway/saver/headroom"
 	"rllmx/app/gateway/skill"
@@ -97,6 +98,8 @@ type settingsView struct {
 	BuiltinSkillsEnabled        bool   `json:"builtinSkillsEnabled"`
 	CustomSkillsEnabled         bool   `json:"customSkillsEnabled"`
 	EccSkillsEnabled            bool   `json:"eccSkillsEnabled"`
+
+	StrictTranslationEnabled bool `json:"strictTranslationEnabled"`
 
 	AutoSwitchEnabled bool            `json:"autoSwitchEnabled"`
 	AutoSwitchRules   json.RawMessage `json:"autoSwitchRules"`
@@ -217,6 +220,7 @@ func (c *SettingsController) view(d document.Doc) settingsView {
 		StickyRoundRobinLimit:        d.Int("stickyRoundRobinLimit", 3),
 		ProviderStrategies:           rawObject(d, "providerStrategies", "{}"),
 		ProviderThinking:             rawObject(d, "providerThinking", "{}"),
+		StrictTranslationEnabled:     d.Bool("strictTranslationEnabled", false),
 		AutoSwitchEnabled:            d.Bool("autoSwitchEnabled", false),
 		AutoSwitchRules:              rawArray(d, "autoSwitchRules", "[]"),
 		CapacityAdapter:              rawObject(d, "capacityAdapter", "{}"),
@@ -333,6 +337,7 @@ var settingsRules = map[string]settingRule{
 	"customPromptEnabled":             boolRule,
 	"customPrompt":                    multilineRule(4000),
 	"watermarkStripEnabled":           boolRule,
+	"strictTranslationEnabled":        boolRule,
 	"autoSwitchEnabled":               boolRule,
 	"autoSwitchRules":                 autoSwitchRulesRule,
 	"autoPlanEnabled":                 boolRule,
@@ -867,13 +872,13 @@ func capacityAdapterRule(raw json.RawMessage) (string, string) {
 }
 
 func responseCacheRule(raw json.RawMessage) (string, string) {
-	if len(raw) > 1024 || !gjson.ValidBytes(raw) || !gjson.ParseBytes(raw).IsObject() {
+	if len(raw) > 16<<10 || !gjson.ValidBytes(raw) || !gjson.ParseBytes(raw).IsObject() {
 		return "", "must be an object"
 	}
 	v := gjson.ParseBytes(raw)
 	for k := range v.Map() {
 		switch k {
-		case "enabled", "ttlSeconds", "maxEntryKb", "semantic":
+		case "enabled", "ttlSeconds", "maxEntryKb", "semantic", "policies":
 		default:
 			return "", "has an unknown field"
 		}
@@ -886,6 +891,19 @@ func responseCacheRule(raw json.RawMessage) (string, string) {
 	}
 	if k := v.Get("maxEntryKb"); k.Exists() && (k.Type != gjson.Number || k.Int() < 1 || k.Int() > 4096) {
 		return "", "has a maxEntryKb outside 1 to 4096"
+	}
+	if pol := v.Get("policies"); pol.Exists() {
+		if !pol.IsArray() || len(pol.Array()) > pipeline.MaxCachePolicies {
+			return "", "has policies that are not a short list"
+		}
+		for _, e := range pol.Array() {
+			var p pipeline.CachePolicy
+			dec := json.NewDecoder(strings.NewReader(e.Raw))
+			dec.DisallowUnknownFields()
+			if !e.IsObject() || dec.Decode(&p) != nil || !pipeline.ValidCachePolicy(p) {
+				return "", "has a policy that is unknown, out of range, or names an unsupported mode, route or exclusion"
+			}
+		}
 	}
 	if sem := v.Get("semantic"); sem.Exists() {
 		if !sem.IsObject() {

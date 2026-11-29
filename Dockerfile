@@ -20,8 +20,7 @@ RUN go mod download \
 
 RUN mkdir -p \
       /out/storage/app \
-      /out/storage/logs \
-    && chown -R 65532:65532 /out
+      /out/storage/logs
 
 
 # Final Image
@@ -40,8 +39,8 @@ ENV PATH=/usr/local/${SERVICE_NAME}:${PATH} \
 WORKDIR /usr/local/${SERVICE_NAME}
 
 COPY --from=go-builder --chown=1000:1000 /out/storage ./storage
-COPY --from=go-builder --chown=1000:1000 /usr/src/app/main ./rllmx
-COPY --from=go-builder --chown=1000:1000 /usr/src/app/.env.example ./.env
+COPY --from=go-builder --chown=0:0 --chmod=0755 /usr/src/app/main ./rllmx
+COPY --from=go-builder --chown=0:0 --chmod=0644 /usr/src/app/.env.example ./.env
 
 USER 1000:1000
 

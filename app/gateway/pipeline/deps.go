@@ -95,6 +95,13 @@ type Overrides interface {
 	Headers(ctx context.Context, provider string) map[string]string
 }
 
+// CacheMeter counts cache lookups by layer (exact, semantic) and result (hit,
+// miss, bypass), and records the similarity of each semantic hit.
+type CacheMeter interface {
+	Lookup(layer, result string)
+	Similarity(score float64)
+}
+
 // Prefetch turns remote image URLs in a request into inline data.
 type Prefetch interface {
 	Inline(ctx context.Context, req *translate.Request) int
@@ -153,6 +160,15 @@ type Deps struct {
 	// Embed turns text into a vector for the semantic cache; nil leaves the
 	// cache exact-only.
 	Embed func(ctx context.Context, model, text string) ([]float32, error)
+	// CacheMeter counts what the response cache did for a request; nil counts
+	// nothing.
+	CacheMeter CacheMeter
+	// Tracer opens spans for the stages of a request; nil traces nothing.
+	Tracer Tracer
+	// TracePropagate sends the trace context to the upstream. Off by default:
+	// an upstream is a third party, and a correlation id is the operator's to
+	// give it.
+	TracePropagate bool
 	// Saver is the Headroom client; nil leaves the sidecar saver off.
 	Saver *saver.Compressor
 	// SaverURL is the sidecar address when the settings row holds none.

@@ -10,6 +10,7 @@ import (
 	"rllmx/app/llm/routing"
 	"rllmx/app/llm/translate"
 	"rllmx/app/llm/upstream"
+	"rllmx/app/platform/text"
 	"rllmx/app/store/repository"
 )
 
@@ -224,9 +225,24 @@ func (c *call) servedLevels(dest destination) []string {
 
 // build translates the request once; every account gets the same body.
 func (c *call) build(ctx context.Context, d destination) (Output, bool) {
+	_, sp := c.span(ctx, "translate", Attr{attrClientFormat, c.format}, Attr{attrUpstreamFmt, d.format})
+	defer sp.End()
+	out, ok := c.buildBody(ctx, d)
+	if !ok {
+		sp.Fail("invalid_request")
+	} else if len(c.dropped) > 0 {
+		sp.Set(Attr{attrDropped, len(c.dropped)})
+	}
+	return out, ok
+}
+
+func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 	codec, ok := translate.Lookup(d.format)
 	if !ok {
 		return c.internal(ctx, errors.New("no codec for "+d.format)), false
+	}
+	if out, ok := c.checkLosses(ctx, d); !ok {
+		return out, false
 	}
 	c.req.Model, c.req.Stream = c.p.d.Registry.WireModel(d.provider, d.model), c.upStream
 	translate.Prepare(c.req, c.tctx)
@@ -241,7 +257,10 @@ func (c *call) build(ctx context.Context, d destination) (Output, bool) {
 	case errors.Is(err, translate.ErrImages):
 		return c.fail(http.StatusBadRequest, "invalid_request", "This model does not accept images"), false
 	case err != nil:
-		return c.fail(http.StatusBadRequest, "invalid_request", "Invalid request body"), false
+		// The router could not write this request for the chosen model. The
+		// request is the client's, so it is a 400, and it names the model and the
+		// format so the client can pick another route; the cause stays out of it.
+		return c.fail(http.StatusBadRequest, "invalid_request", "This request cannot be written for "+text.CutBytes(text.StripControl(d.provider+"/"+d.model), 96)+" ("+text.CutBytes(text.StripControl(d.format), 32)+" format)"), false
 	}
 	c.body = translate.Finish(body, c.p.d.Caps.ParamRules(d.provider, d.model))
 	return Output{}, true

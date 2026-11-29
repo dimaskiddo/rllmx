@@ -88,7 +88,12 @@ func (c *call) walkCombo(ctx context.Context, order []routing.Member) Output {
 		// The row names the member being tried, so a failure before an answer
 		// still says which model the request reached.
 		c.row.Provider, c.row.Model = m.Provider, m.Model
-		out, fail := c.comboMember(ctx, m, nil)
+		mctx, msp := c.span(ctx, "combo.member", Attr{attrProvider, m.Provider}, Attr{attrModel, m.Model})
+		out, fail := c.comboMember(mctx, m, nil)
+		if fail != nil {
+			msp.Fail(attemptClass(fail))
+		}
+		msp.End()
 		if fail == nil {
 			return out
 		}

@@ -12,6 +12,8 @@ The Artisan command surface. `rllmx artisan <name>` from the binary, `./artisan 
 | `db:import-config`, `db:import-analytics` | done | See design doc 15 |
 | `keys:create\|list\|revoke`, `password:reset` | done | Hidden prompt through `ctx.Secret`; three tries, 2 s after a wrong one; the key printed once |
 | `auth:mode` | done | Sets the sign-in policy and may configure the OIDC client; the client secret is a hidden prompt. See design doc 2 |
+| `skills:sync` | done | Imports a skill catalog from a local folder or an allowlisted https source; no source takes the official catalog. See design doc 11 |
+| `upgrade` | done | Downloads the newest release for the platform, verifies its checksum, replaces the binary and restarts it. See design doc 22 |
 | `db:export-plain` | done | Asks the dashboard password, confirms, then writes the copy |
 
 **Rules**
@@ -26,7 +28,7 @@ The Artisan command surface. `rllmx artisan <name>` from the binary, `./artisan 
 
 ## Remaining work
 
- brought `keys:*`, `password:reset` and `db:export-plain`. Every command on the list is built; `health` is `unverified` because only a live listener confirms it, which is a validation step and not missing behavior.
+Every command on the list is built. `health` is `unverified` because only a live listener confirms it, which is a validation step and not missing behavior.
 
 ---
 

@@ -117,6 +117,19 @@ The permission check runs at connect time on the address actually used, redirect
 | `METRICS_USERNAME` | empty | An HTTP Basic user. Set with `METRICS_PASSWORD`, or neither. No colon. |
 | `METRICS_PASSWORD` | empty | At least 16 characters. Refused attempts count against the per-address limiter, so it cannot be guessed at line rate. |
 
+## Tracing
+
+Off by default; every row below is read only when `TRACE_ENABLED` is `true`. `docs/TRACING.md` covers what a span holds and how to connect a collector.
+
+| Variable | Default | Detail |
+|---|---|---|
+| `TRACE_ENABLED` | `false` | `true` traces each request and exports it. Neither `true` nor `false` stops the start. |
+| `TRACE_ENDPOINT` | empty | The collector's base address, `https://host:4318` (the `/v1/traces` path is added). Required when tracing is on. A plain `http` address is accepted for this machine only, because a trace must not cross a network in clear text. The address goes through the same guard as every other outbound call, so a collector on a private network needs an `UPSTREAM_ALLOW_PRIVATE` entry. |
+| `TRACE_HEADERS` | empty | `name=value` pairs separated by commas, sent with every export, for a collector that wants a token. Treated as a secret: it is never logged or put in an error. |
+| `TRACE_SAMPLE_RATIO` | `0.1` | The share of requests traced, 0 to 1. A request whose own `traceparent` is already sampled stays sampled. An unreadable value uses the default and says so at start. |
+| `TRACE_SERVICE_NAME` | `rllmx` | The service name in a trace. One printable word. |
+| `TRACE_PROPAGATE_UPSTREAM` | `false` | `true` sends `traceparent` and `tracestate` to the upstream too. Off by default, because an upstream is a third party and a request shaped to look like another client's own never carries them. |
+
 ## OAuth logins: client applications
 
 | Variable | Default | Detail |
@@ -173,13 +186,18 @@ Two data sets are kept: the configuration tables (the 9router layout) and the us
 
 ## Cache
 
-The default store is the in-process memory store: nothing to set, nothing to run, and nothing shared between instances. Cached values are lost on restart. It is the right choice for one instance.
+The default store is the in-process memory store: nothing to set, nothing to run, and nothing shared between instances. Cached values are lost on restart. It is the right choice for one instance. With several instances set `REDIS_HOST` so the shared groups are shared, and read design doc 24 for what stays per instance.
 
 | Variable | Default | Detail |
 |---|---|---|
 | `REDIS_HOST` | empty | Empty means memory only. Otherwise the host name or address, and the groups that may be shared (settings, key lookups, model state, response cache, tool call signatures) also use Redis or Valkey. Credentials, login sessions and refreshed tokens always stay in memory, whatever is set here. A Redis that is down is a cache miss, never a failed request. |
 | `REDIS_PORT` | `6379` | The Redis or Valkey port. |
+| `REDIS_USERNAME` | empty | The ACL user. Empty uses the default user. |
 | `REDIS_PASSWORD` | empty | Empty when the server needs none. |
+| `REDIS_TLS` | `false` | `true` connects over TLS 1.2 or newer. The server's certificate and its name are always verified, against the system roots or `REDIS_TLS_CA_FILE`; nothing turns that off. A value that is neither `true` nor `false` stops the start, so a typo cannot send the password in clear text. |
+| `REDIS_TLS_CA_FILE` | empty | A PEM file of the CA that signed the server's certificate, for a private CA. Only with `REDIS_TLS=true`. |
+| `REDIS_TLS_SERVER_NAME` | empty | The name the certificate was issued for, when it differs from `REDIS_HOST`. |
+| `REDIS_TLS_CERT_FILE`, `REDIS_TLS_KEY_FILE` | empty | A PEM client certificate and its key, when the server requires one. Both or neither. |
 | `REDIS_DB` | `0` | Database number. Not used by Valkey clusters. |
 | `CACHE_RESPONSE_MAX_ENTRIES` | `1000` | Where the in-process response cache stops storing (1 to 100000). With `REDIS_HOST` set, the server's own memory limit applies instead and this is ignored. |
 | `CACHE_RESPONSE_MAX_MB` | `64` | The in-process response cache's size cap (1 to 4096), under the same rule. |

@@ -144,6 +144,8 @@ flowchart TD
 | Names | Go-only tables use plain identifiers (letters, digits, underscore), so 9router's backup, which interpolates names unquoted, still works on a shared file |
 | PostgreSQL columns | `information_schema.columns` filtered by `table_schema = current_schema`, exact names; the migrator's `addColumn` uses `ADD COLUMN IF NOT EXISTS` |
 
+**Ownership in the container:** the image runs as uid 1000, gid 1000 and owns only `storage/`; the binary and `.env` are root-owned, so the process cannot replace its own file. A bind-mounted `DATA_DIR` must be writable by uid 1000, and a start that cannot create its folder names the path and the refusal.
+
 **Files in `DATA_DIR`:** `jwt-secret`, `machine-id`, `db/data.sqlite`, `db/analytics.sqlite`, `db/backups/`, `db/analytics-backups/`, `skills/`, `model-catalog.json` (version 3; a copy another build wrote is rebuilt), `rllmx.lock`. Directories `0700`, files `0600`. `DATA_DIR` defaults to `storage/app`; logs sit in `storage/logs` (`rllmx.log`), so `storage/` is the one volume to keep. The main store holds only router configuration.
 
 **Seeding and import.** `rllmx artisan db:import-config` seeds an empty store from a 9router database (`app/store/importer`); `rllmx artisan db:import-analytics` moves old usage history. Steps and rules: `docs/WORKFLOWS.md`.
@@ -290,3 +292,4 @@ One row per lesson; the decision is what the code does because of it.
 | A database opened before the user tables existed got an empty plan, so `repair` never ran and every owner read logged `no such table`. | `readCatalog` and `computePlan` walk the compatibility set and the own tables; a missing own table or index is in the plan and `NeedsMigration` reports it. |
 | Quoted and unquoted rollup names differ on PostgreSQL, which folds the unquoted one. | One `quoted()` builds the name in both usage queries, and a test fails a query that splices a bare name. |
 | A cap checked before the insert lets parallel first sign-ins each see room. | `CreateWithin` counts and inserts in one transaction. |
+| 4.94: the image ran as uid 1000 while its builder stage, README and MIGRATING said 65532, so a bind mount prepared as documented was unwritable, and the binary was owned by the user that runs it despite README saying it is root-owned. A failed start also dropped the path and the refusal. | The image keeps 1000:1000 and owns only `storage/`; the binary and `.env` are root-owned; the docs say 1000; the start error names the path and the cause; `tests/docker_test.go` fails any drift and `make test-docker` runs the image on a bind mount (design doc 15). |

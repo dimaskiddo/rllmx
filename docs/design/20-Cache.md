@@ -9,7 +9,7 @@ Every item is built. The breaker skips a down store: three consecutive failures 
 | Store | Selected by | Notes |
 |---|---|---|
 | Memory | `default`: `memory` in `config/cache.go` | A `sync.Map` where each `Put` starts an expiry timer. No entry or byte cap, and `Get` returns the stored value, not a copy — so every key gets a TTL, values stay small and read-only, and unbounded groups (`limiter`, `response`) are bounded by key design |
-| Redis | `redis` store in `config/cache.go`, used by shared groups only when `REDIS_HOST` is set; otherwise `app/platform/cache` is built `WithoutShared`. `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`; no username, no `*tls.Config`, so the driver builds a plain host:port | `goravel/redis` over go-redis. Also Valkey (never run against a real server). TLS only if `config/database.go` set a `*tls.Config`, which it does not, so `rediss://` is not a supported spelling today. Other timeouts and retries are go-redis defaults |
+| Redis | `redis` store in `config/cache.go`, used by shared groups only when `REDIS_HOST` is set; otherwise `app/platform/cache` is built `WithoutShared`. `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_DB` and the `REDIS_TLS*` group; with `REDIS_TLS=true` the driver is given a `*tls.Config`, otherwise it builds a plain host:port | `goravel/redis` over go-redis. Also Valkey (never run against a real server). TLS is a `*tls.Config` stored under `database.redis.default.tls` (the one key the driver reads); `rediss://` is not a spelling this program reads. Other timeouts and retries are go-redis defaults |
 
 ### Fail Open
 
@@ -65,9 +65,11 @@ Only `settings`, `apikeys`, `models`, `limiter`, `response` and `toolcalls` may 
 | `discovery` | One identity provider's OpenID metadata and signing keys, 1 h, dropped when the settings row is written | Memory only: it holds no credential, but a sign-in must finish on the instance that started it, so sharing it buys nothing |
 | SSO stores (not a group) | Pending sign-ins (`app/access/sso`, 10,000, ten minutes) and the SAML assertion replay set (`app/access/saml`, 100,000, until the assertion's own expiry, a day at most) | Dedicated in-process maps with their own caps, never Redis: a sign-in must finish on the instance that started it, and a shared replay set would put a lock on the request path for nothing |
 
-- `config/database.go` passes `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and `REDIS_DB` to `goravel/redis`, which builds a plain `host:port`; there is no TLS toggle and no `rediss://` spelling. A non-loopback `REDIS_HOST` is reported once at start: the connection is not encrypted (the notice comes from the configuration gate, design doc 17). The choice of a trusted network is the operator's.
+- `config/database.go` passes `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD` and `REDIS_DB` to `goravel/redis`. A non-loopback `REDIS_HOST` with TLS off is reported once at start: the connection is not encrypted (the notice comes from the configuration gate, design doc 17).
+- **TLS.** `REDIS_TLS=true` connects over TLS 1.2 or newer. `settings.LoadCache` builds the `*tls.Config`: the server certificate and its name are always verified (`InsecureSkipVerify` is never set, and no variable can set it), against the system roots or the PEM CA in `REDIS_TLS_CA_FILE`; the name checked is `REDIS_HOST`, or `REDIS_TLS_SERVER_NAME` when the certificate was issued for another. `REDIS_TLS_CERT_FILE` with `REDIS_TLS_KEY_FILE` supply a client certificate (both or neither). Each file is read bounded to 1 MiB. A value that is neither `true` nor `false` for `REDIS_TLS`, a missing or empty file, a half-set client pair or a TLS file option with TLS off stops the start with the variable's name and never its value or path, so a typo cannot send the password in clear text. `config.Boot` then stores the result where the driver reads it. `REDIS_USERNAME` selects an ACL user.
+- The driver prints its first failed connection through its own channel, not ours, so a wrong `REDIS_HOST` can appear in that one line; the configured password, certificate paths and file contents never do.
 - Someone who can write to Redis can lock people out of the dashboard but cannot lift a lock, because the in-process floor holds.
-- Several instances: a dashboard OAuth login or SSO sign-in must finish on the instance that started it (sticky routing for the dashboard), and connection data can be stale across instances for up to its short TTL.
+- Several instances: see design doc 24 for the supported topologies, the per-instance state and the sticky-routing requirement. The `limiter` group carries the login lock copy and the SAML assertion claims, written with `Cache.Add` (an atomic set-if-absent that never refuses what it could not check).
 
 ### Response Cache
 
@@ -82,10 +84,46 @@ Off by default. Built: `app/gateway/pipeline/response_cache.go` (switches, key, 
 | Hit | The lookup runs after the model is resolved and before the image prefetch, the translation and any account selection. The stored client-format body is written as one 200 `application/json` response with `X-Rllm-Cache: hit`. No account is selected, no lock or counter is touched, no upstream call. The usage row has `cached` set, status 200, the resolved provider and model, no connection, attempt 0, cost 0, and replays the first call's prompt, completion, cached and reasoning counts (`CacheWrite` is 0). The stored body already carries the client buffer (D218) |
 | Headers | `X-Rllm-Cache: hit` or `miss` on a delivered 200 when the cache was consulted; a miss is reported whether or not the answer was then stored. An error answer carries none. `bypass` skips lookup and store and adds no header. The header is on the CORS expose and allow lists |
 | Invalidation | Any settings write through the store purges the `settings` and `response` groups, so a switched-off cache stops answering at once. A write from another process (`rllmx artisan password:reset`) shows after the 30 s projection TTL, and cached answers last at most their TTL. Node and connection edits do not purge |
-| Redis | Cached completions leave the process when `REDIS_HOST` is set; keep it on a trusted network. A Redis with persistence on writes answers to its own disk, which is the operator's choice. This program writes an answer to no file and no log, and an entry holds no request text and no credential |
+| Redis | Cached completions leave the process when `REDIS_HOST` is set; use `REDIS_TLS=true` unless Redis is on this machine or a trusted network. A Redis with persistence on writes answers to its own disk, which is the operator's choice. This program writes an answer to no file and no log, and an entry holds no request text and no credential |
 | Limits | The facade's memory store has no size cap, so `cache.Budget` bounds the response group in process: it stops storing at `CACHE_RESPONSE_MAX_ENTRIES` (1000) or `CACHE_RESPONSE_MAX_MB` (64), whichever comes first, counting sizes and expiry times only. With `REDIS_HOST` set there is no budget; the server's own limit applies. Quota step counts a hit like any usage row unless decided there. Two identical requests that miss together both call the upstream and both store the same key |
 
 **Semantic layer.** On by default under an enabled cache. With `semantic.embeddingModel` set to a provider/model, an embedding is taken for the last user turn of a cacheable request (one user turn, at most three messages, no tools) and compared with the vectors already stored for the same request shape — same identity, format, provider, model, thinking, savers, skills, and a body whose last user text is blanked. A score at or above `semantic.threshold` (0.80-0.99, default 0.92) reads the exact entry that vector names. The answer itself never leaves the response group, so TTL, budget and purge apply unchanged; the index holds unit-length vectors and exact keys only, 256 per bucket and 10,000 in total, oldest evicted, per process. A hit answers with `X-Rllm-Cache: hit` and `X-Rllm-Cache-Similarity`; a stale exact entry is a miss and is dropped. The embedding call goes through the media pipeline with a usage row, so its tokens and cost are recorded. With no embedding model, or an embedding failure, the cache stays exact-only.
+
+### Cache Policies
+
+The `responseCache` setting may hold `policies`, a list of at most 32 rules written on the Settings page's Response cache card. Each rule is `{route, model, mode, threshold, ttlSeconds, exclude}`. **The first rule that covers a request decides** (list the specific before the general); a request no rule covers uses the global settings exactly as before.
+
+| Field | Meaning |
+|---|---|
+| `route` | The client API: `chat`, `messages`, `responses`, `gemini` or `ollama`. Empty covers every route |
+| `model` | A glob (`gpt-*`) over the model name the client sent, the name it was routed to, or `provider/model`. Empty covers every model. A glob that does not parse covers nothing |
+| `mode` | `off` (the request never touches the cache), `exact` (exact answers only, the similarity layer is off for it) or `semantic` (exact, then similar). A rule never lifts a global limit: `semantic` still needs the global embedding model, and an enabled cache |
+| `threshold` | Replaces the global similarity threshold for this rule, 0.80 to 0.99 |
+| `ttlSeconds` | Replaces the entry lifetime for this rule, up to 7 days |
+| `exclude` | Request kinds this rule never serves: `tools`, `nonzero-temperature`, `attachments`, `tool-results`, `thinking`. They are read from the request the client sent, before a saver or a skill changes it |
+
+**Failure is narrow, never wide.** A rule list that cannot be read (not a list, an unknown field, an unknown mode, route or exclusion, a bad type, more than 32) makes the whole list unreadable, and an unreadable list serves **nothing** from the cache until it is fixed: dropping one bad rule would turn a cache an operator narrowed into one that is wide open. The save refuses such a list with a 400 through the same check (`pipeline.ValidCachePolicy`), so the dashboard cannot write one.
+
+**Context in the similarity match.** The bucket a similar request is looked up in already holds the key id, the client format, the provider and model, the tool, the thinking decision, the saver and skill fingerprints and the whole body with only the last user text blanked, so a different system prompt, earlier turn or setting is a different bucket. Two further guards were added with the rules: a conversation that holds a **tool result, a tool call or an attachment** never takes the similarity layer at all, because the sentence it ends on is not where its meaning is; and the existing limits stay (at most three messages, no tools).
+
+**Isolation.** Every key and every bucket starts with the calling API key's id, and the anonymous local caller never reaches the cache, so one key, user or tenant never reads another's answer; a test pins this for the exact and the similar layer.
+
+**Bypass.** `X-Rllm-Cache: bypass` still wins over every rule and skips lookup and store; a rule `off` does the same for the requests it covers. A response from a request a rule covered carries `X-Rllm-Cache-Policy: <position>` (the rule's place in the list, never its text) beside `X-Rllm-Cache: hit|miss`.
+
+**Metrics.** `rllmx_cache_lookups_total{layer,result}` counts each decision of a request that asked for the cache (`layer` exact or semantic, `result` hit, miss or bypass), written at zero for every combination so a rate has a series; `rllmx_cache_similarity` is a histogram of the score of each semantic hit (`docs/METRICS.md`). The older `cached` label on `rllmx_requests_total` stays.
+
+### False positives and thresholds
+
+Similarity is not equivalence. Two requests can be 0.99 alike and ask for different things: "why does this fail" with two different stack traces behind it, a code question with two different files open, the same words in two different conversations. The cosine of an embedding measures wording and topic, not intent, context or what the answer will be used for.
+
+| Use | Setting |
+|---|---|
+| Coding agents, debugging, anything with tools | A rule `exact` (or `off`) with `exclude` `tools` and `tool-results`. The built-in guards already keep a conversation with a tool result or an attachment out of the similarity layer, but a plain-text debugging question is not caught by them |
+| Chat and question answering over fixed knowledge | `semantic` at 0.95 or higher; 0.92 (the default) accepts paraphrases and will sometimes accept a different question |
+| Anything where a wrong answer costs more than a repeated call | `off`, and the header `X-Rllm-Cache: bypass` on the one call that needs a fresh answer |
+| Non-deterministic work (creative writing, sampling above 0) | `exclude` `nonzero-temperature`: a cached sample is one draw, replayed |
+
+Watch the histogram: a score crowding the 0.80 to 0.90 buckets says the threshold is lower than the use can bear, and a hit ratio near zero at 0.99 says the layer is not earning its embedding call.
 
 Non-hit pricing is unchanged: provider-reported cached tokens at the cached rate (the input rate when none is set), cache writes at the write rate. This is the shape OpenRouter and OpenCode Zen price with.
 
@@ -99,6 +137,8 @@ Deliberate differences from the references in this area. Numbers are stable and 
 |---|---|---|
 | 189 | Store is shared cache (memory, Redis, Valkey) under `toolcalls` namespace; key is hash of API key id + call id only; 1 hour; one signature per entry (16 KiB); no disk tier; signature read back only by a model of the family that issued it | Bare id would let one API key guess another's entry; lost signature costs one re-ask |
 | 461 | The semantic layer is in process: a linear scan over unit vectors, 256 per request shape and 10,000 in total, no vector store, non-streaming chat only, threshold 0.92 and no partition header | Bifrost requires Redis/Weaviate/Qdrant/Pinecone and a mandatory cache key; this build has no scanning facade and no dependency budget for a vector store, so it trades cross-instance sharing for none added |
+| 475 | Redis can be reached over TLS: `REDIS_TLS`, `REDIS_TLS_CA_FILE`, `REDIS_TLS_SERVER_NAME`, `REDIS_TLS_CERT_FILE` with `REDIS_TLS_KEY_FILE`, and `REDIS_USERNAME`; the reference has no Redis at all **(new feature)** | A cache that holds completions and a password can leave the machine, so the connection can be encrypted and its server verified, with no way to turn the verification off |
+| 477 | The response cache can be narrowed per route and model by an ordered rule list, a rule can switch it off, keep similar answers out, replace the threshold or the lifetime, or refuse a request kind, an unreadable list serves nothing, and a conversation with a tool result or an attachment never takes the similarity layer; the reference has no response cache at all **(new feature)** | A coding agent's debugging request and a chat question need different safety from one cache; the operator states which, and a mistake in stating it closes the cache instead of opening it |
 | 23 | TTL cache (memory or Redis), singleflight loading: key lookups, secret-free settings projection, provider overrides (memory only), model catalog state. Connection lists live; refresh-result cache Built. Credential namespaces memory-only; any failure a miss; settings or catalog write drops entries | Lower latency; one node fetch per window instead of per call |
 | 24, 148 | Optional, off by default, on only when setting and API key's own flag both on; key starts with API key id; no streams, errors, tool-call answers. Hit recorded `cached` at zero cost, replays first call's token counts (reference has no cache, so no rule to follow) | **New feature** |
 | 199 | Retired: the cache is the `Cache` facade, not a store of our own | Recorded so the number stays citable (framework choice) |
@@ -126,4 +166,19 @@ One row per lesson; the decision is what the code does because of it.
 | The facade's `Remember` does not collapse concurrent loads. | `app/platform/cache.Load` adds singleflight. |
 | The framework's memory store has no size cap and arms one timer per `Put`. | `cache.Budget` bounds entries and bytes in process. |
 | Two JSON readers disagree about which of two equal body keys wins. | The cache keys a canonical body and refuses a repeated top-level key. |
+| 4.97: Redis was reachable only in clear text, with a start-up warning when it was not on this machine. | `REDIS_TLS` and its CA, server-name and client-certificate options build a verified `*tls.Config` that `config.Boot` hands the driver; the warning now points at `REDIS_TLS`. |
 
+**A TLS Redis to try it against** (the maintainer's check; the unit tests use a generated CA and a local TLS listener):
+
+```bash
+# a server certificate for the name you will connect to, signed by your own CA
+docker run --rm -p 6380:6380 -v "$PWD/tls:/tls:ro" redis:7 \
+  redis-server --port 0 --tls-port 6380 \
+  --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt \
+  --tls-auth-clients no
+
+REDIS_HOST=localhost REDIS_PORT=6380 REDIS_TLS=true REDIS_TLS_CA_FILE=./tls/ca.crt rllmx
+```
+
+Use `REDIS_TLS_SERVER_NAME` when the certificate is not issued for `REDIS_HOST`, and `REDIS_TLS_CERT_FILE` with `REDIS_TLS_KEY_FILE` when the server runs with `--tls-auth-clients yes`.
+| 4.99: the cache could only be switched on or off for everyone, and its similarity layer matched a sentence with no regard for the tool result or attachment behind it. | Per route and model rules (mode, threshold, lifetime, exclusions), an unreadable list that serves nothing, a conversation with a tool result or an attachment kept out of the similarity layer, `X-Rllm-Cache-Policy`, and `rllmx_cache_lookups` and `rllmx_cache_similarity` (this doc, `docs/METRICS.md`). |

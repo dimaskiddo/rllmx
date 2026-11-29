@@ -54,6 +54,11 @@ type Request struct {
 	// proof the provider wants. A signer that fails stops the call: an unsigned
 	// request would be refused anyway, and sending it costs a round trip.
 	Sign func(method, target string, h http.Header, body []byte) error
+	// Trace is the W3C trace context to send upstream, set only when the operator
+	// asked for propagation and the request is not shaped to look like another
+	// client's own. The headers are traceparent and tracestate, never anything
+	// else, and an override cannot replace them.
+	Trace http.Header
 	// Timeout bounds how long the upstream may take to answer, over the client's
 	// own header timeout. Zero keeps the client's value.
 	Timeout time.Duration

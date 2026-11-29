@@ -42,6 +42,7 @@ func (c *call) finish(out Output) {
 		r.ErrorClass = failure.ClassOf(out.Status)
 	}
 	r.LatencyMs = c.p.d.Now().Sub(c.start).Milliseconds()
+	c.countCache()
 	r.Savers, r.Skills = featureNames(c.saverStats, c.skillStats)
 	if c.p.d.Log != nil {
 		c.p.d.Log.Infof("%s", doneLine(*r))
@@ -93,6 +94,7 @@ func (c *call) routeLine() string {
 	if name := c.row.ComboName; name != "" {
 		b.WriteString(` · COMBO "` + logName(name) + `"`)
 	}
+	b.WriteString(c.droppedNote())
 	b.WriteString(" · ACC " + logName(c.row.ConnectionID))
 	b.WriteString(" · try " + strconv.Itoa(c.attempt))
 	return b.String()

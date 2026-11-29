@@ -767,3 +767,49 @@ func TestALockedConnectionIsReportedByItsLockWhateverTheHoldSays(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// A second gateway on the same database has its own selector and its own
+// reporter: a lock one writes is the other's to honour, because the lock lives
+// in the row and not in either process. Run against PostgreSQL by make test-pg.
+func TestALockOneGatewayWritesHoldsOnAnotherOnTheSameDatabase(t *testing.T) {
+	r := newRig(t, `{}`)
+	a := r.add(t, "p", "a", nil)
+	b := r.add(t, "p", "b", nil)
+
+	other := NewSelector(SelectorOptions{Conns: r.st.Connections(), Settings: settingsFn(func(context.Context) (document.Doc, error) { return document.From(r.conf), nil }), Now: r.clock})
+	r.fail(t, a.ID, 429, "slow down")
+
+	sel, err := other.Select(context.Background(), Request{Provider: "p", Model: "m"})
+	if err != nil || sel.Conn.ID != b.ID {
+		t.Fatalf("the second gateway used the account the first locked: %v %v", sel.Conn.Name, err)
+	}
+	r.advance(5 * time.Second)
+	sel, err = other.Select(context.Background(), Request{Provider: "p", Model: "m"})
+	if err != nil || sel.Conn.ID != a.ID {
+		t.Fatalf("the lock did not end on the second gateway: %v %v", sel.Conn.Name, err)
+	}
+}
+
+func TestTwoGatewaysFailingOneAccountAtOnceLeaveOneConsistentLock(t *testing.T) {
+	r := newRig(t, `{}`)
+	a := r.add(t, "p", "a", nil)
+	second := NewReporter(r.st.Connections(), r.log, r.clock)
+	var wg sync.WaitGroup
+	for _, rep := range []*Reporter{r.rep, second} {
+		for i := 0; i < 6; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, _ = rep.Fail(context.Background(), FailInput{ConnID: a.ID, Provider: "p", Model: "m", Status: 429, Text: "slow"})
+			}()
+		}
+	}
+	wg.Wait()
+	got := r.get(t, a.ID)
+	if !strings.Contains(got.Data, "modelLock_m") {
+		t.Fatalf("no lock was written: %s", got.Data)
+	}
+	if _, err := r.sel.Select(context.Background(), Request{Provider: "p", Model: "m"}); err == nil {
+		t.Fatal("the only account is still selectable after twelve failures")
+	}
+}

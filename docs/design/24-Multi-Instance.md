@@ -1,0 +1,66 @@
+# Design 24 — Running More Than One Instance
+
+**Status:** partial — the supported topologies and the per-instance state are written down and the two correctness gaps that had a shared home are closed; health and breaker state stay per instance by design. The multi-instance tests run in one process over a shared cache and one database; a real two-process run on PostgreSQL and Redis (`make test-pg`) is the evidence still owed.
+
+## Supported topologies
+
+| Topology | Status | Notes |
+|---|---|---|
+| One instance, SQLite | Supported | The default. A file lock on `DATA_DIR/rllmx.lock` refuses a second server on the same data directory |
+| One instance, PostgreSQL | Supported | |
+| N instances, PostgreSQL, no Redis | Supported with limits | Account locks and rotation counters are shared through the database. Every cache and every item marked "per instance" below is not. A dashboard sign-in needs sticky routing |
+| N instances, PostgreSQL, Redis | **Recommended** | As above, plus the settings, key, model, response and limiter caches are shared, and a purge on one instance reaches the others |
+| N instances, one SQLite file | **Unsupported** | The lock only covers one `DATA_DIR`. Two data directories pointing `DB_DATABASE` at one file bypass it, and every in-memory item below diverges with nothing to reconcile it |
+
+Put the instances behind a load balancer with **sticky routing for the dashboard** (any stable key: the session cookie, or the client address). The API routes need none: a client request is self-contained.
+
+## State inventory
+
+Each item is one of three kinds: **shared** (its source of truth is the database or a shared cache, so every instance sees it), **per instance** (memory in one process), or **per instance with a shared floor** (memory, plus a copy another instance can read).
+
+| State | Where | Kind | What a second instance sees |
+|---|---|---|---|
+| Account locks (`modelLock_*`), backoff level, error state | `providerConnections.data` | Shared | The same lock, as soon as it reads the row. The selector reads rows per request |
+| Round-robin position and sticky counters of accounts | `providerConnections.data` | Shared | Written under a per-provider semaphore that is in memory: two instances can both take the same slot, which costs rotation accuracy and nothing else |
+| Settings, API keys, the model snapshot | Database, with a 5 s snapshot and the `settings`, `apikeys` and `models` cache groups | Shared | A write on one instance purges the cache group, which every instance on one Redis sees. With no Redis the others see it after the snapshot's TTL |
+| Usage and analytics rows | Database | Shared | The writer batches in memory, so the live feed and a budget meter read the rows already written plus this instance's queue |
+| Provider health and breaker | `app/gateway/health`, memory | Per instance | Each instance learns from its own failures: five in a row open its breaker. It only changes routing preference, never access, and a restart starts clean |
+| In-flight counts | memory | Per instance | The usage page shows this instance's |
+| Combo rotation and smart sticky choice | memory | Per instance | The combo starts at a different member on each instance. A smart choice is re-made once on the other instance |
+| Login, API-key and metrics lockout | memory floor plus the `limiter` cache group | Per instance with a shared floor | A lock is copied to the shared store; the failure count is not. With N instances a caller gets up to N times five tries before the first lock, then every instance honours the lock within two seconds |
+| SAML assertion replay set | memory floor plus the `limiter` cache group | Per instance with a shared floor | An assertion id is claimed with one atomic add, so a captured response cannot be presented to a second instance |
+| OIDC and SAML pending sign-ins | memory | Per instance | **A sign-in must finish on the instance that started it.** Sticky routing is required |
+| Dashboard OAuth login sessions (provider logins) | memory | Per instance | Same: start and callback on one instance |
+| Upstream pacer | memory | Per instance | Each instance paces at `UPSTREAM_RATE_LIMIT_RPM`, so N instances send up to N times the rate |
+| Semantic index of the response cache | memory | Per instance | An entry is found only on the instance that stored it (divergence 461). The exact layer is shared through Redis |
+| Metrics | memory | Per instance | Scrape every instance and sum |
+| Maintenance jobs (purge, rollups, vacuum) | each instance | Idempotent | Every instance runs them; on PostgreSQL two running at once do the same work twice |
+
+## What was closed
+
+- The login limiter now does what design 20 said it did: each lock is copied to the `limiter` group under the SHA-256 of the client key (an address never reaches Redis), a success deletes it, and `Locked` reads the larger of the local and the shared lock, re-reading the shared copy at most every two seconds. Redis down means the in-process lock alone, never a lifted lock.
+- The SAML replay set claims each assertion id in the same group with an atomic set-if-absent, so replaying a captured assertion against another instance fails. Redis down means the in-process set alone.
+- `cache.Cache.Add` (atomic claim, fail open) and `cache.Cache.Shared` (does a shared store exist) are the two additions both use.
+
+## Not done on purpose
+
+- **Health and breaker state are not shared.** Sharing them puts a Redis or database write on the request path for a preference that each instance relearns in five failures. The cost is a few extra attempts against an unhealthy provider, once per instance.
+- **No leader election.** Maintenance is idempotent; electing one instance would add a failure mode for no correctness gain.
+- **No shared pending sign-in store.** It would move a secret (the PKCE verifier and nonce) into Redis; sticky routing keeps it in one process.
+
+## Verification
+
+| Check | Where |
+|---|---|
+| Two limiters over one cache share a lock, end it on time, clear it on success, never write an address, survive the store failing | `app/access/auth/limiter_test.go` |
+| Two replay sets over one cache admit an assertion once, also under concurrency; no Redis stays per process | `app/access/saml/request_test.go` |
+| `Cache.Add` claims once across instances and never refuses what it could not check | `app/platform/cache/cache_test.go` |
+| A lock one selector's reporter writes is honoured by another selector on the same database; twelve concurrent failures from two reporters leave one lock | `app/gateway/account/select_test.go`, also run by `make test-pg` |
+| Two real processes on one PostgreSQL and one Redis | Maintainer, not run |
+
+## Findings
+
+| Finding | Decision |
+|---|---|
+| Design 20 and design 02 said the login limiter kept a Redis copy, and no code did, so each instance gave a guesser a fresh budget. | The limiter copies each lock to the shared store (4.95). |
+| The SAML replay set was per process, so a captured response could be presented once on each instance. | The set claims the id in the shared store first (4.95). |

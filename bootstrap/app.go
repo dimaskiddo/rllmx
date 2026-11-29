@@ -24,6 +24,7 @@ import (
 	"rllmx/app/gateway/skill"
 	"rllmx/app/http/controllers"
 	"rllmx/app/http/middleware"
+	"rllmx/app/platform/cache"
 	appfile "rllmx/app/platform/file"
 	"rllmx/app/platform/network"
 	"rllmx/app/platform/upgrade"
@@ -340,8 +341,16 @@ func samlController(h *providers.HTTP) *controllers.SAMLController {
 		Log:     facades.Log(),
 		DB:      func() *repository.Store { return providers.DataOf(facades.App()).Runner.Store() },
 		Pending: sso.NewPending(),
-		Replay:  saml.NewReplay(),
+		Replay:  sharedReplay(providers.CacheOf(facades.App())),
 	}
+}
+
+// sharedReplay is the replay set with its claims made in the cache, so every
+// instance on one Redis refuses an assertion another has used.
+func sharedReplay(c *cache.Cache) *saml.Replay {
+	r := saml.NewReplay()
+	r.Shared = c
+	return r
 }
 
 // routeBase is what the base routes report. The connection count is read per
