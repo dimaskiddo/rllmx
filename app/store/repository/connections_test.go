@@ -3,6 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+
+	contractsdb "github.com/goravel/framework/contracts/database/db"
+
 	"rllmx/app/store/dialect"
 	"rllmx/app/store/document"
 	"strconv"
@@ -1269,5 +1272,31 @@ func TestMarkExpiredFailsOnAMissingRow(t *testing.T) {
 	s := newMigrated(t)
 	if _, err := s.Connections().MarkExpired(context.Background(), "nope", "", "m", time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// priority order is restored from updatedAt, which rows can carry in different
+// offsets. The newer row must win whichever form it was stored in.
+func TestReorderComparesInstantsNotBytes(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	insert := func(id, updated string) {
+		s.exec(t, `INSERT INTO "providerConnections"("id","provider","authType","name","priority","data","createdAt","updatedAt") VALUES (?,?,?,?,?,?,?,?)`,
+			id, "p", "apikey", id, 1, `{}`, "2026-10-29T00:00:00.000Z", updated)
+	}
+	insert("older", "2026-10-29T14:00:00.000+07:00") // 07:00Z
+	insert("newer", "2026-10-29T08:00:00.000Z")      // 08:00Z
+
+	if err := s.Tx(ctx, func(tx contractsdb.Tx) error {
+		return s.Connections().reorder(tx, "p", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Connections().List(ctx, ConnFilter{Provider: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].ID != "newer" || list[0].Priority != 1 {
+		t.Fatalf("order = %v, want newer first", list)
 	}
 }

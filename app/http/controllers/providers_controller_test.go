@@ -70,7 +70,7 @@ func newMgmtRig(t *testing.T) *mgmtRig {
 		t.Fatal(aerr)
 	}
 	ck := NewChecker(allow)
-	pc := &ProvidersController{Registry: reg, DB: db, Checker: ck}
+	pc := &ProvidersController{Registry: reg, DB: db, Checker: ck, Agents: upstream.NewAgents("")}
 	nc := &NodesController{Registry: reg, DB: db, Checker: ck}
 	handle := func(method, path string, h contractshttp.HandlerFunc) {
 		g.Handle(r, apphttp.ClassProtected, method, path, h)
@@ -519,5 +519,22 @@ func TestAThinkingLevelIsStoredPerProviderAndRefusesAnythingElse(t *testing.T) {
 	set, _ = m.st.Settings().Get(context.Background())
 	if gjson.Get(set.String(), "providerThinking.claude").Exists() || !gjson.Get(set.String(), "providerThinking.openai").Exists() {
 		t.Fatalf("clearing one provider did not leave the other: %s", set.String())
+	}
+}
+
+// A saved override often copies a built-in header, so the page shows what the
+// request will send: the live agent version, not the one that was saved.
+func TestTheOverridesRouteShowsTheLiveAgentVersion(t *testing.T) {
+	m := newMgmtRig(t)
+	m.pc.Agents = upstream.NewAgents("2.1.900")
+	m.ok(t, "PUT", "/api/providers/claude/overrides", `{"headers":{"User-Agent":"claude-cli/2.1.000 (external, cli)"}}`, 200)
+	got := m.ok(t, "GET", "/api/providers/claude/overrides", "", 200)
+	headers, _ := got["headers"].(map[string]any)
+	if headers["User-Agent"] != "claude-cli/2.1.900 (external, cli)" {
+		t.Fatalf("saved override = %v", headers)
+	}
+	builtin, _ := got["builtinHeaders"].(map[string]any)
+	if builtin["User-Agent"] != "claude-cli/2.1.900 (external, sdk-cli)" {
+		t.Fatalf("built-in = %v", builtin)
 	}
 }

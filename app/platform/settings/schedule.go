@@ -18,6 +18,9 @@ const (
 	// DefaultVacuum is when the main SQLite file is rebuilt: daily, before the
 	// housekeeping jobs of that hour.
 	DefaultVacuum = "0 2 * * *"
+	// DefaultAgentVersion is how often every agent CLI fingerprint is refreshed
+	// from the registry. The reference uses the same six hours for Claude Code.
+	DefaultAgentVersion = "0 */6 * * *"
 )
 
 // cronParser carries the Schedule facade's own options, so a value accepted
@@ -41,6 +44,11 @@ type Schedule struct {
 	Housekeeping string
 	Retention    string
 	Vacuum       string
+	// AgentVersion is when the agent CLI fingerprints are refreshed.
+	AgentVersion string
+	// AgentVersions false registers no refresh and leaves every build floor in
+	// place, for a host with no way out to the registry.
+	AgentVersions bool
 }
 
 // LoadSchedule reads the scheduler settings. A cron the facade would refuse is
@@ -51,6 +59,8 @@ func LoadSchedule(cfg config.Config) *Schedule {
 	s.Housekeeping = cronOr(cfg, "scheduled.cron_housekeeping", "SCHEDULED_CRON_HOUSEKEEPING", DefaultHousekeeping, &s.Notices)
 	s.Retention = cronOr(cfg, "scheduled.cron_analytics_retention", "SCHEDULED_CRON_ANALYTICS_RETENTION", DefaultRetention, &s.Notices)
 	s.Vacuum = cronOr(cfg, "scheduled.cron_vacuum", "SCHEDULED_CRON_VACUUM", DefaultVacuum, &s.Notices)
+	s.AgentVersion = cronOr(cfg, "scheduled.cron_agent_version", "SCHEDULED_CRON_AGENT_VERSION", DefaultAgentVersion, &s.Notices)
+	s.AgentVersions = switchOf(cfg, "scheduled.agent_versions", "SCHEDULED_AGENT_VERSIONS", true, &s.Notices)
 	return s
 }
 

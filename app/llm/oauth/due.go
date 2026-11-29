@@ -7,19 +7,14 @@ import (
 	"rllmx/app/store/document"
 )
 
-// timeOf reads a stored time, in the router's own form or any RFC 3339 one.
+// timeOf reads a stored time, in this program's form or any RFC 3339 one.
 func timeOf(d document.Doc, key string) (time.Time, bool) {
 	s, ok := d.GetString(key)
 	if !ok || s == "" {
 		return time.Time{}, false
 	}
-	if t, err := dialect.ParseTimestamp(s); err == nil {
-		return t, true
-	}
-	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t, true
-	}
-	return time.Time{}, false
+	t, err := dialect.ParseTimestamp(s)
+	return t, err == nil
 }
 
 // Due reports whether a connection's access token should be renewed now: it has

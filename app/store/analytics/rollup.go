@@ -21,9 +21,11 @@ type rollupSum struct {
 
 func hourBucket(t time.Time) int64 { return t.UTC().Truncate(time.Hour).UnixMilli() }
 
+// dayBucket is the start of t's day in the server's zone, so the daily chart,
+// which labels days from local midnights, and the stored bucket agree.
 func dayBucket(t time.Time) int64 {
-	y, m, d := t.UTC().Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).UnixMilli()
+	l := t.In(time.Local)
+	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.Local).UnixMilli()
 }
 
 func aggregate(rows []row, bucket func(time.Time) int64) map[rollupKey]*rollupSum {

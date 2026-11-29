@@ -75,6 +75,13 @@ export function currentTag(conn, now) {
 }
 
 
+// whenOf reads a stored timestamp as a number for comparison. Two rows can
+// carry different offsets, so the bytes alone no longer order them.
+function whenOf(value) {
+  const at = Date.parse(value || "");
+  return Number.isNaN(at) ? 0 : at;
+}
+
 // statsOf counts one provider's connections and names its latest failure. A
 // key serving out a lock is cooling down, not failing.
 function statsOf(connections, now) {
@@ -93,7 +100,7 @@ function statsOf(connections, now) {
     if (status === "error" || status === "expired") {
       failed++;
     }
-    if (showsFailure(conn, now) && conn.lastErrorAt && (!latest || conn.lastErrorAt > latest.lastErrorAt)) {
+    if (showsFailure(conn, now) && conn.lastErrorAt && (!latest || whenOf(conn.lastErrorAt) > whenOf(latest.lastErrorAt))) {
       latest = conn;
     }
   }

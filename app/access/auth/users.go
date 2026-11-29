@@ -10,6 +10,7 @@ import (
 
 	"rllmx/app/platform/text"
 	"rllmx/app/platform/ttl"
+	"rllmx/app/store/dialect"
 	"rllmx/app/store/repository"
 )
 
@@ -164,7 +165,7 @@ func (r *UserRepo) Put(ctx context.Context, u User) error {
 	u.FullName, u.SSOName = CleanFullName(u.FullName), CleanFullName(u.SSOName)
 	if fresh {
 		if u.CreatedAt == "" {
-			u.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+			u.CreatedAt = dialect.Now()
 		}
 		row := repository.UserRow{
 			ID: u.ID, Username: u.Username, Email: u.Email, Password: u.Hash,

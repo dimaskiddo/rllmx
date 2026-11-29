@@ -186,14 +186,16 @@ Two data sets are kept: the configuration tables (the 9router layout) and the us
 
 ## Scheduler
 
-The server's own upkeep runs in the server process and stops with it: optimize and checkpoint both store files, refresh statistics, return free pages, and prune old usage rows. Cron times are the server's local time; set `TZ` to name a zone. Stored timestamps stay UTC, and a `CRON_TZ=` prefix on one expression overrides the zone for that job.
+The server's own upkeep runs in the server process and stops with it: optimize and checkpoint both store files, refresh statistics, return free pages, prune old usage rows, and refresh the agent CLI versions the router advertises. Cron times are the server's local time; set `TZ` to name a zone. Stored timestamps are written in that same zone with its offset, and an existing database is converted at the next start, after a backup; a `CRON_TZ=` prefix on one expression overrides the zone for that job.
 
 | Variable | Default | Detail |
 |---|---|---|
-| `SCHEDULED_ENABLED` | `true` | `false` registers no periodic job. The start-up pass still runs once, so a second instance of a shared database does no repeat upkeep. |
+| `SCHEDULED_ENABLED` | `true` | `false` registers no periodic job. The start-up pass still runs once, so a second instance of a shared database does no repeat upkeep. The agent version lookup still runs: each instance keeps its own copy in memory. |
 | `SCHEDULED_CRON_HOUSEKEEPING` | `0 */2 * * *` | When optimize, checkpoint, statistics and the free-page return run on both store files (every two hours). |
 | `SCHEDULED_CRON_ANALYTICS_RETENTION` | `0 3 * * *` | When old usage rows are pruned (03:00 daily), a separate window from housekeeping. |
 | `SCHEDULED_CRON_VACUUM` | `0 2 * * *` | A full vacuum of the main SQLite file (02:00 daily, before that hour's housekeeping). It blocks the file's writers while it runs, and it always runs once at start, before the server serves. PostgreSQL never runs it (autovacuum does). |
+| `SCHEDULED_CRON_AGENT_VERSION` | `0 */6 * * *` | When every agent CLI version the router imitates is read from the npm registry (Claude Code, Codex, Gemini CLI, OpenCode, Qoder, CodeBuddy, Command Code). A published value never drops below the build's own, and an unreachable registry keeps the last one. The refreshed version replaces the one in every header a request carries, an operator's saved overrides included. |
+| `SCHEDULED_AGENT_VERSIONS` | `true` | `false` registers no lookup and leaves every fingerprint at its build value, for a host with no way out. |
 
 A value that is not a cron expression falls back to its default and is reported at start. The server logs one `schedule started` line and each job's next run, or `schedule disabled`.
 

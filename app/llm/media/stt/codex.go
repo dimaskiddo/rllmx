@@ -47,7 +47,7 @@ func (c *Codex) Direct(ctx context.Context, r media.Request, cl media.Client) (m
 	}
 	header := map[string]string{
 		"Authorization": "Bearer " + r.Credential,
-		"User-Agent":    "codex_cli_rs/0.159.0",
+		"User-Agent":    "codex_cli_rs/" + r.Agents.Version("codex"),
 	}
 	if account := strings.TrimSpace(r.Account["chatgptAccountId"]); account != "" {
 		header["ChatGPT-Account-Id"] = account

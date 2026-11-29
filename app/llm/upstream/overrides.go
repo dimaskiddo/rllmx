@@ -42,6 +42,10 @@ func (e Entry) BuiltinHeaders() map[string]string {
 // than a header a request sends.
 const cliAgentHeaderPrefix = "X-Rllmx-"
 
+// InternalHeader reports whether a header name is a data-file template this
+// program reads and never sends, so nothing on the wire carries it.
+func InternalHeader(name string) bool { return strings.HasPrefix(name, cliAgentHeaderPrefix) }
+
 // HeaderOverrides reads the operator's extra headers for one provider out of the
 // stored providerOverrides document. Non-string values are skipped. The provider
 // key is matched by walking the object, so no character in it needs escaping.

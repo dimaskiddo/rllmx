@@ -27,7 +27,7 @@ const (
 func (r *Reader) claudeHeaders(h map[string]string) map[string]string {
 	h["anthropic-beta"] = "oauth-2025-04-20"
 	h["anthropic-version"] = "2023-06-01"
-	h["User-Agent"] = "claude-cli/" + r.ClaudeCLI.Version() + " (external, cli)"
+	h["User-Agent"] = "claude-cli/" + r.Agents.Version("claude") + " (external, cli)"
 	return h
 }
 

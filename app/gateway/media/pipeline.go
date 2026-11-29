@@ -94,6 +94,8 @@ type Adapters interface {
 // Deps is what the endpoints need. Only Registry and Adapters are required.
 type Deps struct {
 	Registry *upstream.Registry
+	// Agents answers the live agent CLI versions the adapters imitate.
+	Agents   *upstream.Agents
 	Adapters Adapters
 	Client   media.Client
 	// FetchClient reads a fetch target directly, for the built-in converter. It
@@ -402,6 +404,7 @@ func (p *Pipeline) serve(ctx context.Context, kind string, in Input, ref upstrea
 			Kind: kind, Provider: ref.Provider, Model: req.model, WireModel: p.wireModel(entry, cfg, ref.Model),
 			Entry: entry, Config: cfg, Body: req.body, Upload: req.upload, ModelTransport: req.modelTransport,
 			Action: req.action, ContentType: in.ContentType, IdempotencyKey: in.IdempotencyKey,
+			Agents: p.d.Agents,
 		}
 		out, done := p.try(ctx, kind, adapter, entry, cfg, owner, lockModel, conn, call, row)
 		if done {

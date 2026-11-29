@@ -72,7 +72,7 @@ A 15 to 60 second interval is plenty: the counters move when a request finishes,
 
 ## Connect Grafana
 
-Add the Prometheus data source, then import [`grafana-usage.json`](grafana-usage.json) (Dashboards, New, Import). Pick the data source when asked. The dashboard rebuilds the Usage page panels from the queries below.
+Add the Prometheus data source, then import [`grafana-usage.json`](./metrics/grafana-usage.json) (Dashboards, New, Import). Pick the data source when asked. The dashboard rebuilds the Usage page panels from the queries below.
 
 ## What is exported
 

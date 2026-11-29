@@ -25,7 +25,7 @@ func newQuotaReader(h *HTTP, c *cache.Cache) *quota.Reader {
 			BodyCap: 1 << 20, Curves: h.Upstream.Curves,
 		}),
 		Zed: h.Zed, Cookies: quotaCookies(h), MiniMaxSecret: minimaxSecret(),
-		ClaudeCLI: h.ClaudeCLI, Cache: c,
+		Agents: h.Agents, Cache: c,
 		Renew: func(ctx context.Context, conn repository.Connection) (repository.Connection, error) {
 			return h.Refresher.Renew(ctx, conn)
 		},

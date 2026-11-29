@@ -50,6 +50,9 @@ type Request struct {
 	ContentType string
 	// IdempotencyKey is the client's key for a billable create.
 	IdempotencyKey string
+	// Agents answers the live version of an agent CLI this adapter imitates; nil
+	// leaves the build's floor.
+	Agents *upstream.Agents
 	// Network is the guarded dialer's configuration, for an adapter that opens a
 	// socket of its own.
 	Network network.Options

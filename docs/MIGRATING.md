@@ -210,7 +210,7 @@ JWT_SECRET=<9router JWT_SECRET>
 DB_ENCRYPTION_SECRET=<openssl rand -hex 32>
 ```
 
-The first start backs the file up to `db/backups/pre-encryption-*` and seals every credential in place; 9Router cannot open it afterwards. Old usage stays until `db:import-analytics` runs with no `--from`. Two limits: PostgreSQL is out, and the file is no longer shareable with 9Router.
+The first start backs the file up to `db/backups/pre-encryption-*` and seals every credential in place; 9Router cannot open it afterwards. Old usage stays until `db:import-analytics` runs with no `--from`. On a host outside UTC the same start also moves every stored timestamp into the host zone, after a `local-timestamps-*` backup. Two limits: PostgreSQL is out, and the file is no longer shareable with 9Router.
 
 ## Going back to 9Router
 
@@ -230,6 +230,8 @@ Then:
 3. Copy the exported `data.sqlite` into `~/.9router/db/`.
 4. Keep `API_KEY_SECRET`, `MACHINE_ID_SALT` and `JWT_SECRET` set to the same values 9Router used before.
 5. Start 9Router and check a key and a provider.
+
+A host outside UTC stores timestamps with an offset, which 9Router reads through `new Date()` but sorts as text. Convert them back first: start Router-LLM once with `TZ=UTC`, which rewrites every row to the `Z` form and takes one more `local-timestamps-*` backup, then export.
 
 The copy holds plain credentials: delete `~/rllmx-export` once 9Router works.
 

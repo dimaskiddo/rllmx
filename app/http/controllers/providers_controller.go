@@ -56,9 +56,9 @@ type ProvidersController struct {
 	// Probe tests a connection's models through the pipeline; nil leaves the
 	// model-test route unavailable.
 	Probe func() (*probe.Prober, error)
-	// ClaudeCLI carries the claude-cli version a Claude login sends; the default
-	// headers the page offers are rewritten to it so they match the request.
-	ClaudeCLI *upstream.ClaudeCLI
+	// Agents carries the agent CLI versions a login sends; the headers the page
+	// offers are rewritten to them so the page shows what the request will carry.
+	Agents *upstream.Agents
 
 	// LiveCatalog reads a provider's own live model list; nil leaves the
 	// embedded list as the only answer.
@@ -644,8 +644,11 @@ func (c *ProvidersController) Overrides(ctx contractshttp.Context) contractshttp
 	builtin := map[string]string{}
 	if e, ok := c.Registry.ByID(canonical); ok {
 		builtin = e.BuiltinHeaders()
-		c.ClaudeCLI.Rewrite(builtin)
 	}
+	// A saved header often copies a built-in one, so both are shown and sent at
+	// the live version rather than the one the operator happened to save.
+	c.Agents.Rewrite(headers)
+	c.Agents.Rewrite(builtin)
 	return ctx.Response().Json(nethttp.StatusOK, contractshttp.Json{"headers": headers, "builtinHeaders": builtin})
 }
 

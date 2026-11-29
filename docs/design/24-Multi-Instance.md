@@ -35,6 +35,7 @@ Each item is one of three kinds: **shared** (its source of truth is the database
 | Semantic index of the response cache | memory | Per instance | An entry is found only on the instance that stored it (divergence 461). The exact layer is shared through Redis |
 | Metrics | memory | Per instance | Scrape every instance and sum |
 | Maintenance jobs (purge, rollups, vacuum) | each instance | Idempotent | Every instance runs them; on PostgreSQL two running at once do the same work twice. `SCHEDULED_ENABLED=false` on the extra instances leaves only their start-up pass |
+| Agent CLI versions | memory | Per instance | Each instance reads the registry for itself and keeps the value in its own memory, so the version job runs on every instance even with `SCHEDULED_ENABLED=false` |
 
 ## What was closed
 
@@ -45,7 +46,8 @@ Each item is one of three kinds: **shared** (its source of truth is the database
 ## Not done on purpose
 
 - **Health and breaker state are not shared.** Sharing them puts a Redis or database write on the request path for a preference that each instance relearns in five failures. The cost is a few extra attempts against an unhealthy provider, once per instance.
-- **No leader election.** Maintenance is idempotent; electing one instance would add a failure mode for no correctness gain. A deployer who wants one instance to own the schedule sets `SCHEDULED_ENABLED=false` on the others (design doc 15).
+- **No leader election.** Maintenance is idempotent; electing one instance would add a failure mode for no correctness gain. A deployer who wants one instance to own the schedule sets `SCHEDULED_ENABLED=false` on the others (design doc 15); the agent version job is the exception and keeps its own cron, because what it refreshes lives in one process's memory.
+- **One start at a time while the timestamp format changes.** The first start of this build converts every stored timestamp to the server's zone; an older instance still running reads an offset value as unparseable, and an unparseable lock counts as no lock. Stop the whole fleet, start the new build once, then scale out (design doc 15).
 - **No shared pending sign-in store.** It would move a secret (the PKCE verifier and nonce) into Redis; sticky routing keeps it in one process.
 
 ## Verification

@@ -208,3 +208,23 @@ func TestTheStartLogNamesEveryJobAndItsNextRun(t *testing.T) {
 		t.Fatalf("disabled log = %v", lines)
 	}
 }
+
+// A per-instance job keeps its own cron with the scheduler off, because the
+// state it refreshes lives in this process memory alone. The start log names it
+// so an operator sees what is still running.
+func TestAPerInstanceJobStaysScheduledWhenTheSchedulerIsOff(t *testing.T) {
+	jobs := []Job{
+		{Name: "agent-version", Cron: "@daily", PerInstance: true, Run: func(context.Context) error { return nil }},
+		{Name: "optimize", Cron: "@daily", Run: func(context.Context) error { return nil }},
+	}
+	set := NewJobSet(jobs, false, context.Background(), &tests.Log{}, time.Now)
+	if len(set.Events()) != 1 || set.Events()[0].GetName() != "agent-version" {
+		t.Fatalf("events = %v, want only the per-instance job", set.Events())
+	}
+	l := &tests.Log{}
+	NewJobSet(jobs, false, context.Background(), l, time.Now).LogStart()
+	lines := l.Lines()
+	if len(lines) != 2 || !strings.Contains(lines[0], "schedule disabled") || !strings.Contains(lines[1], "job=agent-version") {
+		t.Fatalf("disabled log = %v", lines)
+	}
+}

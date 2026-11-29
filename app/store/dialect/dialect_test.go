@@ -44,32 +44,63 @@ func TestStripNUL(t *testing.T) {
 	}
 }
 
-func TestFormatTimestampKeepsMillisecondsAndZ(t *testing.T) {
-	tm, err := time.Parse(time.RFC3339Nano, "2026-10-29T07:19:30.200Z")
-	if err != nil {
-		t.Fatal(err)
+// withLocal runs a test with the process in loc, which FormatTimestamp reads.
+func withLocal(t *testing.T, loc *time.Location) {
+	t.Helper()
+	prev := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = prev })
+}
+
+func TestFormatTimestampWritesTheLocalOffset(t *testing.T) {
+	withLocal(t, time.FixedZone("WIB", 7*3600))
+	at := time.Date(2026, 10, 29, 7, 19, 30, 200_000_000, time.UTC)
+	if got := FormatTimestamp(at); got != "2026-10-29T14:19:30.200+07:00" {
+		t.Fatalf("got %q", got)
 	}
-	if got := FormatTimestamp(tm); got != "2026-10-29T07:19:30.200Z" {
-		t.Fatalf("trailing zeros lost: %q", got)
-	}
-	tm = tm.Truncate(time.Second)
-	if got := FormatTimestamp(tm); got != "2026-10-29T07:19:30.000Z" {
-		t.Fatalf("zero milliseconds lost: %q", got)
-	}
-	loc := time.FixedZone("WIB", 7*3600)
-	if got := FormatTimestamp(tm.In(loc)); got != "2026-10-29T07:19:30.000Z" {
-		t.Fatalf("not converted to UTC: %q", got)
+	// A value already in the local zone is not shifted again.
+	if got := FormatTimestamp(at.In(time.Local)); got != "2026-10-29T14:19:30.200+07:00" {
+		t.Fatalf("got %q", got)
 	}
 }
 
-func TestParseTimestampRoundTrips(t *testing.T) {
-	const in = "2026-10-29T07:19:30.200Z"
-	tm, err := ParseTimestamp(in)
-	if err != nil {
-		t.Fatal(err)
+func TestFormatTimestampKeepsMillisecondsAndUsesZInUTC(t *testing.T) {
+	withLocal(t, time.UTC)
+	at := time.Date(2026, 10, 29, 7, 19, 30, 200_000_000, time.UTC)
+	if got := FormatTimestamp(at); got != "2026-10-29T07:19:30.200Z" {
+		t.Fatalf("trailing zeros lost: %q", got)
 	}
-	if got := FormatTimestamp(tm); got != in {
-		t.Fatalf("got %q", got)
+	at = at.Truncate(time.Second)
+	if got := FormatTimestamp(at); got != "2026-10-29T07:19:30.000Z" {
+		t.Fatalf("zero milliseconds lost or offset written: %q", got)
+	}
+}
+
+func TestParseTimestampReadsEveryStoredForm(t *testing.T) {
+	withLocal(t, time.FixedZone("WIB", 7*3600))
+	for loc, in := range map[*time.Location]string{
+		time.UTC:                      "2026-10-29T07:19:30.200Z",      // every build before local time
+		time.FixedZone("WIB", 7*3600): "2026-10-29T14:19:30.200+07:00", // this build on a host in WIB
+	} {
+		withLocal(t, loc)
+		tm, err := ParseTimestamp(in)
+		if err != nil {
+			t.Fatalf("ParseTimestamp(%q): %v", in, err)
+		}
+		if got := FormatTimestamp(tm); got != in {
+			t.Fatalf("round trip of %q gave %q", in, got)
+		}
+	}
+	// users.createdAt carries no milliseconds.
+	noMillis, err := ParseTimestamp("2026-11-24T08:48:09Z")
+	if err != nil || !noMillis.Equal(time.Date(2026, 11, 24, 8, 48, 9, 0, time.UTC)) {
+		t.Fatalf("ParseTimestamp without milliseconds: %v, %v", noMillis, err)
+	}
+	// Old and new forms of one instant compare equal.
+	a, _ := ParseTimestamp("2026-10-29T07:19:30.200Z")
+	b, _ := ParseTimestamp("2026-10-29T14:19:30.200+07:00")
+	if !a.Equal(b) {
+		t.Fatal("the two stored forms name different instants")
 	}
 	if _, err := ParseTimestamp("2026-10-29"); err == nil {
 		t.Fatal("a date without a time was accepted")

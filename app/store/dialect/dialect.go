@@ -28,7 +28,9 @@ const (
 // of a foreign file, so a command and the server queue behind the same writer.
 const BusyWait = "_pragma=busy_timeout(5000)"
 
-const timestampLayout = "2006-01-02T15:04:05.000Z"
+// timestampLayout is the stored form: local time with its offset. Go writes Z
+// for a zero offset, so a host in UTC stores exactly the bytes it always did.
+const timestampLayout = "2006-01-02T15:04:05.000Z07:00"
 
 // Of maps a Goravel connection name to its engine: "sqlite", "postgres" and the
 // variants config/database.go declares (sqlite_ro, sqlite_analytics,
@@ -102,12 +104,26 @@ func BoolInt(b bool) int64 {
 	return 0
 }
 
-// FormatTimestamp renders t the way the shared schema stores it: UTC,
-// milliseconds, Z.
-func FormatTimestamp(t time.Time) string { return t.UTC().Format(timestampLayout) }
+// FormatTimestamp renders t the way the shared schema stores it: the server's
+// local time, milliseconds, then the offset of that zone.
+func FormatTimestamp(t time.Time) string { return t.In(time.Local).Format(timestampLayout) }
 
-// ParseTimestamp reads a timestamp in the stored form.
-func ParseTimestamp(s string) (time.Time, error) { return time.Parse(timestampLayout, s) }
+// ParseTimestamp reads a timestamp in any stored form: this program's offset
+// form, the UTC Z form every earlier build wrote, and the millisecond-free
+// RFC 3339 a few rows were created with.
+func ParseTimestamp(s string) (time.Time, error) { return time.Parse(time.RFC3339Nano, s) }
+
+// CompareTimestamps orders two stored timestamps by the instant they name, so
+// the order holds when the offsets differ. A pair that does not parse falls back
+// to its bytes, which keeps a damaged row in a stable place.
+func CompareTimestamps(a, b string) int {
+	ta, ea := ParseTimestamp(a)
+	tb, eb := ParseTimestamp(b)
+	if ea != nil || eb != nil {
+		return strings.Compare(a, b)
+	}
+	return ta.Compare(tb)
+}
 
 // Now is the current time in the stored form.
 func Now() string { return FormatTimestamp(time.Now()) }

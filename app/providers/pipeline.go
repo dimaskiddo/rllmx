@@ -86,7 +86,7 @@ func buildPipeline(ctx context.Context, app foundation.Application) (*pipeline.P
 		Selector: selector,
 		Reporter: account.NewReporter(store.Connections(), log, nil),
 		Declarer: &declaredStore{store: store, reg: h.Registry, caps: h.Capabilities},
-		Executor: mux.New(&executor.Default{Client: client}, mux.Options{
+		Executor: mux.New(&executor.Default{Client: client, Agents: h.Agents}, mux.Options{
 			PeekIdle: h.Stream.Stall, VertexTokens: h.Google.Vertex, MimoCookies: h.Google.Mimo, OpenCodeClient: freeLane,
 			ZedTokens: h.Zed, FreebuffSessions: h.Freebuff, QoderKey: qoderKey(h.Registry), Cache: cacheOrNil(app),
 			KiroCreateResponse: h.Upstream.KiroCreateResponse,
@@ -120,7 +120,7 @@ func buildPipeline(ctx context.Context, app foundation.Application) (*pipeline.P
 		Targets:        zed.Targets{Client: h.Zed},
 		Catalog:        CatalogGuard(h, app),
 		Quota:          h.Google.Quota,
-		ClaudeCLI:      h.ClaudeCLI,
+		Agents:         h.Agents,
 		Timers:         stream.Timers{FirstChunk: h.Stream.FirstChunk, Stall: h.Stream.Stall, UsageWait: h.Stream.UsageWait},
 		Keepalive:      h.Stream.Keepalive,
 		Log:            log,

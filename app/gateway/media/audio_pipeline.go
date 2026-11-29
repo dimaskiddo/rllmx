@@ -204,7 +204,7 @@ func (p *Pipeline) Voices(ctx context.Context, caller identity.Caller, provider,
 		list = append(list, m.Voices...)
 	}
 	if p.d.Voices != nil {
-		req := media.Request{Kind: upstream.KindTTS, Provider: id, Entry: entry, Config: cfg, Network: p.d.Network}
+		req := media.Request{Kind: upstream.KindTTS, Provider: id, Entry: entry, Config: cfg, Network: p.d.Network, Agents: p.d.Agents}
 		if conn, out, ok := p.selectAccount(ctx, upstream.KindTTS, entry, upstream.MediaRef{Provider: id, Kind: upstream.KindTTS}, provider, "", "", map[string]bool{}, &analytics.Record{}, nil); ok {
 			req.Credential = credential(conn, cfg)
 			req.Account = accountData(conn)

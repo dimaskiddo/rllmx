@@ -19,6 +19,9 @@ func TestTheSchedulerDefaultsAreTwoHourlyAndDaily(t *testing.T) {
 	if !s.Enabled || s.Housekeeping != "0 */2 * * *" || s.Retention != "0 3 * * *" || s.Vacuum != "0 2 * * *" {
 		t.Fatalf("defaults = %+v", s)
 	}
+	if !s.AgentVersions || s.AgentVersion != "0 */6 * * *" {
+		t.Fatalf("agent version defaults = %+v", s)
+	}
 	if len(s.Warnings) != 0 {
 		t.Fatalf("defaults warned: %v", s.Warnings)
 	}
@@ -50,12 +53,16 @@ func TestABadCronFallsBackToItsDefaultAndIsReported(t *testing.T) {
 	for _, key := range []struct{ config, env, def string }{
 		{"scheduled.cron_housekeeping", "SCHEDULED_CRON_HOUSEKEEPING", DefaultHousekeeping},
 		{"scheduled.cron_analytics_retention", "SCHEDULED_CRON_ANALYTICS_RETENTION", DefaultRetention},
+		{"scheduled.cron_agent_version", "SCHEDULED_CRON_AGENT_VERSION", DefaultAgentVersion},
 	} {
 		for _, bad := range []string{marker, "61 * * * *", "@sometimes"} {
 			s := LoadSchedule(scheduleValues(map[string]any{key.config: bad}))
 			got := s.Housekeeping
-			if key.config == "scheduled.cron_analytics_retention" {
+			switch key.config {
+			case "scheduled.cron_analytics_retention":
 				got = s.Retention
+			case "scheduled.cron_agent_version":
+				got = s.AgentVersion
 			}
 			if got != key.def {
 				t.Errorf("%s=%q gave %q", key.env, bad, got)
@@ -91,5 +98,15 @@ func TestAnUnreadableEnabledValueKeepsTheSchedulerOn(t *testing.T) {
 	off := LoadSchedule(scheduleValues(map[string]any{"scheduled.enabled": false}))
 	if off.Enabled {
 		t.Fatal("an explicit false did not switch the scheduler off")
+	}
+}
+
+func TestTheAgentVersionLookupCanBeSwitchedOff(t *testing.T) {
+	if s := LoadSchedule(scheduleValues(map[string]any{"scheduled.agent_versions": false})); s.AgentVersions {
+		t.Fatal("an explicit false left the lookup on")
+	}
+	s := LoadSchedule(scheduleValues(map[string]any{"scheduled.agent_versions": "maybe"}))
+	if !s.AgentVersions || len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "SCHEDULED_AGENT_VERSIONS") {
+		t.Fatalf("a typo turned the lookup off: %+v", s)
 	}
 }

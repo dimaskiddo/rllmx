@@ -18,5 +18,9 @@ func init() {
 		"cron_analytics_retention": config.Env("SCHEDULED_CRON_ANALYTICS_RETENTION", settings.DefaultRetention),
 		// A full vacuum of the main SQLite file. It always runs once at start.
 		"cron_vacuum": config.Env("SCHEDULED_CRON_VACUUM", settings.DefaultVacuum),
+		// When every agent CLI fingerprint is refreshed from the npm registry.
+		"cron_agent_version": config.Env("SCHEDULED_CRON_AGENT_VERSION", settings.DefaultAgentVersion),
+		// false leaves every fingerprint at its build value.
+		"agent_versions": config.Env("SCHEDULED_AGENT_VERSIONS", true),
 	})
 }

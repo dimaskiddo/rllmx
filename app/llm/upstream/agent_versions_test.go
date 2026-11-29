@@ -1,0 +1,206 @@
+package upstream
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// registry serves one version per package path and counts the reads.
+func registry(t *testing.T, versions map[string]string) (*httptest.Server, func() int) {
+	t.Helper()
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		pkg := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/"), "/latest")
+		v, ok := versions[pkg]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"version":%q}`, v)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() int { mu.Lock(); defer mu.Unlock(); return calls }
+}
+
+func TestEveryAgentAnswersItsFloorUntilTheRegistryClimbs(t *testing.T) {
+	for _, spec := range agentSpecs {
+		if got := NewAgents("").Version(spec.name); got != spec.floor {
+			t.Errorf("%s = %q, want the floor %q", spec.name, got, spec.floor)
+		}
+	}
+	// A caller with no store still gets the build's floor.
+	var nilStore *Agents
+	if got := nilStore.Version("codex"); got != "0.167.1" {
+		t.Fatalf("nil store = %q", got)
+	}
+	if got := nilStore.Version("nope"); got != "" {
+		t.Fatalf("unknown product = %q", got)
+	}
+	nilStore.Rewrite(map[string]string{"A": "x"})
+}
+
+func TestRefreshClimbsAndNeverFalls(t *testing.T) {
+	srv, _ := registry(t, map[string]string{
+		"@anthropic-ai/claude-code":  "2.1.400",
+		"@openai/codex":              "0.172.0",
+		"@google/gemini-cli":         "0.71.1",
+		"opencode-ai":                "1.19.6",
+		"@qoder-ai/qodercli":         "1.1.101",
+		"@tencent-ai/codebuddy-code": "2.187.0",
+		"command-code":               "1.93.5",
+	})
+	a := NewAgents("")
+	a.base = srv.URL + "/"
+	changes := a.Refresh(context.Background(), srv.Client())
+	if len(changes) != len(agentSpecs) {
+		t.Fatalf("%d changes, want %d", len(changes), len(agentSpecs))
+	}
+	for _, c := range changes {
+		if c.Err != nil || c.To == c.From {
+			t.Errorf("%s: %+v", c.Name, c)
+		}
+	}
+	if got := a.Version("codex"); got != "0.172.0" {
+		t.Fatalf("codex = %q", got)
+	}
+
+	// A registry that answers an older release never lowers what is stored.
+	old, _ := registry(t, map[string]string{"@openai/codex": "0.100.0", "@anthropic-ai/claude-code": "2.0.1"})
+	a.base = old.URL + "/"
+	a.Refresh(context.Background(), old.Client())
+	if got := a.Version("codex"); got != "0.172.0" {
+		t.Fatalf("codex was lowered to %q", got)
+	}
+}
+
+func TestAPinnedClaudeNeverCalls(t *testing.T) {
+	srv, calls := registry(t, map[string]string{"@anthropic-ai/claude-code": "9.9.9"})
+	a := NewAgents("2.1.500")
+	a.base = srv.URL + "/"
+	changes := a.Refresh(context.Background(), srv.Client())
+	if got := a.Version("claude"); got != "2.1.500" {
+		t.Fatalf("pinned Claude = %q", got)
+	}
+	for _, c := range changes {
+		if c.Name == "claude" && c.From != "2.1.500" {
+			t.Fatalf("a pinned product reported %+v", c)
+		}
+	}
+	// The other products were still read.
+	if calls() != len(agentSpecs)-1 {
+		t.Fatalf("%d reads, want %d", calls(), len(agentSpecs)-1)
+	}
+}
+
+func TestAnUnusableAnswerKeepsTheLastValue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+	}{
+		"bad format":  {http.StatusOK, `{"version":"2.1"}`},
+		"not json":    {http.StatusOK, `nope`},
+		"no version":  {http.StatusOK, `{}`},
+		"server fail": {http.StatusBadGateway, `{"version":"9.9.9"}`},
+		"oversized":   {http.StatusOK, `{"version":"9.9.9","pad":"` + strings.Repeat("x", agentMaxBytes) + `"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+			a := NewAgents("")
+			a.base = srv.URL + "/"
+			for _, c := range a.Refresh(context.Background(), srv.Client()) {
+				if c.Err == nil {
+					t.Fatalf("%s: an unusable answer was accepted for %s", name, c.Name)
+				}
+				if c.To != c.From {
+					t.Fatalf("%s: %s moved to %q", name, c.Name, c.To)
+				}
+			}
+			if got := a.Version("codex"); got != "0.167.1" {
+				t.Fatalf("%s: %q", name, got)
+			}
+		})
+	}
+}
+
+func TestRewriteMovesEveryAgentVersionInPlace(t *testing.T) {
+	a := NewAgents("")
+	headers := map[string]string{
+		"User-Agent":             "claude-cli/2.1.280 (external, sdk-cli)",
+		"originator":             "codex_cli_rs/0.159.0",
+		"version":                "0.159.0",
+		"X-Goog-Api-Client":      "GenAI/1.0 GeminiCLI/0.30.0/{model}",
+		"x-opencode-agent":       "opencode/1.17.0",
+		"Cosy-Version":           "0.9.0",
+		"User-Agent-Qoder":       "qodercli/0.9.0",
+		"x-command-code-version": "0.9.0",
+		"X-Custom":               "MyTool/1.2.3 stays",
+		"X-Free-Lane":            "opencode/latest/2.0.26/cli",
+	}
+	a.Rewrite(headers)
+	for name, want := range map[string]string{
+		"User-Agent":             "claude-cli/" + ClaudeCLIFloor + " (external, sdk-cli)",
+		"originator":             "codex_cli_rs/0.167.1",
+		"version":                "0.167.1",
+		"X-Goog-Api-Client":      "GenAI/1.0 GeminiCLI/0.34.0/{model}",
+		"x-opencode-agent":       "opencode/1.18.31",
+		"Cosy-Version":           "1.0.0",
+		"User-Agent-Qoder":       "qodercli/1.0.0",
+		"x-command-code-version": "1.88.5",
+		"X-Custom":               "MyTool/1.2.3 stays",
+		"X-Free-Lane":            "opencode/latest/2.0.26/cli",
+	} {
+		if got := headers[name]; got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestCodeBuddyAndCodexAnchorsKeepGenericHeadersAlone(t *testing.T) {
+	a := NewAgents("")
+	// A "version" header outside a Codex identity, and a CLI/x.y.z outside a
+	// CodeBuddy one, belong to someone else.
+	other := map[string]string{"version": "3.1.4", "X-Client": "CLI/9.9.9"}
+	a.Rewrite(other)
+	if other["version"] != "3.1.4" || other["X-Client"] != "CLI/9.9.9" {
+		t.Fatalf("a generic header was rewritten: %v", other)
+	}
+
+	// With the anchor present, both prefixes move and keep their own words.
+	withAnchor := map[string]string{"User-Agent": "CLI/2.1.0 CodeBuddy/2.1.0", "X-IDE": "IDE/2.1.0"}
+	a.Rewrite(withAnchor)
+	if withAnchor["User-Agent"] != "CLI/2.108.1 CodeBuddy/2.108.1" || withAnchor["X-IDE"] != "IDE/2.108.1" {
+		t.Fatalf("anchored rewrite = %v", withAnchor)
+	}
+}
+
+func TestARefreshedVersionReachesTheWireHeaders(t *testing.T) {
+	srv, _ := registry(t, map[string]string{"@openai/codex": "0.172.0"})
+	a := NewAgents("")
+	a.base = srv.URL + "/"
+	a.Refresh(context.Background(), srv.Client())
+	headers := map[string]string{"User-Agent": "codex_cli_rs/0.159.0", "version": "0.159.0"}
+	a.Rewrite(headers)
+	if headers["User-Agent"] != "codex_cli_rs/0.172.0" || headers["version"] != "0.172.0" {
+		t.Fatalf("headers = %v", headers)
+	}
+}
+
+// A pin is an operator's explicit choice, so it is never raised to the floor.
+func TestAPinBelowTheFloorIsHonoured(t *testing.T) {
+	if got := NewAgents("1.0.0").Version("claude"); got != "1.0.0" {
+		t.Fatalf("pinned below the floor = %q", got)
+	}
+}

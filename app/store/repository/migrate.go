@@ -30,6 +30,9 @@ const (
 	// proxyCleanupLabel names the copy taken before unused proxy settings are
 	// removed. Like the one above, it keeps the original and is never pruned.
 	proxyCleanupLabel = "proxy-cleanup"
+	// timestampsLabel names the copy taken before stored timestamps are moved
+	// to the server's zone.
+	timestampsLabel = "local-timestamps"
 
 	dbFileName = "data.sqlite"
 )
@@ -231,6 +234,10 @@ func (s *Store) Migrate(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("repository: scan proxy settings: %w", err)
 	}
+	timeRows, err := s.localizeTimestamps(s.on(ctx), false)
+	if err != nil {
+		return nil, fmt.Errorf("repository: scan stored timestamps: %w", err)
+	}
 	if !hasCheck && sp.unopenable > 0 {
 		return nil, ErrWrongEncryptionSecret
 	}
@@ -238,7 +245,7 @@ func (s *Store) Migrate(ctx context.Context) ([]string, error) {
 		warns = append(warns, fmt.Sprintf("%d rows hold damaged JSON; their secrets were left as they are", sp.skipped))
 	}
 
-	changesData := !p.empty() || seedMeta || sp.values() > 0 || proxyRows > 0
+	changesData := !p.empty() || seedMeta || sp.values() > 0 || proxyRows > 0 || timeRows > 0
 	if !changesData && hasCheck {
 		return warns, nil
 	}
@@ -248,6 +255,8 @@ func (s *Store) Migrate(ctx context.Context) ([]string, error) {
 			label = preEncryptionLabel
 		} else if proxyRows > 0 {
 			label = proxyCleanupLabel
+		} else if timeRows > 0 {
+			label = timestampsLabel
 		}
 		w, err := s.backupBeforeChange(ctx, label)
 		if err != nil {
@@ -264,7 +273,7 @@ func (s *Store) Migrate(ctx context.Context) ([]string, error) {
 		}
 	}
 
-	return s.sealAfter(ctx, seedMeta, proxyRows, warns)
+	return s.sealAfter(ctx, seedMeta, proxyRows, timeRows, warns)
 }
 
 // newerSchemaWarning says so when the database was written by a newer schema.
@@ -282,9 +291,10 @@ func (s *Store) newerSchemaWarning(ctx context.Context, seedMeta bool) ([]string
 	return nil, nil
 }
 
-// sealAfter seals the plain secrets in one transaction and writes the check row,
-// then rebuilds the file so no plain copy stays in free pages or the WAL.
-func (s *Store) sealAfter(ctx context.Context, seedMeta bool, proxyRows int, warns []string) ([]string, error) {
+// sealAfter seals the plain secrets in one transaction, converts the stored
+// timestamps that are still in another zone, and writes the check row, then
+// rebuilds the file so no plain copy stays in free pages or the WAL.
+func (s *Store) sealAfter(ctx context.Context, seedMeta bool, proxyRows, timeRows int, warns []string) ([]string, error) {
 	var done sealPlan
 	err := s.Tx(ctx, func(tx contractsdb.Tx) error {
 		if seedMeta {
@@ -297,6 +307,9 @@ func (s *Store) sealAfter(ctx context.Context, seedMeta bool, proxyRows int, war
 			return err
 		}
 		if _, err := s.stripProxyKeys(tx, true); err != nil {
+			return err
+		}
+		if _, err := s.localizeTimestamps(tx, true); err != nil {
 			return err
 		}
 		return s.writeCheck(tx)
@@ -322,6 +335,9 @@ func (s *Store) sealAfter(ctx context.Context, seedMeta bool, proxyRows int, war
 	}
 	if proxyRows > 0 {
 		s.log.Infof("unused proxy settings removed from %d connections", proxyRows)
+	}
+	if timeRows > 0 {
+		s.log.Infof("stored timestamps converted to the server's zone: %d rows (%s)", timeRows, time.Local.String())
 	}
 	return warns, nil
 }

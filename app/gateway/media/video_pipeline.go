@@ -107,7 +107,7 @@ func (p *Pipeline) VideoJob(ctx context.Context, in Input, id string) Output {
 	if !ok {
 		return out
 	}
-	call := media.Request{Kind: upstream.KindVideo, Provider: provider, Entry: entry, Config: cfg, JobID: id}
+	call := media.Request{Kind: upstream.KindVideo, Provider: provider, Entry: entry, Config: cfg, JobID: id, Agents: p.d.Agents}
 	out, done := p.try(ctx, upstream.KindVideo, adapter, entry, cfg, ref, "", conn, call, &row)
 	if done {
 		return videoPin(out, upstream.KindVideo, conn)

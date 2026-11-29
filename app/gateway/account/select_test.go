@@ -813,3 +813,20 @@ func TestTwoGatewaysFailingOneAccountAtOnceLeaveOneConsistentLock(t *testing.T) 
 		t.Fatal("the only account is still selectable after twelve failures")
 	}
 }
+
+// Two rows can carry different offsets, so the rotation must order by the
+// instant a timestamp names and not by its bytes.
+func TestByLastUseOrdersByInstantNotBytes(t *testing.T) {
+	mk := func(id, at string) repository.Connection {
+		return repository.Connection{ID: id, Data: `{"lastUsedAt":"` + at + `"}`}
+	}
+	early := mk("early", "2026-10-29T14:00:00.000+07:00") // 07:00Z
+	late := mk("late", "2026-10-29T08:00:00.000Z")        // 08:00Z
+
+	if got := byLastUse([]repository.Connection{late, early}, false); got[0].ID != "early" {
+		t.Fatalf("least recent first = %s, want early", got[0].ID)
+	}
+	if got := byLastUse([]repository.Connection{early, late}, true); got[0].ID != "late" {
+		t.Fatalf("most recent first = %s, want late", got[0].ID)
+	}
+}

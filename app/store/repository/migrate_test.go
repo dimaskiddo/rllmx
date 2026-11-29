@@ -398,6 +398,45 @@ func TestPlainDatabaseIsSealedAfterABackup(t *testing.T) {
 	}
 }
 
+// A database written while the server was in one zone is converted to the zone
+// it is opened in, once, after a backup; the next start writes nothing.
+func TestStartupConvertsStoredTimestampsToTheServerZone(t *testing.T) {
+	s := newMigrated(t)
+	s.exec(t, `INSERT INTO "providerConnections"("id","provider","authType","data","createdAt","updatedAt") VALUES ('c1','codex','oauth',?,'2026-10-29T07:00:00.000Z','2026-10-29T08:00:00.000Z')`,
+		`{"lastUsedAt":"2026-10-29T09:00:00.000Z"}`)
+	file := s.SQ.File
+	s.SQ.Close()
+
+	inZone(t, 7*3600)
+	s2 := reopen(t, file, tests.DBSecret)
+	if _, err := s2.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	names := backupNames(t, file)
+	if len(names) != 1 || !strings.Contains(names[0], timestampsLabel) {
+		t.Fatalf("backups = %v, want one named %s", names, timestampsLabel)
+	}
+	if got, want := s2.column(t, `SELECT "createdAt" FROM "providerConnections" WHERE "id"='c1'`), "2026-10-29T14:00:00.000+07:00"; got != want {
+		t.Fatalf("createdAt = %q, want %q", got, want)
+	}
+	if got := s2.column(t, `SELECT "data" FROM "providerConnections" WHERE "id"='c1'`); !strings.Contains(got, "2026-10-29T16:00:00.000+07:00") {
+		t.Fatalf("data = %q", got)
+	}
+	before := dumpTables(t, file)
+	s2.SQ.Close()
+
+	s3 := reopen(t, file, tests.DBSecret)
+	if _, err := s3.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if diff := diffTables(before, dumpTables(t, file)); len(diff) != 0 {
+		t.Fatalf("a second start changed %v", diff)
+	}
+	if len(backupNames(t, file)) != 1 {
+		t.Fatal("a second start made another backup")
+	}
+}
+
 func TestSecondOpenWritesNothingAndMakesNoBackup(t *testing.T) {
 	file := makeLegacy(t)
 	s := reopen(t, file, tests.DBSecret)

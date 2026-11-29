@@ -462,14 +462,14 @@ func (r *ConnectionsRepo) reorder(tx contractsdb.Tx, provider, prefer string) er
 		if a.Priority != b.Priority {
 			return a.Priority < b.Priority
 		}
-		if a.UpdatedAt != b.UpdatedAt {
-			return a.UpdatedAt > b.UpdatedAt
+		if c := dialect.CompareTimestamps(a.UpdatedAt, b.UpdatedAt); c != 0 {
+			return c > 0
 		}
 		if (a.ID == prefer) != (b.ID == prefer) {
 			return a.ID == prefer
 		}
-		if a.CreatedAt != b.CreatedAt {
-			return a.CreatedAt < b.CreatedAt
+		if c := dialect.CompareTimestamps(a.CreatedAt, b.CreatedAt); c != 0 {
+			return c < 0
 		}
 		return a.ID < b.ID
 	})

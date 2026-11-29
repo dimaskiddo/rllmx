@@ -24,6 +24,10 @@ type Job struct {
 	// BeforeServe marks the jobs that run before the gate opens, so they never
 	// contend with request writes.
 	BeforeServe bool
+	// PerInstance marks a job whose work lives in this process memory alone, as
+	// an agent fingerprint does. It is registered even when the scheduler is off:
+	// a second instance of a shared database still needs its own copy.
+	PerInstance bool
 	Run         func(ctx context.Context) error
 }
 
@@ -114,7 +118,7 @@ func NewJobSet(jobs []Job, enabled bool, ctx context.Context, l log.Log, now fun
 	for _, j := range jobs {
 		rj := NewJob(j, ctx, l, now)
 		set.jobs = append(set.jobs, rj)
-		if enabled && j.Cron != "" {
+		if j.Cron != "" && (enabled || j.PerInstance) {
 			set.events = append(set.events, frameworkschedule.NewCallbackEvent(rj.Run).Cron(j.Cron).Name(j.Name).SkipIfStillRunning())
 		}
 	}
@@ -132,10 +136,13 @@ func (s *JobSet) LogStart() {
 	}
 	if !s.enabled {
 		s.log.Infof("schedule disabled; start-up maintenance only timezone=%s", time.Local.String())
-		return
+	} else {
+		s.log.Infof("schedule started jobs=%d timezone=%s", len(s.events), time.Local.String())
 	}
-	s.log.Infof("schedule started jobs=%d timezone=%s", len(s.events), time.Local.String())
 	for _, rj := range s.jobs {
+		if !s.enabled && !rj.Job.PerInstance {
+			continue
+		}
 		if rj.Job.Cron == "" {
 			s.log.Infof("schedule job=%s next=start-up only", rj.Job.Name)
 			continue

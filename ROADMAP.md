@@ -9,7 +9,7 @@ Status words: **built** (implemented and tested; a design document marked `unver
 | Area | Status |
 |---|---|
 | HTTP server, routing, guard, CORS, deadlines, body limits | built |
-| Configuration, logging with redaction, scheduled maintenance (configurable crons, daily vacuum on SQLite) | built |
+| Configuration, logging with redaction, scheduled maintenance (configurable crons, daily vacuum on SQLite, agent CLI versions refreshed from npm), and timestamps stored in the server's zone with its offset | built |
 | Password login, dashboard sessions, API keys | built |
 | CAPTCHA on the password form: Cloudflare Turnstile or Google reCAPTCHA v2, remote callers only, local callers exempt | built |
 | OIDC and SAML single sign-on, with the provider's full name stored and refreshed at each sign-in | built |
@@ -128,6 +128,9 @@ What the build does not do, so a deployment can plan around it. Each line is kep
 | Tracing is off by default, records no prompt or key, and does not follow a request into the upstream unless `TRACE_PROPAGATE_UPSTREAM` is set; a Claude-login request never carries a trace header | `docs/TRACING.md` |
 | Metrics are in memory and restart at zero | `docs/METRICS.md` |
 | PostgreSQL storage and Redis TLS have not been run against a live server | design docs 15 and 20 |
+| A stored timestamp that straddles a daylight-saving change or a host-zone move can order by bytes in a SQL `ORDER BY createdAt`; rotation, priority and the providers page order by instant, so only list order and the oldest-duplicate pick can differ | design doc 15 |
+| Converting stored timestamps to the server's zone at the first start of this build is a rolling-upgrade barrier: an older binary reads an offset timestamp as no lock, so stop every instance first | design doc 15 |
+| The conversion has no automatic backup on PostgreSQL (the start warns and asks for `pg_dump`) | design doc 15 |
 
 ---
 

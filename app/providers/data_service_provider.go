@@ -93,10 +93,14 @@ func (r *DataServiceProvider) Register(app foundation.Application) {
 		d := &Data{Settings: s, Gate: data.NewGate()}
 		sched := settings.LoadSchedule(cfg)
 		crons := data.Crons{Housekeeping: sched.Housekeeping, Retention: sched.Retention, Vacuum: sched.Vacuum}
-		jobs := data.NewJobSet(append(
+		jobList := append(
 			data.MainJobs(func() *repository.Store { return d.Runner.Store() }, crons, s.Engine == settings.EngineSQLite),
 			data.AnalyticsJobs(func() *analytics.Store { return d.Runner.Analytics() }, func() int { return s.RetentionDays }, crons, app.MakeLog())...,
-		), sched.Enabled, app.Context(), app.MakeLog(), time.Now)
+		)
+		if sched.AgentVersions {
+			jobList = append(jobList, agentVersionJob(app, app.MakeLog(), sched.AgentVersion))
+		}
+		jobs := data.NewJobSet(jobList, sched.Enabled, app.Context(), app.MakeLog(), time.Now)
 		d.Jobs = jobs
 		d.Runner = data.NewRunner(data.Options{
 			DataDir: s.DataDir, Gate: d.Gate, Log: app.MakeLog(), Context: app.Context(),

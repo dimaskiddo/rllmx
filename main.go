@@ -3,6 +3,9 @@ package main
 import (
 	"os"
 	"runtime"
+	// The static image ships no zoneinfo, and stored timestamps and crons are
+	// read in the host zone.
+	_ "time/tzdata"
 
 	"github.com/goravel/framework/support/color"
 

@@ -330,12 +330,21 @@ func TestLifetimeCounterAddsAcrossFlushes(t *testing.T) {
 	}
 }
 
-func TestDayBucketIsUTCForAnyZone(t *testing.T) {
-	loc := time.FixedZone("x", -11*3600)
-	in := time.Date(2026, 3, 14, 20, 0, 0, 0, loc) // 2026-03-15 07:00 UTC
-	if got, want := dayBucket(in), time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC).UnixMilli(); got != want {
+func TestDayBucketIsTheLocalDayAndHourBucketIsAbsolute(t *testing.T) {
+	prev := time.Local
+	time.Local = time.FixedZone("WIB", 7*3600)
+	t.Cleanup(func() { time.Local = prev })
+
+	// 00:30 on the 15th in WIB is still the 14th in UTC, and the chart labels
+	// days from local midnights.
+	crossing := time.Date(2026, 3, 14, 17, 30, 0, 0, time.UTC)
+	if got, want := dayBucket(crossing), time.Date(2026, 3, 15, 0, 0, 0, 0, time.Local).UnixMilli(); got != want {
 		t.Fatalf("dayBucket = %d, want %d", got, want)
 	}
+	if got, want := dayBucket(crossing.Add(-time.Hour)), time.Date(2026, 3, 14, 0, 0, 0, 0, time.Local).UnixMilli(); got != want {
+		t.Fatalf("dayBucket before local midnight = %d, want %d", got, want)
+	}
+	// An hour bucket stays a whole hour of the absolute timeline.
 	half := time.Date(2026, 3, 14, 10, 20, 0, 0, time.FixedZone("y", 5*3600+1800))
 	if got, want := hourBucket(half), time.Date(2026, 3, 14, 4, 0, 0, 0, time.UTC).UnixMilli(); got != want {
 		t.Fatalf("hourBucket = %d, want %d", got, want)

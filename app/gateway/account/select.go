@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/goravel/framework/contracts/log"
 	"github.com/tidwall/gjson"
 
+	"rllmx/app/store/dialect"
 	"rllmx/app/store/repository"
 )
 
@@ -313,7 +313,9 @@ func lastUse(c repository.Connection) string {
 
 // byLastUse orders a copy of conns by last use, most recent first when newest is
 // set and least recent first otherwise. A connection never used counts as the
-// oldest; ties keep the list's priority order.
+// oldest; ties keep the list's priority order. The order is by the instant a
+// value names, not by its bytes, so it holds when two rows carry different
+// offsets.
 func byLastUse(conns []repository.Connection, newest bool) []repository.Connection {
 	out := slices.Clone(conns)
 	slices.SortStableFunc(out, func(a, b repository.Connection) int {
@@ -327,7 +329,7 @@ func byLastUse(conns []repository.Connection, newest bool) []repository.Connecti
 		case ub == "":
 			c = 1
 		default:
-			c = strings.Compare(ua, ub)
+			c = dialect.CompareTimestamps(ua, ub)
 		}
 		if newest {
 			return -c

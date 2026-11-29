@@ -23,6 +23,9 @@ var ErrUnreachable = errors.New("executor: the upstream could not be reached")
 // everything from the request: address, format, auth block, headers.
 type Default struct {
 	Client *http.Client
+	// Agents carries the live agent CLI versions every request leaves with; nil
+	// leaves each data file's own value.
+	Agents *upstream.Agents
 	// Retry replaces defaultRetry when set.
 	Retry map[int]Rule
 	// Sleep returns a channel that fires after d; nil uses a real timer. Tests
@@ -181,6 +184,9 @@ func (d *Default) Send(ctx context.Context, req Request) (Response, error) {
 		return Response{}, fmt.Errorf("executor: build request: %w", ErrUnreachable)
 	}
 	Headers(hr.Header, req, auth)
+	// Last, so a version that came from a data file, a login or an operator's
+	// override leaves as the live one.
+	d.rewriteAgents(hr.Header)
 	if req.Sign != nil {
 		if err := req.Sign(method, target, hr.Header, req.Body); err != nil {
 			return Response{}, fmt.Errorf("%w: %w", ErrBadAccount, err)
@@ -213,6 +219,11 @@ func (d *Default) Send(ctx context.Context, req Request) (Response, error) {
 func Headers(h http.Header, req Request, auth *upstream.Auth) {
 	h.Set("Content-Type", "application/json")
 	for k, v := range req.Entry.Transport.Headers {
+		// A template is read by its executor and never sent: the prefix names a
+		// data-file key, not a header the provider knows.
+		if upstream.InternalHeader(k) {
+			continue
+		}
 		h.Set(k, v)
 	}
 	if auth != nil {
@@ -236,6 +247,25 @@ func Headers(h http.Header, req Request, auth *upstream.Auth) {
 			continue
 		}
 		h.Set(k, v)
+	}
+}
+
+// rewriteAgents moves every agent version a header value carries to the live
+// one. The store takes a plain map, so the first value of each name is rewritten
+// and written back; nothing this program sets is multi-valued.
+func (d *Default) rewriteAgents(h http.Header) {
+	if d.Agents == nil || len(h) == 0 {
+		return
+	}
+	flat := make(map[string]string, len(h))
+	for k := range h {
+		flat[k] = h.Get(k)
+	}
+	d.Agents.Rewrite(flat)
+	for k, v := range flat {
+		if h.Get(k) != v {
+			h.Set(k, v)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"rllmx/app/llm/upstream"
+	"rllmx/app/store/dialect"
 )
 
 // nousAccount mints the agent key chat requests use. It is best effort: the
@@ -20,7 +21,7 @@ func Account(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, t oauth.To
 	psd := map[string]string{}
 	oauth.SetText(psd, "agentKeyId", id)
 	if !until.IsZero() {
-		psd["agentKeyExpiresAt"] = until.UTC().Format(time.RFC3339)
+		psd["agentKeyExpiresAt"] = dialect.FormatTimestamp(until)
 	}
 	return oauth.Account{APIKey: key, ExpiresAt: until, PSD: oauth.JSONObject(psd)}, nil
 }

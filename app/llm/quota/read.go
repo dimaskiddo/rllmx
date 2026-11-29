@@ -60,8 +60,8 @@ type Reader struct {
 	Cookies executor.CookieSource
 	// MiniMaxSecret is the key MiniMax Code signs its account calls with.
 	MiniMaxSecret string
-	// ClaudeCLI is the live claude-cli fingerprint the Claude OAuth calls carry.
-	ClaudeCLI *upstream.ClaudeCLI
+	// Agents is the live agent CLI fingerprint store the OAuth calls carry.
+	Agents *upstream.Agents
 
 	qoderMu   sync.Mutex
 	qoderJobs map[string]qoderJob
@@ -212,6 +212,9 @@ func (r *Reader) doFull(ctx context.Context, q request) (int, http.Header, []byt
 	if q.Body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// An agent version in these headers follows the live value, not the one a
+	// data file pinned.
+	r.Agents.Rewrite(q.Headers)
 	for k, v := range q.Headers {
 		req.Header.Set(k, v)
 	}

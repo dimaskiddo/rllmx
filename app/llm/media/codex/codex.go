@@ -114,7 +114,7 @@ func callHeaders(r media.Request) map[string]string {
 	if account == "" {
 		account = claimText(r.Credential, "chatgpt_account_id")
 	}
-	ua := "codex_cli_rs/0.159.0"
+	ua := "codex_cli_rs/" + r.Agents.Version("codex")
 	if v := r.Entry.Transport.Headers["User-Agent"]; v != "" {
 		ua = v
 	}

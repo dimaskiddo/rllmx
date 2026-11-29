@@ -428,10 +428,10 @@ func TestEveryClaudeOAuthCallPresentsTheCLISurface(t *testing.T) {
 		`"grants":[{"id":"g1","resets_left":2}]}}`
 	for _, tt := range []struct {
 		name string
-		cli  *upstream.ClaudeCLI
+		cli  *upstream.Agents
 		want string
 	}{
-		{name: "live version", cli: upstream.NewClaudeCLI("2.1.500"), want: "claude-cli/2.1.500 (external, cli)"},
+		{name: "live version", cli: upstream.NewAgents("2.1.500"), want: "claude-cli/2.1.500 (external, cli)"},
 		{name: "floor", cli: nil, want: "claude-cli/" + upstream.ClaudeCLIFloor + " (external, cli)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -441,7 +441,7 @@ func TestEveryClaudeOAuthCallPresentsTheCLISurface(t *testing.T) {
 				on("api.anthropic.com", "/api/organizations/org-9/reset_rate_limits", `{"result":"reset"}`)
 			conn := connOf("claude", "oauth", "")
 			r := testReader(s, conn, "t")
-			r.ClaudeCLI = tt.cli
+			r.Agents = tt.cli
 			out, err := r.Read(context.Background(), conn, true)
 			if err != nil {
 				t.Fatal(err)

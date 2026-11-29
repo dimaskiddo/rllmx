@@ -108,8 +108,9 @@ type HTTP struct {
 	// Meter holds the counters GET /metrics serves. Every finished request
 	// records into it through the usage sink.
 	Meter *metrics.Registry
-	// ClaudeCLI is the claude-cli/x.y.z fingerprint the Claude channel carries.
-	ClaudeCLI *upstream.ClaudeCLI
+	// Agents holds the agent CLI fingerprints every channel carries, refreshed
+	// from the registry on the scheduler.
+	Agents *upstream.Agents
 	// Pipe builds the request pipeline on first use; the probe runner shares
 	// it, so one pipeline holds the rotation and the caches.
 	Pipe *PipelineSource
@@ -258,7 +259,7 @@ func buildHTTP(app foundation.Application) (*HTTP, error) {
 		Google:        google,
 		Zed:           hosted,
 		Freebuff:      freebuff,
-		ClaudeCLI:     upstream.NewClaudeCLI(upstreamCfg.ClaudeCLIVersion),
+		Agents:        upstream.NewAgents(upstreamCfg.ClaudeCLIVersion),
 		OAuthSettings: rest.oauth,
 		Metrics:       rest.metrics,
 		Trace:         rest.trace,
@@ -483,7 +484,7 @@ func (r *ServerServiceProvider) Runners(app foundation.Application) []foundation
 	route := app.MakeRoute()
 	server := apphttp.NewServer(h.Settings, apphttp.Rewrite(route), h.Guard, route.GetRoutes, app.MakeLog())
 	server.WaitFor(DataOf(app).Gate)
-	return []foundation.Runner{server, newOAuthRunner(app, h, h.OAuthSettings), newClaudeRunner(app, h), newQuotaPingRunner(app, h), newProbeRunner(app, h.Probes, h), newCatalogRunner(app, h.CatalogSync, h.CatalogSync.Enabled), newDeclaredRunner(app, h), newTraceRunner(app, h.Tracer)}
+	return []foundation.Runner{server, newOAuthRunner(app, h, h.OAuthSettings), newQuotaPingRunner(app, h), newProbeRunner(app, h.Probes, h), newCatalogRunner(app, h.CatalogSync, h.CatalogSync.Enabled), newDeclaredRunner(app, h), newTraceRunner(app, h.Tracer)}
 }
 
 // cacheOrNil returns the grouped cache, or nil when the cache provider is not
