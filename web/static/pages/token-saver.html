@@ -213,7 +213,7 @@
             </table>
           </div>
           <p class="rl-hint" x-show="rules.length === 0" x-t="saver.autoSwitchEmpty"></p>
-          <div class="rl-inline">
+          <div class="rl-inline justify-content-end">
             <button type="button" class="btn btn-sm" x-bind:disabled="rules.length >= maxRules" x-on:click="addRule()"><span class="rl-icon" x-icon="plus"></span><span x-t="saver.autoSwitchAdd"></span></button>
             <button type="button" class="btn btn-sm btn-primary" x-bind:disabled="rulesBusy" x-on:click="saveRules()"><span x-t="common.save"></span></button>
           </div>
