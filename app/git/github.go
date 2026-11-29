@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"rllmx/app/platform/network"
 )
 
 // maxEntries bounds one tarball, so a catalog cannot make the extractor loop
@@ -69,7 +71,7 @@ func (g *Gate) download(ctx context.Context, cfg Config, client *http.Client, ra
 		return "", err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "rllmx")
+	req.Header.Set("User-Agent", network.EdgeUserAgent())
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", ErrFailed, err)

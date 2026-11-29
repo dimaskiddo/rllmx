@@ -86,7 +86,7 @@ func declareRoutes(version, commit string) {
 	base.SAML = samlController(h)
 	base.Providers = &controllers.ProvidersController{Registry: h.Registry, OAuth: h.OAuth, DB: db, Checker: h.Checker, Refresher: h.Refresher, Enqueue: h.Probes.Enqueue, Probe: h.Probes.Prober, Agents: h.Agents,
 		LiveCatalog: providers.CatalogGuard(h, facades.App()),
-		Fetch:       guardedFetch(version, "application/json", 8<<20)}
+		Fetch:       guardedFetch("application/json", 8<<20)}
 	base.Nodes = &controllers.NodesController{Registry: h.Registry, DB: db, Checker: h.Checker, Changed: h.Snapshot.Invalidate}
 	base.OAuth = &controllers.OAuthController{Service: h.OAuth, Auth: h.Auth, Server: h.Settings}
 	base.Pages = &controllers.PagesController{Files: web.Static}
@@ -99,7 +99,7 @@ func declareRoutes(version, commit string) {
 	base.Settings = &controllers.SettingsController{DB: db, Auth: h.Auth, Skills: skills, Secure: h.Trust.SecureRequest}
 	base.About = &controllers.AboutController{
 		Version: version, Commit: commit,
-		Fetch:   guardedFetch(version, "application/vnd.github+json", 64<<10),
+		Fetch:   guardedFetch("application/vnd.github+json", 64<<10),
 		Upgrade: func(ctx context.Context) (string, string, error) { return installRelease(version, ctx) },
 		Restart: restartBinary,
 	}
@@ -195,7 +195,7 @@ func dashboardRoutes(base *routes.Base, h *providers.HTTP, db func() *repository
 // guardedFetch reads one https address through the guarded client. The cap is
 // the most it will hold; a release archive needs a large one, a release answer
 // a small one.
-func guardedFetch(version, accept string, cap int64) func(context.Context, string) ([]byte, error) {
+func guardedFetch(accept string, cap int64) func(context.Context, string) ([]byte, error) {
 	client := network.NewClient(network.Options{
 		ConnectTimeout: 10 * time.Second, MaxRedirects: 4, BodyCap: cap, DisableKeepAlives: true,
 	})
@@ -205,7 +205,7 @@ func guardedFetch(version, accept string, cap int64) func(context.Context, strin
 			return nil, err
 		}
 		req.Header.Set("Accept", accept)
-		req.Header.Set("User-Agent", "rllmx/"+version)
+		req.Header.Set("User-Agent", network.EdgeUserAgent())
 		res, err := client.Do(req)
 		if err != nil {
 			return nil, err
@@ -237,9 +237,9 @@ func releaseAccept(address string) string {
 }
 
 // releaseFetch reads the release answer and its files, each with its own Accept.
-func releaseFetch(version string) func(context.Context, string) ([]byte, error) {
-	meta := guardedFetch(version, githubJSON, 1<<20)
-	file := guardedFetch(version, "application/octet-stream", 64<<20)
+func releaseFetch() func(context.Context, string) ([]byte, error) {
+	meta := guardedFetch(githubJSON, 1<<20)
+	file := guardedFetch("application/octet-stream", 64<<20)
 	return func(ctx context.Context, address string) ([]byte, error) {
 		if releaseAccept(address) == githubJSON {
 			return meta(ctx, address)
@@ -251,7 +251,7 @@ func releaseFetch(version string) func(context.Context, string) ([]byte, error) 
 // installRelease replaces this binary with the newest release for this platform
 // and answers its version and the path it now lives at.
 func installRelease(version string, ctx context.Context) (latest, exe string, err error) {
-	res, err := upgrade.Install(ctx, upgrade.Options{Version: version, Fetch: releaseFetch(version)})
+	res, err := upgrade.Install(ctx, upgrade.Options{Version: version, Fetch: releaseFetch()})
 	if err != nil {
 		return "", "", err
 	}

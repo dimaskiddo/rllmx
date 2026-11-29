@@ -48,6 +48,25 @@ func TestEveryAgentAnswersItsFloorUntilTheRegistryClimbs(t *testing.T) {
 	nilStore.Rewrite(map[string]string{"A": "x"})
 }
 
+// The registry is read as a browser, not as this router.
+func TestANpmReadCarriesTheEdgeUserAgent(t *testing.T) {
+	var mu sync.Mutex
+	seen := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = r.Header.Get("User-Agent")
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, `{"version":"2.1.400"}`)
+	}))
+	t.Cleanup(srv.Close)
+	a := NewAgents("")
+	a.base = srv.URL + "/"
+	a.Refresh(context.Background(), srv.Client())
+	if !strings.HasPrefix(seen, "Mozilla/5.0") || !strings.Contains(seen, "Edg/") {
+		t.Fatalf("User-Agent = %q", seen)
+	}
+}
+
 func TestRefreshClimbsAndNeverFalls(t *testing.T) {
 	srv, _ := registry(t, map[string]string{
 		"@anthropic-ai/claude-code":  "2.1.400",

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+
+	"rllmx/app/platform/network"
 )
 
 // ClaudeCLIFloor is the oldest Claude Code version this build advertises. A
@@ -193,6 +195,7 @@ func (a *Agents) read(ctx context.Context, client *http.Client, pkg string) (str
 		return "", err
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", network.EdgeUserAgent())
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

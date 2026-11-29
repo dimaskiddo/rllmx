@@ -14,6 +14,7 @@ import (
 	"time"
 
 	appfile "rllmx/app/platform/file"
+	"rllmx/app/platform/network"
 )
 
 // ModelsDevURL is the catalog this build syncs. The data is MIT.
@@ -138,6 +139,7 @@ func (c *Capabilities) FetchOverlay(ctx context.Context, client *http.Client, et
 		return nil, nil, SyncResult{}, errors.New("upstream: the catalog request could not be built")
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", network.EdgeUserAgent())
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
