@@ -184,6 +184,19 @@ Two data sets are kept: the configuration tables (the 9router layout) and the us
 | `DB_SCHEMA` | `public` | Schema of the configuration tables. The usage tables always use `rllmx_analytics`. |
 | `DB_SSLMODE` | `require` | `disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`. Use `require` or stronger on any network you do not control. |
 
+## Scheduler
+
+The server's own upkeep runs in the server process and stops with it: optimize and checkpoint both store files, refresh statistics, return free pages, and prune old usage rows. Cron times are the server's local time; set `TZ` to name a zone. Stored timestamps stay UTC, and a `CRON_TZ=` prefix on one expression overrides the zone for that job.
+
+| Variable | Default | Detail |
+|---|---|---|
+| `SCHEDULED_ENABLED` | `true` | `false` registers no periodic job. The start-up pass still runs once, so a second instance of a shared database does no repeat upkeep. |
+| `SCHEDULED_CRON_HOUSEKEEPING` | `0 */2 * * *` | When optimize, checkpoint, statistics and the free-page return run on both store files (every two hours). |
+| `SCHEDULED_CRON_ANALYTICS_RETENTION` | `0 3 * * *` | When old usage rows are pruned (03:00 daily), a separate window from housekeeping. |
+| `SCHEDULED_CRON_VACUUM` | `0 2 * * *` | A full vacuum of the main SQLite file (02:00 daily, before that hour's housekeeping). It blocks the file's writers while it runs, and it always runs once at start, before the server serves. PostgreSQL never runs it (autovacuum does). |
+
+A value that is not a cron expression falls back to its default and is reported at start. The server logs one `schedule started` line and each job's next run, or `schedule disabled`.
+
 ## Cache
 
 The default store is the in-process memory store: nothing to set, nothing to run, and nothing shared between instances. Cached values are lost on restart. It is the right choice for one instance. With several instances set `REDIS_HOST` so the shared groups are shared, and read design doc 24 for what stays per instance.

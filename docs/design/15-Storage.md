@@ -190,18 +190,22 @@ Jobs are registered with `WithSchedule` in `bootstrap/app.go`. They run in the s
 
 - Each event is named and uses `SkipIfStillRunning`; the framework always recovers a job panic.
 - The facade has no jitter, no clock injection and no context, so a job takes its start offset and clock as arguments (a fake in tests), watches the application context, and keeps its last start, end and error in memory for the API.
+- The crons come from `SCHEDULED_CRON_HOUSEKEEPING`, `SCHEDULED_CRON_ANALYTICS_RETENTION` and `SCHEDULED_CRON_VACUUM`, read once by `settings.LoadSchedule` with the facade's own parser: a value the facade would refuse (it logs and drops it, leaving zero jobs) falls back to the default and is reported at start. `SCHEDULED_ENABLED=false` registers no event at all and leaves only the start-up pass, which is what a second instance of a shared database wants.
+- Times are the server's local zone: `app.timezone` is `carbon.Local`, so `TZ` or the host zone decides, and a `CRON_TZ=` prefix overrides one expression. Stored timestamps stay UTC.
 - Shutdown waits for a running job with no limit, so jobs stay short.
+- The server logs one `schedule started jobs=N timezone=...` line and each job's cron, offset and next run in local time (`schedule disabled; start-up maintenance only` instead when it is off), and the deleted row count of a prune that removed anything. A successful run is otherwise silent; a failure logs at Warning.
 
 | Job | Schedule | Work |
 |---|---|---|
-| Optimize, checkpoint | Every 6 h and at start | `PRAGMA optimize`, WAL checkpoint on both SQLite files |
-| Analyze | Every 6 h, offset 13 min | `PRAGMA analysis_limit=400; ANALYZE` on SQLite, `ANALYZE` on PostgreSQL |
-| Incremental vacuum | Every 6 h, offset 25 min | `PRAGMA incremental_vacuum` when the file was built `auto_vacuum=incremental`; otherwise a no-op, because the mode is never changed at run time |
-| Prune, vacuum, analyze | Daily and at start | Prune and incremental vacuum on the analytics file; `ANALYZE` on PostgreSQL analytics tables |
+| Optimize, checkpoint | `SCHEDULED_CRON_HOUSEKEEPING` (every two hours) and at start | `PRAGMA optimize`, WAL checkpoint on both SQLite files |
+| Analyze | Housekeeping, offset 13 min | `PRAGMA analysis_limit=400; ANALYZE` on SQLite, `ANALYZE` on PostgreSQL |
+| Incremental vacuum | Housekeeping, offset 25 min | `PRAGMA incremental_vacuum` when the file was built `auto_vacuum=incremental`; otherwise a no-op, because the mode is never changed at run time |
+| Vacuum | `SCHEDULED_CRON_VACUUM` (02:00 daily, offset 3 min) and once at start before the gate opens | Full `VACUUM` of the main SQLite file. SQLite only: PostgreSQL has autovacuum and two instances would repeat the work. It blocks the file's writers while it runs, so it sits before the housekeeping jobs of its hour, and the start-up run happens before serving |
+| Prune, analyze | `SCHEDULED_CRON_ANALYTICS_RETENTION` (03:00 daily) and at start | Prune and incremental vacuum on the analytics file; `ANALYZE` on PostgreSQL analytics tables |
 
-Job names: `optimize`, `checkpoint`, `analyze`, `incremental-vacuum` (main), `analytics-optimize`, `analytics-checkpoint` (usage store, every 6 h), `analytics-prune`, `analytics-analyze` (daily). Each takes its own start offset, since the Schedule facade has no jitter.
+Job names: `optimize`, `checkpoint`, `analyze`, `incremental-vacuum`, `vacuum` (main), `analytics-optimize`, `analytics-checkpoint` (usage store, housekeeping), `analytics-prune`, `analytics-analyze` (retention). Each takes its own start offset, since the Schedule facade has no jitter; the start-up pass skips it.
 
-A failing job never blocks start. The main file never switches `auto_vacuum`.
+A failing job never blocks start. The main file never switches `auto_vacuum`; the vacuum job and `db:vacuum` are the two explicit full passes.
 
 | Command | Behavior |
 |---|---|

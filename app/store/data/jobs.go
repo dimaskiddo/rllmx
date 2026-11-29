@@ -8,17 +8,23 @@ import (
 	"github.com/goravel/framework/contracts/log"
 	"github.com/goravel/framework/contracts/schedule"
 	frameworkschedule "github.com/goravel/framework/schedule"
+
+	"rllmx/app/platform/settings"
 )
 
 // Job is one piece of upkeep.
 type Job struct {
 	Name string
-	// Cron is the schedule in the Schedule facade's format.
+	// Cron is the schedule in the Schedule facade's format. Empty means the job
+	// has no periodic run and only runs at start.
 	Cron string
 	// Offset delays each run, so jobs on one schedule do not start together. The
 	// Schedule facade has no jitter of its own.
 	Offset time.Duration
-	Run    func(ctx context.Context) error
+	// BeforeServe marks the jobs that run before the gate opens, so they never
+	// contend with request writes.
+	BeforeServe bool
+	Run         func(ctx context.Context) error
 }
 
 // Status is what the API reports about a job.
@@ -93,18 +99,24 @@ func (r *RunningJob) Status() Status {
 
 // JobSet is the maintenance jobs registered with the Schedule facade.
 type JobSet struct {
-	jobs   []*RunningJob
-	events []schedule.Event
+	jobs    []*RunningJob
+	events  []schedule.Event
+	enabled bool
+	log     log.Log
+	now     func() time.Time
 }
 
 // NewJobSet wraps each job and builds its named event, which skips a run while
-// the last one is still going.
-func NewJobSet(jobs []Job, ctx context.Context, l log.Log, now func() time.Time) *JobSet {
-	set := &JobSet{}
+// the last one is still going. With enabled false no event is built: the
+// start-up pass is all a secondary instance needs.
+func NewJobSet(jobs []Job, enabled bool, ctx context.Context, l log.Log, now func() time.Time) *JobSet {
+	set := &JobSet{enabled: enabled, log: l, now: now}
 	for _, j := range jobs {
 		rj := NewJob(j, ctx, l, now)
 		set.jobs = append(set.jobs, rj)
-		set.events = append(set.events, frameworkschedule.NewCallbackEvent(rj.Run).Cron(j.Cron).Name(j.Name).SkipIfStillRunning())
+		if enabled && j.Cron != "" {
+			set.events = append(set.events, frameworkschedule.NewCallbackEvent(rj.Run).Cron(j.Cron).Name(j.Name).SkipIfStillRunning())
+		}
 	}
 	return set
 }
@@ -112,11 +124,47 @@ func NewJobSet(jobs []Job, ctx context.Context, l log.Log, now func() time.Time)
 // Events returns the events for WithSchedule.
 func (s *JobSet) Events() []schedule.Event { return s.events }
 
-// RunStartup runs every job once, in order. The data runner calls it when the
-// stores are open; a failure is recorded and the next job still runs.
+// LogStart writes the schedule that was registered and the next run of each
+// job, in the server's local time.
+func (s *JobSet) LogStart() {
+	if s.log == nil {
+		return
+	}
+	if !s.enabled {
+		s.log.Infof("schedule disabled; start-up maintenance only timezone=%s", time.Local.String())
+		return
+	}
+	s.log.Infof("schedule started jobs=%d timezone=%s", len(s.events), time.Local.String())
+	for _, rj := range s.jobs {
+		if rj.Job.Cron == "" {
+			s.log.Infof("schedule job=%s next=start-up only", rj.Job.Name)
+			continue
+		}
+		next := "unknown"
+		if parsed, err := settings.ParseCron(rj.Job.Cron); err == nil {
+			next = parsed.Next(s.now()).Add(rj.Job.Offset).Format(time.RFC3339)
+		}
+		s.log.Infof("schedule job=%s cron=%q offset=%s next=%s", rj.Job.Name, rj.Job.Cron, rj.Job.Offset, next)
+	}
+}
+
+// RunBeforeServe runs the jobs marked for the pre-serve pass, before the gate
+// opens.
+func (s *JobSet) RunBeforeServe() {
+	for _, j := range s.jobs {
+		if j.Job.BeforeServe {
+			j.runNow()
+		}
+	}
+}
+
+// RunStartup runs every periodic job once, in order. The data runner calls it
+// when the stores are open; a failure is recorded and the next job still runs.
 func (s *JobSet) RunStartup() {
 	for _, j := range s.jobs {
-		j.runNow()
+		if !j.Job.BeforeServe {
+			j.runNow()
+		}
 	}
 }
 

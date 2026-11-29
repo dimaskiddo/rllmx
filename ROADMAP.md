@@ -9,7 +9,7 @@ Status words: **built** (implemented and tested; a design document marked `unver
 | Area | Status |
 |---|---|
 | HTTP server, routing, guard, CORS, deadlines, body limits | built |
-| Configuration, logging with redaction, maintenance jobs | built |
+| Configuration, logging with redaction, scheduled maintenance (configurable crons, daily vacuum on SQLite) | built |
 | Password login, dashboard sessions, API keys | built |
 | CAPTCHA on the password form: Cloudflare Turnstile or Google reCAPTCHA v2, remote callers only, local callers exempt | built |
 | OIDC and SAML single sign-on, with the provider's full name stored and refreshed at each sign-in | built |

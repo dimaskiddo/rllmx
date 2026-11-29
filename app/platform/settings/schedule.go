@@ -1,0 +1,72 @@
+package settings
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/goravel/framework/contracts/config"
+	"github.com/robfig/cron/v3"
+)
+
+const (
+	// DefaultHousekeeping is when the upkeep jobs run: optimize, checkpoint,
+	// statistics and the free-page return, every two hours.
+	DefaultHousekeeping = "0 */2 * * *"
+	// DefaultRetention is when old usage rows are pruned: daily, in its own
+	// window.
+	DefaultRetention = "0 3 * * *"
+	// DefaultVacuum is when the main SQLite file is rebuilt: daily, before the
+	// housekeeping jobs of that hour.
+	DefaultVacuum = "0 2 * * *"
+)
+
+// cronParser carries the Schedule facade's own options, so a value accepted
+// here is one the facade runs instead of dropping with a log line at start.
+var cronParser = cron.NewParser(cron.SecondOptional | cron.Minute | cron.Hour |
+	cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
+
+// ParseCron reads an expression the way the Schedule facade does, including a
+// CRON_TZ= prefix.
+func ParseCron(expr string) (cron.Schedule, error) { return cronParser.Parse(expr) }
+
+// Schedule is the validated view of the maintenance scheduler.
+type Schedule struct {
+	Notices
+
+	// Enabled registers the periodic events. false leaves the start-up pass,
+	// which is what an extra instance of a shared database wants.
+	Enabled bool
+	// Housekeeping, Retention and Vacuum are cron expressions. Vacuum rebuilds
+	// the main file, so it sits in the quiet hour before housekeeping.
+	Housekeeping string
+	Retention    string
+	Vacuum       string
+}
+
+// LoadSchedule reads the scheduler settings. A cron the facade would refuse is
+// replaced by its default and reported: a typo must not leave zero jobs.
+func LoadSchedule(cfg config.Config) *Schedule {
+	s := &Schedule{}
+	s.Enabled = switchOf(cfg, "scheduled.enabled", "SCHEDULED_ENABLED", true, &s.Notices)
+	s.Housekeeping = cronOr(cfg, "scheduled.cron_housekeeping", "SCHEDULED_CRON_HOUSEKEEPING", DefaultHousekeeping, &s.Notices)
+	s.Retention = cronOr(cfg, "scheduled.cron_analytics_retention", "SCHEDULED_CRON_ANALYTICS_RETENTION", DefaultRetention, &s.Notices)
+	s.Vacuum = cronOr(cfg, "scheduled.cron_vacuum", "SCHEDULED_CRON_VACUUM", DefaultVacuum, &s.Notices)
+	return s
+}
+
+// cronOr reads one cron expression. An empty value means the default; one the
+// facade would refuse falls back to it and is reported.
+func cronOr(cfg config.Config, key, env, def string, n *Notices) string {
+	raw := ""
+	if v := cfg.Get(key); v != nil {
+		raw = strings.TrimSpace(fmt.Sprint(v))
+	}
+	if raw == "" {
+		return def
+	}
+	if _, err := cronParser.Parse(raw); err != nil {
+		n.warn(env, "not a cron expression", def)
+		return def
+	}
+	return raw
+}

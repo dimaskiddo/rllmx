@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"rllmx/app/store/lock"
 	"rllmx/tests"
@@ -271,4 +272,26 @@ func TestTheLockIsReleasedEvenWhenTheStoreFailsToClose(t *testing.T) {
 		t.Fatalf("a failing close left the lock held: %v", err)
 	}
 	_ = l.Release()
+}
+
+func TestBeforeServeRunsOnceBeforeTheGateOpens(t *testing.T) {
+	r, _, _ := newRunner(t)
+	var calls atomic.Int32
+	var gateWasOpen atomic.Bool
+	r.opts.BeforeServe = func() {
+		calls.Add(1)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		gateWasOpen.Store(r.opts.Gate.Wait(ctx))
+	}
+	if err := r.Run(); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Shutdown()
+	if calls.Load() != 1 || gateWasOpen.Load() {
+		t.Fatalf("before serve ran %d times, gate open when it ran: %v", calls.Load(), gateWasOpen.Load())
+	}
+	if !r.opts.Gate.Wait(context.Background()) {
+		t.Fatal("the gate did not open after the pre-serve pass")
+	}
 }

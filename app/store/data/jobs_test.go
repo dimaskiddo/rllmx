@@ -94,7 +94,7 @@ func TestTheJobSetNamesEveryJobAndRunsTheStartupOnes(t *testing.T) {
 		return Job{Name: name, Cron: "0 */6 * * *", Run: func(context.Context) error { c.Add(1); return nil }}
 	}
 	jobs := []Job{mk("optimize"), mk("checkpoint"), mk("prune")}
-	set := NewJobSet(jobs, context.Background(), &tests.Log{}, time.Now)
+	set := NewJobSet(jobs, true, context.Background(), &tests.Log{}, time.Now)
 	if len(set.Events()) != 3 {
 		t.Fatalf("%d events", len(set.Events()))
 	}
@@ -122,7 +122,7 @@ func TestRunStartupRunsEveryJobEvenWhenOneFails(t *testing.T) {
 	set := NewJobSet([]Job{
 		{Name: "a", Cron: "* * * * *", Run: func(context.Context) error { return errors.New("x") }},
 		{Name: "b", Cron: "* * * * *", Run: func(context.Context) error { second.Add(1); return nil }},
-	}, context.Background(), &tests.Log{}, time.Now)
+	}, true, context.Background(), &tests.Log{}, time.Now)
 	set.RunStartup()
 	if second.Load() != 1 {
 		t.Fatal("a failing job stopped the others")
@@ -131,7 +131,7 @@ func TestRunStartupRunsEveryJobEvenWhenOneFails(t *testing.T) {
 
 func TestTheStartupRunDoesNotWaitForTheOffset(t *testing.T) {
 	var ran atomic.Int32
-	set := NewJobSet([]Job{{Name: "slow", Cron: "* * * * *", Offset: time.Hour, Run: func(context.Context) error { ran.Add(1); return nil }}}, context.Background(), &tests.Log{}, time.Now)
+	set := NewJobSet([]Job{{Name: "slow", Cron: "* * * * *", Offset: time.Hour, Run: func(context.Context) error { ran.Add(1); return nil }}}, true, context.Background(), &tests.Log{}, time.Now)
 	done := make(chan struct{})
 	go func() { set.RunStartup(); close(done) }()
 	select {
@@ -141,5 +141,70 @@ func TestTheStartupRunDoesNotWaitForTheOffset(t *testing.T) {
 	}
 	if ran.Load() != 1 {
 		t.Fatalf("ran %d times", ran.Load())
+	}
+}
+
+func TestTheJobSetRegistersOnlyTheRunnableJobs(t *testing.T) {
+	jobs := []Job{
+		{Name: "scheduled", Cron: "@daily", Run: func(context.Context) error { return nil }},
+		{Name: "start-up only", Run: func(context.Context) error { return nil }},
+	}
+	set := NewJobSet(jobs, true, context.Background(), &tests.Log{}, time.Now)
+	if len(set.Events()) != 1 || set.Events()[0].GetName() != "scheduled" {
+		t.Fatalf("events = %v, want only the scheduled job", set.Events())
+	}
+	off := NewJobSet(jobs, false, context.Background(), &tests.Log{}, time.Now)
+	if len(off.Events()) != 0 {
+		t.Fatalf("a disabled scheduler registered %d events", len(off.Events()))
+	}
+	off.RunStartup()
+	if st, _ := off.Status("scheduled"); st.Runs != 1 {
+		t.Fatalf("the start-up pass must still run with the scheduler off: %+v", st)
+	}
+}
+
+func TestThePreServePassRunsOnlyTheJobsMarkedForIt(t *testing.T) {
+	var pre, rest atomic.Int32
+	set := NewJobSet([]Job{
+		{Name: "vacuum", BeforeServe: true, Run: func(context.Context) error { pre.Add(1); return nil }},
+		{Name: "optimize", Cron: "@daily", Run: func(context.Context) error { rest.Add(1); return nil }},
+	}, true, context.Background(), &tests.Log{}, time.Now)
+	set.RunBeforeServe()
+	if pre.Load() != 1 || rest.Load() != 0 {
+		t.Fatalf("before serve: pre=%d rest=%d", pre.Load(), rest.Load())
+	}
+	set.RunStartup()
+	if pre.Load() != 1 || rest.Load() != 1 {
+		t.Fatalf("start-up repeated the pre-serve job: pre=%d rest=%d", pre.Load(), rest.Load())
+	}
+}
+
+func TestTheStartLogNamesEveryJobAndItsNextRun(t *testing.T) {
+	loc := time.FixedZone("UTC+7", 7*60*60)
+	now := time.Date(2026, 6, 1, 10, 0, 0, 0, loc)
+	l := &tests.Log{}
+	set := NewJobSet([]Job{
+		{Name: "optimize", Cron: "0 2 * * *", Offset: 7 * time.Minute, Run: func(context.Context) error { return nil }},
+		{Name: "vacuum", Run: func(context.Context) error { return nil }},
+	}, true, context.Background(), l, func() time.Time { return now })
+	set.LogStart()
+	lines := l.Lines()
+	if len(lines) != 3 || !strings.Contains(lines[0], "schedule started jobs=1") {
+		t.Fatalf("lines = %v", lines)
+	}
+	if !strings.Contains(lines[1], "job=optimize") || !strings.Contains(lines[1], `cron="0 2 * * *"`) {
+		t.Errorf("scheduled job line = %q", lines[1])
+	}
+	if !strings.Contains(lines[1], "next=2026-06-02T02:07:00+07:00") {
+		t.Errorf("next run is not local and offset: %q", lines[1])
+	}
+	if !strings.Contains(lines[2], "job=vacuum") || !strings.Contains(lines[2], "next=start-up only") {
+		t.Errorf("unscheduled job line = %q", lines[2])
+	}
+
+	off := &tests.Log{}
+	NewJobSet(nil, false, context.Background(), off, time.Now).LogStart()
+	if lines := off.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "schedule disabled") {
+		t.Fatalf("disabled log = %v", lines)
 	}
 }

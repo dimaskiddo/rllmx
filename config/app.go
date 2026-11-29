@@ -95,6 +95,7 @@ func check(envFile string, cfg contractsconfig.Config, notices *settings.Notices
 		return err
 	}
 	notices.Warnings = append(notices.Warnings, db.Warnings...)
+	notices.Warnings = append(notices.Warnings, settings.LoadSchedule(cfg).Warnings...)
 	stream, err := settings.LoadStream(cfg)
 	if err != nil {
 		return err
@@ -171,7 +172,9 @@ func init() {
 		// Here you may specify the default timezone for your application.
 		// Example: UTC, Asia/Shanghai
 		// More: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
-		"timezone": carbon.UTC,
+		// Local: the maintenance crons and every log line follow the host zone
+		// (or TZ). Stored timestamps stay UTC.
+		"timezone": carbon.Local,
 
 		// Application Locale Configuration
 		//
