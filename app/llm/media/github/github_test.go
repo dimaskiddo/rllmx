@@ -30,9 +30,12 @@ func TestTheCopilotIdentityHeadersGoWithTheCall(t *testing.T) {
 	if got := call.Header["Authorization"]; got != "Bearer copilot-token" {
 		t.Fatalf("authorization %q", got)
 	}
-	for _, name := range []string{"copilot-integration-id", "editor-version", "user-agent", "x-github-api-version"} {
+	for _, name := range []string{"copilot-integration-id", "editor-version", "User-Agent", "x-github-api-version"} {
 		if call.Header[name] == "" {
 			t.Errorf("the %s header is missing", name)
 		}
+	}
+	if _, dup := call.Header["user-agent"]; dup {
+		t.Error("the user agent is carried under two spellings")
 	}
 }

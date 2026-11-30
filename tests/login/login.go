@@ -206,9 +206,20 @@ type Login struct {
 // address.
 func NewLogin(t *testing.T, id, oauthBlock string, table oauth.Dialects) *Login {
 	t.Helper()
+	return NewLoginWith(t, id, "", oauthBlock, table)
+}
+
+// NewLoginWith is NewLogin with extra entry fields, as JSON without the braces:
+// `"userAgent":"none"`. It is how a field outside the oauth block is set.
+func NewLoginWith(t *testing.T, id, entryFields, oauthBlock string, table oauth.Dialects) *Login {
+	t.Helper()
 	f := NewFake(t)
 	block := strings.NewReplacer("@", f.URL).Replace(oauthBlock)
-	file := `{"id":"` + id + `","category":"oauth","transport":{"baseUrl":"https://x.example/v1/chat/completions","format":"openai"},"models":[],"oauth":` + block + `}`
+	extra := ""
+	if entryFields != "" {
+		extra = "," + entryFields
+	}
+	file := `{"id":"` + id + `"` + extra + `,"category":"oauth","transport":{"baseUrl":"https://x.example/v1/chat/completions","format":"openai"},"models":[],"oauth":` + block + `}`
 	reg, err := upstream.Load(fstest.MapFS{"data/" + id + ".json": {Data: []byte(file)}}, "data")
 	if err != nil {
 		t.Fatal(err)

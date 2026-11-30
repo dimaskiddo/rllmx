@@ -1,6 +1,7 @@
 {
   "passthroughModels": true,
   "id": "opencode-go",
+  "userAgent": "Bun/1.4.4",
   "alias": "ocg",
   "category": "apikey",
   "display": {

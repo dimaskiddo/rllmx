@@ -135,10 +135,33 @@ type Entry struct {
 	// PassthroughModels lists the provider as serving any model id, not only the
 	// ones below. An id the list does not name already reaches the executor; the
 	// flag is what a catalog or the dashboard reads.
-	PassthroughModels bool    `json:"passthroughModels,omitempty"`
-	Models            []Model `json:"models"`
+	PassthroughModels bool `json:"passthroughModels,omitempty"`
+	// UserAgent is the value a call to this provider carries when nothing else
+	// named it, so a provider whose CLI runs on Node, Bun, Rust or Go looks like
+	// that runtime rather than like a browser. Empty leaves the browser identity.
+	UserAgent string  `json:"userAgent,omitempty"`
+	Models    []Model `json:"models"`
 	// Media is the provider's non-chat services; nil for a chat-only provider.
 	Media *Media `json:"media,omitempty"`
+}
+
+// UserAgentNone is the entry's userAgent when its CLI sends none at all, so the
+// header is left out rather than filled with the browser identity or Go's own.
+const UserAgentNone = "none"
+
+// UserAgentOf is the header value a call to this provider carries when nothing
+// else named it. omit is true, with no value, when its CLI sends none.
+func UserAgentOf(e Entry) (value string, omit bool) { return UserAgentValue(e.UserAgent) }
+
+// UserAgentValue is UserAgentOf for a value read out of an entry elsewhere.
+func UserAgentValue(declared string) (value string, omit bool) {
+	switch declared {
+	case "":
+		return "", false
+	case UserAgentNone:
+		return "", true
+	}
+	return declared, false
 }
 
 // Display is what the dashboard shows.

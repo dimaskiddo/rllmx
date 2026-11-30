@@ -574,3 +574,32 @@ func TestAFalKeyIsJudgedByItsModelCatalog(t *testing.T) {
 		t.Fatalf("an empty key made a request: %+v", got)
 	}
 }
+
+// A key check leaves as the runtime the provider's CLI runs on, and with no
+// user agent when the data says that CLI sends none.
+func TestAKeyCheckLeavesAsTheProvidersRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		declared string
+		want     []string
+	}{
+		{name: "undeclared", want: []string{network.EdgeUserAgent()}},
+		{name: "declared", declared: "Bun/1.4.4", want: []string{"Bun/1.4.4"}},
+		{name: "none", declared: upstream.UserAgentNone, want: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var seen atomic.Value
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				seen.Store(r.Header.Values("User-Agent"))
+			}))
+			defer srv.Close()
+			e := entryFor(srv.URL, &upstream.Auth{Scheme: "bearer", Header: "Authorization"})
+			e.UserAgent = tc.declared
+			loopbackChecker(t).CheckRegistry(context.Background(), e, "k")
+			got, _ := seen.Load().([]string)
+			if len(got) != len(tc.want) || (len(got) > 0 && got[0] != tc.want[0]) {
+				t.Fatalf("the check carried %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 {
   "passthroughModels": true,
   "id": "zed",
+  "userAgent": "none",
   "alias": "zd",
   "category": "oauth",
   "display": {

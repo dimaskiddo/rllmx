@@ -1,5 +1,6 @@
 {
   "id": "gitlab",
+  "userAgent": "node",
   "alias": "gitlab",
   "aliases": ["gitlab-duo"],
   "category": "oauth",

@@ -32,10 +32,7 @@ func WithIdentity(h, identity map[string]string) map[string]string {
 // renewing a token and running a hook. The device id placeholder is filled from
 // the account; with none it is left out rather than sent as text.
 func CallHeaders(f Flow, deviceID string) map[string]string {
-	if len(f.CallHeaders) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(f.CallHeaders))
+	out := make(map[string]string, len(f.CallHeaders)+1)
 	for k, v := range f.CallHeaders {
 		if strings.Contains(v, upstream.DeviceIDToken) {
 			if deviceID == "" {
@@ -45,5 +42,7 @@ func CallHeaders(f Flow, deviceID string) map[string]string {
 		}
 		out[k] = v
 	}
-	return out
+	// A call whose data names no user agent still leaves as the runtime the
+	// provider's CLI runs on, never as this router's transport.
+	return f.userAgent(out)
 }

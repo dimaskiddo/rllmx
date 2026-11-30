@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"rllmx/app/llm/media"
 	"rllmx/app/llm/upstream"
@@ -30,8 +31,13 @@ func (Embeddings) Build(_ context.Context, r media.Request, _ media.Client) (med
 	q := url.Values{}
 	h := media.Headers(r, q)
 	if o := r.Entry.OAuth; o != nil {
-		// The identity headers of the login the Copilot token belongs to.
+		// The identity headers of the login the Copilot token belongs to. A
+		// user agent is written under the canonical name, so the map never
+		// holds two spellings whose winner depends on iteration order.
 		for k, v := range o.Headers {
+			if strings.EqualFold(k, "User-Agent") {
+				k = "User-Agent"
+			}
 			h[k] = v
 		}
 	}

@@ -1,5 +1,6 @@
 {
   "id": "clinepass",
+  "userAgent": "Bun/1.4.2",
   "alias": "clinepass",
   "category": "oauth",
   "display": { "name": "ClinePass" },

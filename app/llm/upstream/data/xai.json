@@ -1,5 +1,6 @@
 {
   "id": "xai",
+  "userAgent": "none",
   "alias": "xai",
   "category": "oauth",
   "display": {

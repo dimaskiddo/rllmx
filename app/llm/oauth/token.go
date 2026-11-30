@@ -150,7 +150,7 @@ func (c *TokenClient) Exchange(ctx context.Context, f Flow, code, redirect, veri
 	if f.ClientSecret != "" {
 		fields["client_secret"] = f.ClientSecret
 	}
-	return c.call(ctx, f.TokenURL, f.Exchange, fields, nil)
+	return c.call(ctx, f.TokenURL, f.Exchange, fields, f.userAgent(nil))
 }
 
 func (c *TokenClient) call(ctx context.Context, tokenURL, encoding string, fields, headers map[string]string) (Tokens, error) {

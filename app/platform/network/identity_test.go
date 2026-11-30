@@ -72,6 +72,16 @@ func TestACallerNamedUserAgentIsKept(t *testing.T) {
 
 // A request that already names a client is never given the browser value
 // beside it, because two identities in one request contradict each other.
+// A key held with an empty value asks for no user agent: Go leaves the header
+// out, and the guarded transport must not put the browser one back.
+func TestAnEmptyUserAgentIsRespected(t *testing.T) {
+	srv, seen := uaServer(t)
+	sendGet(t, loopbackClient(t), srv.URL, map[string]string{"User-Agent": ""})
+	if *seen != "" {
+		t.Fatalf("the request carried %q", *seen)
+	}
+}
+
 func TestAClientIdentityIsNeverMixedWithTheBrowser(t *testing.T) {
 	for _, name := range []string{"Originator", "X-App", "X-Client", "X-Grok-Client-Identifier"} {
 		srv, seen := uaServer(t)

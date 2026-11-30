@@ -162,8 +162,9 @@ func (c *Checker) doAccept(ctx context.Context, method, target, accept string, h
 	}
 	req.Header.Set("Accept", accept)
 	// A provider with no identity of its own is read as a browser; one that
-	// names a client keeps what it has.
-	if req.Header.Get("User-Agent") == "" && !network.HasClientIdentity(req.Header) {
+	// names a client keeps what it has. A key held with an empty value asks for
+	// no user agent and is left alone.
+	if len(req.Header.Values("User-Agent")) == 0 && !network.HasClientIdentity(req.Header) {
 		req.Header.Set("User-Agent", network.EdgeUserAgent())
 	}
 	if body != nil {
@@ -238,12 +239,32 @@ func (c *Checker) CheckRegistry(ctx context.Context, e upstream.Entry, key strin
 		return c.checkProbe(ctx, e, key, p)
 	}
 	target := e.Auth.WithKey(e.ProbeURL(), key)
-	headers := e.Auth.RequestHeaders(key)
+	headers := withEntryUserAgent(e.Auth.RequestHeaders(key), e)
 	status, _, out := c.do(ctx, nethttp.MethodGet, target, headers, nil)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "models"}
 	}
 	return Result{Outcome: judge(status, e.Auth.BadKeyStatus), Method: "models"}
+}
+
+// withEntryUserAgent adds the user agent a provider's data declares, when the
+// credential headers name none, so a key check looks like the provider's own CLI
+// rather than like a browser. A declared `none` is written as an empty value,
+// which the request leaves out.
+func withEntryUserAgent(h map[string]string, e upstream.Entry) map[string]string {
+	for name := range h {
+		if strings.EqualFold(name, "User-Agent") || network.ClientIdentity(name) {
+			return h
+		}
+	}
+	value, omit := upstream.UserAgentOf(e)
+	switch {
+	case omit:
+		h["User-Agent"] = ""
+	case value != "":
+		h["User-Agent"] = value
+	}
+	return h
 }
 
 // mediaProbeKinds are the services a media-only provider may offer, in the
@@ -369,7 +390,7 @@ func (c *Checker) checkProbe(ctx context.Context, e upstream.Entry, key string, 
 	if p.Method == "POST" {
 		method, body = nethttp.MethodPost, []byte(p.Body)
 	}
-	headers := e.Auth.RequestHeaders(key)
+	headers := withEntryUserAgent(e.Auth.RequestHeaders(key), e)
 	status, _, out := c.do(ctx, method, e.ProbeTarget(), headers, body)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "probe"}

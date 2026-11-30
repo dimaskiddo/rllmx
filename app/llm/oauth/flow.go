@@ -13,6 +13,7 @@ import (
 	"rllmx/app/access/oidc"
 	"rllmx/app/access/sso"
 	"rllmx/app/llm/upstream"
+	"rllmx/app/platform/network"
 )
 
 // Errors a caller maps to an answer. None carries provider text.
@@ -35,6 +36,9 @@ type Flow struct {
 	ClientSecret string
 	// AppBase is the server address of that application, or "".
 	AppBase string
+	// UserAgent is the value a call carries when nothing else named it, as the
+	// provider's data file declares it; UserAgentNone means no such header.
+	UserAgent string
 	upstream.OAuth
 }
 
@@ -122,7 +126,27 @@ func NewFlow(e upstream.Entry, clientID string) (Flow, error) {
 	if clientID == "" && !e.OAuth.NoClient && !e.OAuth.AppFromAccount && e.OAuth.Flow != upstream.FlowImport {
 		return Flow{}, ErrDisabled
 	}
-	return Flow{Provider: e.ID, ClientID: clientID, OAuth: *e.OAuth}, nil
+	return Flow{Provider: e.ID, ClientID: clientID, UserAgent: e.UserAgent, OAuth: *e.OAuth}, nil
+}
+
+// userAgent is the header value a token call carries: the flow's own, an empty
+// value when the provider's CLI sends none, or the browser identity. A set with
+// a user agent already in it keeps that one.
+func (f Flow) userAgent(h map[string]string) map[string]string {
+	for name := range h {
+		if strings.EqualFold(name, "User-Agent") {
+			return h
+		}
+	}
+	out := WithEntry(h, "User-Agent", "")
+	if value, omit := upstream.UserAgentValue(f.UserAgent); omit {
+		return out
+	} else if value != "" {
+		out["User-Agent"] = value
+		return out
+	}
+	out["User-Agent"] = network.EdgeUserAgent()
+	return out
 }
 
 // RedirectURL is the address the provider sends the browser back to. The

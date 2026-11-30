@@ -1,5 +1,6 @@
 {
   "id": "github",
+  "userAgent": "none",
   "alias": "gh",
   "category": "oauth",
   "executor": "github",

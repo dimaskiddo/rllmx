@@ -1,5 +1,6 @@
 {
   "id": "gemini-cli",
+  "userAgent": "google-api-nodejs-client/9.15.1",
   "alias": "gc",
   "category": "free",
   "executor": "gemini-cli",

@@ -1,5 +1,6 @@
 {
   "id": "codex",
+  "userAgent": "none",
   "alias": "cx",
   "category": "oauth",
   "display": {
@@ -47,6 +48,9 @@
       "originator": "codex_cli_rs",
       "User-Agent": "codex_cli_rs/0.167.1",
       "version": "0.167.1"
+    },
+    "callHeaders": {
+      "User-Agent": "codex_cli_rs/0.167.1"
     },
     "session": {
       "name": "session_id",

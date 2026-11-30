@@ -1,5 +1,6 @@
 {
   "id": "antigravity",
+  "userAgent": "none",
   "alias": "ag",
   "category": "oauth",
   "executor": "antigravity",

@@ -2,6 +2,7 @@ package network
 
 import (
 	nethttp "net/http"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,17 @@ func HasClientIdentity(h nethttp.Header) bool {
 	return false
 }
 
+// namesUserAgent reports whether the header key is present at all, which an
+// empty value does and a missing one does not.
+func namesUserAgent(h nethttp.Header) bool {
+	for name := range h {
+		if strings.EqualFold(name, "User-Agent") {
+			return true
+		}
+	}
+	return false
+}
+
 // namedTransport is what a request leaves with when nothing named it: the
 // browser identity, never the Go client. A provider fingerprint, a client
 // identity, an operator override or a caller's own value is left alone.
@@ -39,7 +51,9 @@ type namedTransport struct {
 }
 
 func (t namedTransport) RoundTrip(req *nethttp.Request) (*nethttp.Response, error) {
-	if req.Header.Get("User-Agent") != "" || HasClientIdentity(req.Header) {
+	// A key present with an empty value is a caller asking for no user agent:
+	// Go leaves it out of the request, and this transport must not fill it in.
+	if namesUserAgent(req.Header) || HasClientIdentity(req.Header) {
 		return t.next.RoundTrip(req)
 	}
 	// A RoundTripper must not modify the request it was handed.

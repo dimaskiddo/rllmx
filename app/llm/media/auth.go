@@ -62,10 +62,28 @@ func Headers(r Request, query url.Values) map[string]string {
 		h[k] = v
 	}
 	Auth(r.Config, r.Credential, h, query)
-	if _, ok := h["User-Agent"]; !ok && !namesClient(h) {
-		h["User-Agent"] = network.EdgeUserAgent()
+	if !namesUserAgent(h) && !namesClient(h) {
+		value, omit := upstream.UserAgentOf(r.Entry)
+		switch {
+		case omit:
+			h["User-Agent"] = ""
+		case value != "":
+			h["User-Agent"] = value
+		default:
+			h["User-Agent"] = network.EdgeUserAgent()
+		}
 	}
 	return h
+}
+
+// namesUserAgent reports the header, whatever case a data file spelled it in.
+func namesUserAgent(h map[string]string) bool {
+	for name := range h {
+		if strings.EqualFold(name, "User-Agent") {
+			return true
+		}
+	}
+	return false
 }
 
 // namesClient reports a header that already says which client is calling.

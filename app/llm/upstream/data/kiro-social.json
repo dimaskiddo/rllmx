@@ -1,5 +1,6 @@
 {
   "id": "kiro-social",
+  "userAgent": "none",
   "alias": "krs",
   "category": "free",
   "executor": "kiro",

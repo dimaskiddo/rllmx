@@ -41,10 +41,14 @@ func (o *OpenCodeKeyed) Execute(ctx context.Context, req executor.Request) (exec
 	}
 	session := opencodeSessionID("opencode-" + map[bool]string{true: "zen", false: "go"}[o.Zen] + "\x00" + openCodeSeed(req))
 	headers := map[string]string{
-		"User-Agent":         o.agent(),
 		"x-opencode-client":  map[bool]string{true: "desktop", false: "cli"}[o.Zen],
 		"x-opencode-project": openCodeProject,
 		openCodeSessionHead:  session,
+	}
+	// The Go lane names no client here, so the provider's declared runtime
+	// identity fills the header instead of a blank one.
+	if ua := o.agent(); ua != "" {
+		headers["User-Agent"] = ua
 	}
 	auth := &upstream.Auth{Scheme: upstream.SchemeBearer, Header: "Authorization", Headers: headers}
 	if o.Zen && openCodeFreeModel(model) {

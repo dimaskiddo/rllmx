@@ -1,5 +1,6 @@
 {
   "id": "cline",
+  "userAgent": "Bun/1.4.2",
   "alias": "cl",
   "aliases": ["cline"],
   "category": "oauth",

@@ -162,6 +162,10 @@ func (r *Registry) add(e Entry) error {
 	if e.Display.Name == "" {
 		e.Display.Name = e.ID
 	}
+	if e.UserAgent != "" && e.UserAgent != UserAgentNone &&
+		(len(e.UserAgent) > maxHeaderBytes || text.HasControl(e.UserAgent)) {
+		return errors.New("userAgent is not a valid header value")
+	}
 	authHeader := ""
 	if e.Auth != nil {
 		authHeader = e.Auth.Header

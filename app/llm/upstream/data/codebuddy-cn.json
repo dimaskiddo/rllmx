@@ -1,5 +1,6 @@
 {
   "id": "codebuddy-cn",
+  "userAgent": "axios/1.16.1",
   "alias": "cbcn",
   "category": "oauth",
   "executor": "codebuddy-cn",

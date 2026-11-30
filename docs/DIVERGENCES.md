@@ -21,7 +21,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 11 | Skills, Session & Auto Plan | 33 | [11-…](design/11-Skills-Session-and-Auto-Plan.md) |
 | 12 | Health, Circuit Breaker & Probe | 11 | [12-…](design/12-Health-Circuit-Breaker-and-Probe.md) |
 | 13 | Media Endpoints | 33 | [13-…](design/13-Media-Endpoints.md) |
-| 14 | Outbound Network | 14 | [14-…](design/14-Outbound-Network.md) |
+| 14 | Outbound Network | 15 | [14-…](design/14-Outbound-Network.md) |
 | 15 | Storage | 13 | [15-…](design/15-Storage.md) |
 | 16 | Usage, Pricing & Quota | 43 | [16-…](design/16-Usage-Pricing-and-Quota.md) |
 | 17 | Configuration | 6 | [17-…](design/17-Configuration.md) |
@@ -31,7 +31,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 21 | API Key Limits | 4 | [21-…](design/21-API-Key-Limits.md) |
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
-| **Total** | | **432** | |
+| **Total** | | **433** | |
 
 ## Kinds
 
@@ -39,7 +39,7 @@ Each row is counted once, by the marker in its Why column.
 
 | Kind | Meaning | Rows |
 |---|---|---|
-| Improvement | Differs from the reference for a stated reason | 383 |
+| Improvement | Differs from the reference for a stated reason | 384 |
 | New Feature | Something the reference does not have | 6 |
 | Trade-Off | A deliberate cost | 18 |
 | Scope Cut | A reference feature not adopted | 22 |

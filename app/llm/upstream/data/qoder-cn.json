@@ -1,5 +1,6 @@
 {
   "id": "qoder-cn",
+  "userAgent": "Go-http-client/2.0",
   "alias": "qdcn",
   "category": "oauth",
   "display": {

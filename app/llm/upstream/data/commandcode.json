@@ -1,6 +1,7 @@
 {
   "passthroughModels": true,
   "id": "commandcode",
+  "userAgent": "node",
   "alias": "cmc",
   "category": "apikey",
   "display": {

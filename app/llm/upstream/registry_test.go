@@ -126,6 +126,8 @@ func TestTheLoaderRefusesBrokenData(t *testing.T) {
 		"a base urls entry holds a query": {map[string]string{"data/a.json": `{"id":"a","category":"apikey","executor":"kiro","transport":{"baseUrls":["https://q.a.example/x?b=1"]},"models":[]}`}, "plain https"},
 		"too many base urls":              {map[string]string{"data/a.json": `{"id":"a","category":"apikey","executor":"kiro","transport":{"baseUrls":["https://a.example","https://b.example","https://c.example","https://d.example","https://e.example"]},"models":[]}`}, "too many"},
 		"a region that is not one":        {map[string]string{"data/a.json": `{"id":"a","category":"apikey","executor":"bedrock","transport":{"region":"evil.com/x"},"models":[]}`}, "AWS region"},
+		"a user agent with a newline":     {map[string]string{"data/a.json": entry("a", `,"userAgent":"node\nX-Evil: 1"`)}, "userAgent"},
+		"an oversized user agent":         {map[string]string{"data/a.json": entry("a", `,"userAgent":"`+strings.Repeat("a", 8193)+`"`)}, "userAgent"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -282,6 +284,25 @@ func TestTheSeedProvidersHaveTheAuthTheirKindNeeds(t *testing.T) {
 	for _, id := range []string{"claude", "codex", "github", "grok-cli"} {
 		if e, _ := reg.ByID(id); e.Auth != nil {
 			t.Errorf("%s is an OAuth provider and must not carry a key check", id)
+		}
+	}
+}
+
+// The declared user agent is what a call to the provider carries: a value, no
+// header at all, or nothing declared so the browser identity stands.
+func TestTheDeclaredUserAgentIsReadThreeWays(t *testing.T) {
+	for _, tc := range []struct {
+		declared string
+		want     string
+		omit     bool
+	}{
+		{declared: "", want: "", omit: false},
+		{declared: UserAgentNone, want: "", omit: true},
+		{declared: "Bun/1.4.4", want: "Bun/1.4.4", omit: false},
+	} {
+		got, omit := UserAgentOf(Entry{UserAgent: tc.declared})
+		if got != tc.want || omit != tc.omit {
+			t.Errorf("%q: %q %v", tc.declared, got, omit)
 		}
 	}
 }

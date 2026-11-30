@@ -1,6 +1,7 @@
 {
   "passthroughModels": true,
   "id": "kilocode",
+  "userAgent": "Bun/1.4.4",
   "alias": "kc",
   "category": "oauth",
   "display": { "name": "Kilo Code" },

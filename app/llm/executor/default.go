@@ -240,11 +240,21 @@ func Headers(h http.Header, req Request, auth *upstream.Auth) {
 			h.Set(k, v)
 		}
 	}
-	// A provider with no fingerprint of its own is read as a browser rather than
-	// as this router's transport. A request that already names a client, or an
+	// A request that names no client leaves as the runtime its provider's CLI
+	// runs on, or with no user agent at all when that CLI sends none; a provider
+	// that declares neither reads as a browser rather than as this router's
+	// transport. A request that already names a user agent or a client, and an
 	// operator override, keeps what it has.
-	if h.Get("User-Agent") == "" && !network.HasClientIdentity(h) {
-		h.Set("User-Agent", network.EdgeUserAgent())
+	if len(h.Values("User-Agent")) == 0 && !network.HasClientIdentity(h) {
+		value, omit := upstream.UserAgentOf(req.Entry)
+		switch {
+		case omit:
+			h.Set("User-Agent", "")
+		case value != "":
+			h.Set("User-Agent", value)
+		default:
+			h.Set("User-Agent", network.EdgeUserAgent())
+		}
 	}
 	for k, v := range req.Overrides {
 		if upstream.ReservedHeader(k) || !upstream.HeaderName(k) || text.HasASCIIControl(v) {

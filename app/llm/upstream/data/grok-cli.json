@@ -1,5 +1,6 @@
 {
   "id": "grok-cli",
+  "userAgent": "none",
   "alias": "gcli",
   "aliases": [
     "grok-build",

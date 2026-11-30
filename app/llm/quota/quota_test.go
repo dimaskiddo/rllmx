@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+
+	"rllmx/app/llm/upstream"
 )
 
 var t0 = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -450,5 +452,30 @@ func TestTheNewTiersKeepTheirOwnBucketsWhenTheAnswerIsParsed(t *testing.T) {
 	}
 	if _, ok := got["some-other-model"]; ok {
 		t.Error("a model nobody serves was kept")
+	}
+}
+
+// A quota read carries the provider's runtime identity, never a data-file
+// template, and an explicit header in the data still wins.
+func TestAQuotaReadCarriesTheProvidersRuntimeAndNoTemplate(t *testing.T) {
+	e := upstream.Entry{UserAgent: "node", Transport: upstream.Transport{Headers: map[string]string{
+		"X-Rllmx-User-Agent": "GeminiCLI/1/{model}", "x-goog-api-client": "gl-node/22",
+	}}}
+	h := identity(e)
+	if _, leaked := h["X-Rllmx-User-Agent"]; leaked {
+		t.Fatal("a template header went on the wire")
+	}
+	if h["User-Agent"] != "node" || h["x-goog-api-client"] != "gl-node/22" {
+		t.Fatalf("headers %v", h)
+	}
+
+	e.Transport.Headers["user-agent"] = "explicit/1"
+	if got := identity(e)["User-Agent"]; got != "explicit/1" {
+		t.Fatalf("an explicit user agent lost: %q", got)
+	}
+
+	h = identity(upstream.Entry{UserAgent: upstream.UserAgentNone})
+	if v, ok := h["User-Agent"]; !ok || v != "" {
+		t.Fatalf("a provider that sends none got %q", h)
 	}
 }

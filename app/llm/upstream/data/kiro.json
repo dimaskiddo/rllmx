@@ -1,5 +1,6 @@
 {
   "id": "kiro",
+  "userAgent": "none",
   "alias": "kr",
   "category": "free",
   "executor": "kiro",

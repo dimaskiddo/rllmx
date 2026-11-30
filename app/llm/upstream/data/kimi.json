@@ -1,5 +1,6 @@
 {
   "id": "kimi",
+  "userAgent": "node",
   "alias": "kimi",
   "aliases": ["kimi-coding", "kmc"],
   "category": "oauth",

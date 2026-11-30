@@ -274,18 +274,39 @@ func identity(e upstream.Entry) map[string]string {
 	h := map[string]string{}
 	if e.OAuth != nil {
 		for k, v := range e.OAuth.Headers {
-			h[k] = v
+			putHeader(h, k, v)
 		}
 		for k, v := range e.OAuth.Identity {
 			if _, ok := h[k]; !ok {
-				h[k] = v
+				putHeader(h, k, v)
 			}
 		}
 	}
 	for k, v := range e.Transport.Headers {
-		h[k] = v
+		// A template names a data-file key for an executor to read, so it is
+		// not a header the provider knows.
+		if upstream.InternalHeader(k) {
+			continue
+		}
+		putHeader(h, k, v)
+	}
+	if _, named := h["User-Agent"]; !named {
+		if value, omit := upstream.UserAgentOf(e); omit {
+			h["User-Agent"] = ""
+		} else if value != "" {
+			h["User-Agent"] = value
+		}
 	}
 	return h
+}
+
+// putHeader writes a header under one spelling, so two data-file keys that name
+// the same header cannot both sit in the map and let iteration order pick.
+func putHeader(h map[string]string, name, value string) {
+	if strings.EqualFold(name, "User-Agent") {
+		name = "User-Agent"
+	}
+	h[name] = value
 }
 
 // bearerHeader is the Authorization value a bearer call carries.
