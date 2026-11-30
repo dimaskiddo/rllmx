@@ -118,10 +118,10 @@ func testsUpstream(t *testing.T, body string) *fakeList {
 
 func TestFetchersSkipRowsWithoutOrigin(t *testing.T) {
 	reg := &upstream.Registry{}
-	if got := Fetchers(reg, http.DefaultClient); len(got) != 0 {
+	if got := Fetchers(reg, http.DefaultClient, nil); len(got) != 0 {
 		t.Fatalf("an empty registry produced %d fetchers", len(got))
 	}
-	if got := Fetchers(nil, nil); len(got) != 0 {
+	if got := Fetchers(nil, nil, nil); len(got) != 0 {
 		t.Fatalf("nil inputs produced %d fetchers", len(got))
 	}
 }
@@ -149,6 +149,24 @@ func TestAReadOfARefusedListIsAnError(t *testing.T) {
 	up.Status = http.StatusUnauthorized
 	if _, err := readGet(context.Background(), http.DefaultClient, up.Server.URL, "tok", nil); err == nil {
 		t.Fatal("a refusal was read as a list")
+	}
+}
+
+// The Codex list names the Codex client, so the request carries that client's
+// user agent at the live version rather than a different identity beside it.
+func TestTheCodexCatalogNamesTheCodexClient(t *testing.T) {
+	up := testsUpstream(t, `{"models":[{"id":"one"}]}`)
+	agents := upstream.NewAgents("")
+	entry := upstream.Entry{Transport: upstream.Transport{BaseURL: up.Server.URL}}
+	ids, err := codexFetcher(entry, http.DefaultClient, agents)(context.Background(), conn(t))
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("ids %v err %v", ids, err)
+	}
+	if got := up.Header.Get("originator"); got != "codex_cli_rs" {
+		t.Fatalf("originator = %q", got)
+	}
+	if got, want := up.Header.Get("User-Agent"), "codex_cli_rs/"+agents.Version("codex"); got != want {
+		t.Fatalf("user agent = %q, want %q", got, want)
 	}
 }
 

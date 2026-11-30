@@ -275,7 +275,7 @@ Auth: pasted credential over a plain HTTP client. Browser or TLS-fingerprint cli
 
 The executor base and the per-provider executors are built.
 
-- [x] Executor base: URL, auth block, header order with the overrides last, per-status retry, error parsing. The `baseUrls` fallback is the default executor's (D291)
+- [x] Executor base: URL, auth block, header order with the overrides last, per-status retry, error parsing. A provider that names no fingerprint of its own leaves as the browser identity (`network.EdgeUserAgent`); a client identity header or an override is never replaced. The `baseUrls` fallback is the default executor's (D291)
 - [x]: `executor.Mux` (an unregistered name fails the call, a node uses `Default`), per-provider `transport` fields (`headers`, `urlSuffix`, `retry`, `quirks`, `reasoningInject`), `{accountId}` in the address (checked against `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, a bad one sends nothing), a model's `upstreamId` on the wire, `azure`, and 45 data files. Param rules for cerebras, mistral, groq, cloudflare-ai and the volcengine kimi cap are in `params.json`; the MiniMax pair drop `output_config`
 - [x]: the `codex` and `grok-cli` executors on `Default`, shared Responses shaping (`responses_body.go`: field allowlist rebuilt not edited, flat tools, `\p{` patterns stripped), the SSE peek with an idle bound, `/compact`, `Model.lite` and `levels`, the `inlineImages` quirk. The live-catalog guard is built; the `web_search` auto-injection is the one item still in the backlog
 - [x]: the `github` executor on `Default`, the Copilot token mint, `responsesUrl` and `messagesUrl` beside `baseUrl` (a model's `targetFormat` now picks the address as well as the codec), the GitHub device login, the `github` param rules

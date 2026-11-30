@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -15,6 +16,7 @@ import (
 	gatewaymedia "rllmx/app/gateway/media"
 	mediamux "rllmx/app/llm/media/mux"
 	"rllmx/app/llm/upstream"
+	"rllmx/app/platform/network"
 	"rllmx/app/store/analytics"
 	"rllmx/app/store/repository"
 	"rllmx/tests"
@@ -205,7 +207,9 @@ func (n nodeStore) List(context.Context, string) ([]repository.Node, error) {
 }
 
 func TestAnEmbeddingNodeIsServed(t *testing.T) {
+	var ua atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua.Store(r.Header.Get("User-Agent"))
 		if r.URL.Path != "/v1/embeddings" {
 			w.WriteHeader(404)
 			return
@@ -235,10 +239,15 @@ func TestAnEmbeddingNodeIsServed(t *testing.T) {
 	if out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
+	if got, _ := ua.Load().(string); got != network.EdgeUserAgent() {
+		t.Fatalf("the node call carried %q", got)
+	}
 }
 
 func TestARefusedKeyIsAnsweredAndRecorded(t *testing.T) {
+	var ua atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua.Store(r.Header.Get("User-Agent"))
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
@@ -267,6 +276,9 @@ func TestARefusedKeyIsAnsweredAndRecorded(t *testing.T) {
 	}
 	if row := sink.All(); len(row) != 1 || row[0].Status != http.StatusBadGateway || row[0].ErrorClass != "auth" {
 		t.Fatalf("%+v", row)
+	}
+	if got, _ := ua.Load().(string); got != network.EdgeUserAgent() {
+		t.Fatalf("the provider call carried %q", got)
 	}
 }
 

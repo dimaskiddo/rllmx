@@ -141,7 +141,9 @@ func NewClient(o Options) *nethttp.Client {
 	}
 	max := o.redirects()
 	return &nethttp.Client{
-		Transport: transport,
+		// Every call through this client that names no identity leaves as the
+		// browser rather than as the Go client.
+		Transport: namedTransport{next: transport},
 		CheckRedirect: func(req *nethttp.Request, via []*nethttp.Request) error {
 			// via holds the requests already made, so a limit of 3 refuses the
 			// fourth redirect.

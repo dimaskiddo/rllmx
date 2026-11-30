@@ -12,11 +12,11 @@ import (
 // wire format can be chosen for it.
 var ErrUnknownTarget = errors.New("pipeline: the provider does not serve this model")
 
-// liveFormat asks the provider which format a model is served in. The account
-// is not yet chosen, so the selector picks one the usual way; the catalog is the
-// same for every account of the provider.
+// liveFormat asks the provider which format a model is served in. The catalog is
+// the same for every account of the provider, so this pick must not spend a turn
+// of the rotation: the serving pick is the one that records the use.
 func (c *call) liveFormat(ctx context.Context, d destination) (string, Output, bool) {
-	sel, err := c.p.d.Selector.Select(ctx, account.Request{
+	sel, err := c.p.d.Selector.Peek(ctx, account.Request{
 		Provider: d.provider, Model: d.model, RequestedModel: c.requested, Hold: c.hold(d.provider, d.model),
 	})
 	if err != nil {

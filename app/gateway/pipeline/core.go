@@ -187,6 +187,22 @@ func (c *call) renamed(p sent) func(map[string]string) {
 // each call, so a retry on the next account never inherits another account's
 // names.
 func (c *call) send(ctx context.Context, conn repository.Connection, key string) (executor.Response, error) {
+	if c.p.d.Replay != nil && c.dest.format == translate.FormatKiro {
+		c.tctx.Replay = NewReplay(c.p.d.Replay, c.in.Caller.ID, conn.ID)
+	}
+	// A Kiro or CommandCode body carries the conversation id, which is bound to
+	// the account, so that body is written per attempt; every other format keeps
+	// the one body written before the account was known.
+	if c.dest.format == translate.FormatKiro || c.dest.format == translate.FormatCommandCode {
+		c.tctx.Session = c.session(conn)
+		if codec, ok := translate.Lookup(c.dest.format); ok {
+			// A failed rewrite leaves the body the first write produced, which is
+			// the same request with another conversation id.
+			if rebuild, err := c.writeBody(c.dest, codec); err == nil {
+				c.body = rebuild
+			}
+		}
+	}
 	p := c.prepare(conn)
 	c.tctx.ToolName = nil
 	if p.cloaked {
@@ -194,11 +210,8 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 		c.tctx.ToolName = func(n string) string { return translate.Uncloak(n, names, true) }
 	}
 	c.cloakedNames = p.names
-	// The conversation id is bound to the account, so the body a codec builds
-	// can only carry it once the account is known.
-	c.tctx.Session = p.session
-	if c.p.d.Replay != nil && c.dest.format == translate.FormatKiro {
-		c.tctx.Replay = NewReplay(c.p.d.Replay, c.in.Caller.ID, conn.ID)
+	if p.session != "" {
+		c.tctx.Session = p.session
 	}
 	req := executor.Request{
 		URL: p.url, Body: p.body, Stream: c.upStream, Entry: c.dest.entry,

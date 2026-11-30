@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"rllmx/app/llm/upstream"
+	"rllmx/app/platform/network"
 	"rllmx/tests"
 	"rllmx/tests/llm"
 )
@@ -107,6 +108,33 @@ func TestOverridesComeLastButNeverReplaceTheCredential(t *testing.T) {
 	}
 	if h.Get("Accept") != "application/x-custom" {
 		t.Fatalf("an override must win over Accept: %q", h.Get("Accept"))
+	}
+}
+
+// A provider with no identity of its own leaves as the browser. An operator's
+// own User-Agent wins, and a request that already names a client is never given
+// the browser value beside it.
+func TestAnUnnamedProviderLeavesAsTheBrowser(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{Body: `{}`}, tests.Reply{Body: `{}`}, tests.Reply{Body: `{}`})
+	seen := func(entry upstream.Entry, overrides map[string]string) string {
+		t.Helper()
+		resp, err := run(t, &Default{}, Request{URL: up.URL, Key: llm.Secret, Auth: llm.Bearer(), Entry: entry, Overrides: overrides})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		calls := up.Calls()
+		return calls[len(calls)-1].Header.Get("User-Agent")
+	}
+	if got := seen(upstream.Entry{}, nil); got != network.EdgeUserAgent() {
+		t.Fatalf("the provider call carried %q", got)
+	}
+	if got := seen(upstream.Entry{}, map[string]string{"User-Agent": "MyTool/1.0"}); got != "MyTool/1.0" {
+		t.Fatalf("the operator's value did not win: %q", got)
+	}
+	named := upstream.Entry{Transport: upstream.Transport{Headers: map[string]string{"originator": "codex_cli_rs"}}}
+	if got := seen(named, nil); got == network.EdgeUserAgent() {
+		t.Fatal("the browser identity was added beside a client identity")
 	}
 }
 

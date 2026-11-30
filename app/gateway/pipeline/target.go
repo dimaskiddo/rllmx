@@ -252,7 +252,7 @@ func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 	c.applySavers(ctx)
 	c.applySkills(ctx)
 	c.applyRulePrompts()
-	body, err := codec.WriteRequest(c.req, c.tctx)
+	body, err := c.writeBody(d, codec)
 	switch {
 	case errors.Is(err, translate.ErrImages):
 		return c.fail(http.StatusBadRequest, "invalid_request", "This model does not accept images"), false
@@ -262,8 +262,19 @@ func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 		// format so the client can pick another route; the cause stays out of it.
 		return c.fail(http.StatusBadRequest, "invalid_request", "This request cannot be written for "+text.CutBytes(text.StripControl(d.provider+"/"+d.model), 96)+" ("+text.CutBytes(text.StripControl(d.format), 32)+" format)"), false
 	}
-	c.body = translate.Finish(body, c.p.d.Caps.ParamRules(d.provider, d.model))
+	c.body = body
 	return Output{}, true
+}
+
+// writeBody writes the request the destination was built for and applies the
+// model's parameter rules. A format whose body carries the account-bound
+// conversation id is written again per attempt; the others keep the one body.
+func (c *call) writeBody(d destination, codec translate.Codec) ([]byte, error) {
+	body, err := codec.WriteRequest(c.req, c.tctx)
+	if err != nil {
+		return nil, err
+	}
+	return translate.Finish(body, c.p.d.Caps.ParamRules(d.provider, d.model)), nil
 }
 
 // needsInlineImages is true for the upstream formats that take no image URL.

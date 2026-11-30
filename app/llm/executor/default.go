@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"rllmx/app/llm/upstream"
+	"rllmx/app/platform/network"
 	"rllmx/app/platform/text"
 )
 
@@ -238,6 +239,12 @@ func Headers(h http.Header, req Request, auth *upstream.Auth) {
 		if v := req.Trace.Get(k); v != "" && !text.HasASCIIControl(v) {
 			h.Set(k, v)
 		}
+	}
+	// A provider with no fingerprint of its own is read as a browser rather than
+	// as this router's transport. A request that already names a client, or an
+	// operator override, keeps what it has.
+	if h.Get("User-Agent") == "" && !network.HasClientIdentity(h) {
+		h.Set("User-Agent", network.EdgeUserAgent())
 	}
 	for k, v := range req.Overrides {
 		if upstream.ReservedHeader(k) || !upstream.HeaderName(k) || text.HasASCIIControl(v) {

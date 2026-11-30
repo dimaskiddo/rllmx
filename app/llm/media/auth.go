@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"rllmx/app/llm/upstream"
+	"rllmx/app/platform/network"
 )
 
 // Auth puts the account's credential where the provider's config says it goes:
@@ -53,14 +54,28 @@ func canonicalHeader(name string) string {
 }
 
 // Headers is the provider's static headers plus the credential. query collects
-// what the provider takes in the address.
+// what the provider takes in the address. A provider with no identity of its
+// own is read as a browser; one that names a client keeps what it has.
 func Headers(r Request, query url.Values) map[string]string {
 	h := map[string]string{}
 	for k, v := range staticHeaders(r.Config) {
 		h[k] = v
 	}
 	Auth(r.Config, r.Credential, h, query)
+	if _, ok := h["User-Agent"]; !ok && !namesClient(h) {
+		h["User-Agent"] = network.EdgeUserAgent()
+	}
 	return h
+}
+
+// namesClient reports a header that already says which client is calling.
+func namesClient(h map[string]string) bool {
+	for name := range h {
+		if network.ClientIdentity(name) {
+			return true
+		}
+	}
+	return false
 }
 
 func staticHeaders(cfg *upstream.MediaConfig) map[string]string {

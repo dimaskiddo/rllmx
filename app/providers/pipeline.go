@@ -146,7 +146,7 @@ func CatalogGuard(h *HTTP, app foundation.Application) *catalog.Guard {
 		ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: -1, Allow: h.Upstream.Allow, BodyCap: -1,
 		Curves: h.Upstream.Curves,
 	})
-	return &catalog.Guard{Cache: cacheOrNil(app), Fetchers: catalog.Fetchers(h.Registry, client)}
+	return &catalog.Guard{Cache: cacheOrNil(app), Fetchers: catalog.Fetchers(h.Registry, client, h.Agents)}
 }
 
 // qoderKey reads the signing key the gateway's providers carry. It is public

@@ -161,6 +161,11 @@ func (c *Checker) doAccept(ctx context.Context, method, target, accept string, h
 		accept = "application/json"
 	}
 	req.Header.Set("Accept", accept)
+	// A provider with no identity of its own is read as a browser; one that
+	// names a client keeps what it has.
+	if req.Header.Get("User-Agent") == "" && !network.HasClientIdentity(req.Header) {
+		req.Header.Set("User-Agent", network.EdgeUserAgent())
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -417,10 +422,20 @@ func (c *Checker) CheckNode(ctx context.Context, n Node, key, model string, save
 	return c.checkOpenAI(ctx, base, key, model)
 }
 
-func bearer(key string) map[string]string { return map[string]string{"Authorization": "Bearer " + key} }
+// nodeHeaders is the credential a request to a user's node carries.
+func nodeHeaders(key string) map[string]string {
+	return map[string]string{"Authorization": "Bearer " + key}
+}
+
+func anthropicHeaders(key string) map[string]string {
+	h := nodeHeaders(key)
+	h["x-api-key"] = key
+	h["anthropic-version"] = "2023-06-01"
+	return h
+}
 
 func (c *Checker) checkOpenAI(ctx context.Context, base, key, model string) Result {
-	status, _, out := c.do(ctx, nethttp.MethodGet, base+"/models", bearer(key), nil)
+	status, _, out := c.do(ctx, nethttp.MethodGet, base+"/models", nodeHeaders(key), nil)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "models"}
 	}
@@ -431,7 +446,7 @@ func (c *Checker) checkOpenAI(ctx context.Context, base, key, model string) Resu
 		return Result{Outcome: judge(status, defaultBad), Method: "models"}
 	}
 	body, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": "ping"}}, "max_tokens": 1})
-	status, _, out = c.do(ctx, nethttp.MethodPost, base+"/chat/completions", bearer(key), body)
+	status, _, out = c.do(ctx, nethttp.MethodPost, base+"/chat/completions", nodeHeaders(key), body)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "chat"}
 	}
@@ -439,7 +454,7 @@ func (c *Checker) checkOpenAI(ctx context.Context, base, key, model string) Resu
 }
 
 func (c *Checker) checkAnthropic(ctx context.Context, base, key, model string, saved bool) Result {
-	h := map[string]string{"x-api-key": key, "anthropic-version": "2023-06-01", "Authorization": "Bearer " + key}
+	h := anthropicHeaders(key)
 	status, _, out := c.do(ctx, nethttp.MethodGet, base+"/models", h, nil)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "models"}
@@ -463,7 +478,7 @@ func (c *Checker) checkAnthropic(ctx context.Context, base, key, model string, s
 }
 
 func (c *Checker) checkEmbedding(ctx context.Context, base, key, model string) Result {
-	status, _, out := c.do(ctx, nethttp.MethodGet, base+"/models", bearer(key), nil)
+	status, _, out := c.do(ctx, nethttp.MethodGet, base+"/models", nodeHeaders(key), nil)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "models"}
 	}
@@ -475,7 +490,7 @@ func (c *Checker) checkEmbedding(ctx context.Context, base, key, model string) R
 		probe = "test"
 	}
 	body, _ := json.Marshal(map[string]any{"model": probe, "input": "ping"})
-	status, data, out := c.do(ctx, nethttp.MethodPost, base+"/embeddings", bearer(key), body)
+	status, data, out := c.do(ctx, nethttp.MethodPost, base+"/embeddings", nodeHeaders(key), body)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "embeddings"}
 	}
@@ -520,9 +535,9 @@ func (c *Checker) ListNodeModels(ctx context.Context, n Node, key string) ([]Mod
 	if base == "" {
 		return nil, OutcomeNotFound
 	}
-	h := bearer(key)
+	h := nodeHeaders(key)
 	if n.Type == upstream.NodeTypeAnthropic {
-		h = map[string]string{"x-api-key": key, "anthropic-version": "2023-06-01", "Authorization": "Bearer " + key}
+		h = anthropicHeaders(key)
 	}
 	status, data, out := c.do(ctx, nethttp.MethodGet, base+"/models", h, nil)
 	if out != OutcomeValid {

@@ -46,7 +46,7 @@ flowchart TD
 3. Apply the provider thinking override and the upstream model id.
 4. Decide streaming: the client's `stream`, unless the provider forces streaming or the model is an image model. `Accept: application/json` (without `text/event-stream`) turns off a stream the format starts by default (Ollama) when the body has no `stream` field; an explicit `stream: true` and a Gemini URL action are never overridden.
 5. **Native passthrough** when client and provider speak the same native dialect (Claude Code to Anthropic, Gemini CLI, Antigravity, Codex). The client tool is read from headers only (user agent, `x-app`, `originator`,.) and never trusted for access. A native client keeps its own shape; every Claude-format body still gets the cleanup Anthropic needs.
-6. Otherwise strip modalities the model cannot read, prefetch remote images, translate.
+6. Otherwise strip modalities the model cannot read, prefetch remote images, translate. The body is written once per request; Kiro and CommandCode carry the account-bound conversation id inside it, so their body is written again for each account the call tries.
 7. De-duplicate tools; run token savers, then the skill routers (fail open, with a bypass header for each).
 8. `Executor.Execute`. On 401 or 403, refresh credentials (up to three tries), persist them, run once more.
 9. Non-OK upstream: parse the error and return it to the account loop. OK: stream it, convert SSE to JSON, or translate a non-stream body. An OK answer whose type is HTML, or is neither a stream nor JSON on a streaming call, is a 502 in the client's shape with the page title; nothing is locked or cleared.
@@ -81,7 +81,7 @@ flowchart TD
 |---|---|---|---|
 | Guard (key, session, loopback) | `dashboardGuard.js`, `sse/services/auth.js` | `app/http`, `app/access/auth` | done |
 | Key access restriction | `sse/services/keyAccess.js` | `app/access` | done (enforced per request; D325 is retired) |
-| Session identity | `utils/sessionManager.js` | `app/gateway/conversation` | done (client-named id by reference priority, else opening assistant text, else per connection, two-hour life; `Bound` keyed hash; the pipeline reads it, once an account is chosen: the Claude user id and session header, and a keyed hash for Codex's `session_id`; continuity store) |
+| Session identity | `utils/sessionManager.js` | `app/gateway/conversation` | done (client-named id by reference priority, else opening assistant text, else per connection, two-hour life; `Bound` keyed hash; the pipeline reads it, once an account is chosen: the Claude user id and session header, a keyed hash for Codex's `session_id`, and the body's own field for Kiro's `conversationId` and CommandCode's `threadId`; continuity store) |
 | Bypass (warmup, title) | `utils/bypassHandler.js` | `app/gateway/pipeline` | done |
 | Capability detection (current-turn needs: vision, pdf, audio, video) | `services/combo.js` (`detectRequiredCapabilities`) | `app/llm/translate` | done (`DetectNeeds`, `Needs.Met`; the combo order reads them) |
 | Capacity adapter (fallback pools per capability) | `services/capacityAdapter.js` | `app/gateway/combo`, `app/gateway/pipeline` | done (D337 retired; the reference's history trim for an adapter model is not built) |

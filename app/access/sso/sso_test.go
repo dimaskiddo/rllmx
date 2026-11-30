@@ -5,6 +5,7 @@ import (
 	"errors"
 	nethttp "net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"testing"
 	"time"
@@ -322,6 +323,32 @@ func newTestServer(t *testing.T, h nethttp.Handler) string {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// The identity provider sees a browser, not this router's transport: this is
+// the one client OpenID Connect and the SAML settings share. The client is
+// built on a plain http.Client here, so the test reads the header builder.
+func TestTheIdentityProviderClientCarriesTheBrowserUserAgent(t *testing.T) {
+	var seen string
+	srv := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		seen = r.Header.Get("User-Agent")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := &Client{http: srv.Client()}
+	var out map[string]any
+	if err := c.GetJSON(context.Background(), srv.URL+"/discovery", &out); err != nil {
+		t.Fatal(err)
+	}
+	if seen != network.EdgeUserAgent() {
+		t.Fatalf("the discovery read carried %q", seen)
+	}
+	if err := c.PostForm(context.Background(), srv.URL+"/token", neturl.Values{"grant_type": {"authorization_code"}}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if seen != network.EdgeUserAgent() {
+		t.Fatalf("the token exchange carried %q", seen)
+	}
 }
 
 func TestShortHashNamesNoValue(t *testing.T) {

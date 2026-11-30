@@ -104,7 +104,7 @@ func livePrompt(r media.Request) string {
 
 func liveRun(ctx context.Context, r media.Request, target string, setup []byte) (string, error) {
 	guard := network.NewDialer(r.Network.ConnectTimeout, r.Network.Allow)
-	conn, err := websocket.Dial(ctx, target, nil, websocket.Options{
+	conn, err := websocket.Dial(ctx, target, http.Header{"User-Agent": {network.EdgeUserAgent()}}, websocket.Options{
 		Dial: guard.DialContext, TLSConfig: network.NewTransport(r.Network).TLSClientConfig, Timeout: r.Network.ConnectTimeout,
 	})
 	if err != nil {

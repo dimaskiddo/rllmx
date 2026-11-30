@@ -72,6 +72,11 @@ func (c *Client) PostForm(ctx context.Context, target string, form url.Values, o
 
 // do runs one request and decodes a bounded JSON answer.
 func (c *Client) do(req *nethttp.Request, out any) error {
+	// This client is the one the SAML settings path shares; SAML itself issues
+	// no outbound call, because the identity provider is reached by the browser.
+	if req.Header.Get("User-Agent") == "" && !network.HasClientIdentity(req.Header) {
+		req.Header.Set("User-Agent", network.EdgeUserAgent())
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return ErrUnreachable

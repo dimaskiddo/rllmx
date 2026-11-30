@@ -9,7 +9,7 @@ Status words: **built** (implemented and tested; a design document marked `unver
 | Area | Status |
 |---|---|
 | HTTP server, routing, guard, CORS, deadlines, body limits | built |
-| Configuration, logging with redaction, scheduled maintenance (configurable crons, daily vacuum on SQLite, agent CLI versions refreshed from npm and the Edge user agent refreshed from Microsoft's Stable feed), and timestamps stored in the server's zone with its offset | built |
+| Configuration, logging with redaction, scheduled maintenance (configurable crons, daily vacuum on SQLite, agent CLI versions refreshed from npm and the Edge user agent refreshed from Microsoft's Stable feed, carried by every outbound call that names no identity of its own), and timestamps stored in the server's zone with its offset | built |
 | Password login, dashboard sessions, API keys | built |
 | CAPTCHA on the password form: Cloudflare Turnstile or Google reCAPTCHA v2, remote callers only, local callers exempt | built |
 | OIDC and SAML single sign-on, with the provider's full name stored and refreshed at each sign-in | built |

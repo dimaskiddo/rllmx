@@ -135,6 +135,13 @@ func instant(time.Duration) <-chan time.Time {
 
 func newRig(t *testing.T, steps ...tests.Reply) *rig {
 	t.Helper()
+	return newRigWith(t, "", steps...)
+}
+
+// newRigWith builds a rig whose account selector reads the given settings
+// document, so a test can choose a strategy without a dashboard write.
+func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
+	t.Helper()
 	up := tests.NewUpstream(t, steps...)
 	st := store.Migrated(t)
 	ctx := context.Background()
@@ -207,7 +214,20 @@ func newRig(t *testing.T, steps ...tests.Reply) *rig {
 	cur := `{"id":"cur","category":"oauth","display":{"name":"CU"},"executor":"cursor","forceStream":true,` +
 		`"transport":{"baseUrl":"` + up.URL + `/agent.v1.AgentService/Run","format":"cursor"},` +
 		`"models":[{"id":"claude-4.5-sonnet"}]}`
+	zex := `{"id":"zed","category":"apikey","display":{"name":"Z"},"executor":"zed",` +
+		`"transport":{"baseUrl":"` + up.URL + `/chat/completions","format":"openai"},` +
+		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"zm"}]}`
+	// The body is written before the executor runs, so this entry names the
+	// format and leaves the send to Default: the Kiro transport itself reaches a
+	// real AWS host when a test does not script one.
+	kir := `{"id":"kir","category":"apikey","display":{"name":"K"},` +
+		`"transport":{"baseUrl":"` + up.URL + `/chat/completions","format":"kiro"},` +
+		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"km"}]}`
+	cmd := `{"id":"cmd","category":"apikey","display":{"name":"CC"},"executor":"commandcode",` +
+		`"transport":{"baseUrl":"` + up.URL + `/chat/completions","format":"commandcode"},` +
+		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"ccm"}]}`
 	reg, err := upstream.Load(fstest.MapFS{
+		"data/zed.json": {Data: []byte(zex)}, "data/kir.json": {Data: []byte(kir)}, "data/cmd.json": {Data: []byte(cmd)},
 		"data/cur.json": {Data: []byte(cur)},
 		"data/kim.json": {Data: []byte(kim)}, "data/mus.json": {Data: []byte(mus)}, "data/kc.json": {Data: []byte(kc)}, "data/lane.json": {Data: []byte(lane)}, "data/qwn.json": {Data: []byte(qwn)},
 		"data/cop.json": {Data: []byte(cop)}, "data/cln.json": {Data: []byte(cln)}, "data/glb.json": {Data: []byte(glb)},
@@ -240,9 +260,10 @@ func newRig(t *testing.T, steps ...tests.Reply) *rig {
 	flg := &flightSpy{}
 	p, err := New(Deps{
 		Resolver: &routing.Resolver{Registry: reg, Snapshot: routing.NewSnapshot(source{}, nil)},
-		Selector: account.NewSelector(account.SelectorOptions{Conns: st.Connections(), Settings: tests.Settings{}, Log: log}),
+		Selector: account.NewSelector(account.SelectorOptions{Conns: st.Connections(), Settings: tests.Settings{JSON: settingsJSON}, Log: log}),
 		Reporter: rep,
 		Executor: mux.New(&executor.Default{Client: http.DefaultClient, Sleep: instant}, mux.Options{}),
+		Targets:  targets{},
 		Nodes:    st.Nodes(), Registry: reg, Caps: caps, Prices: table, Usage: rows, Health: hlt, Inflight: flg,
 		Timers: stream.Timers{FirstChunk: 300 * time.Millisecond, Stall: 300 * time.Millisecond, UsageWait: 50 * time.Millisecond},
 		Log:    log,

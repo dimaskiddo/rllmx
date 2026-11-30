@@ -385,6 +385,52 @@ func TestNodeModelListShapesAndCaps(t *testing.T) {
 	}
 }
 
+// A node is read as a browser: the model list and the check name no transport
+// of this program.
+func TestANodeModelListCarriesTheBrowserUserAgent(t *testing.T) {
+	var ua atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua.Store(r.Header.Get("User-Agent"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"m1"}]}`))
+	}))
+	defer srv.Close()
+	for _, typ := range []string{upstream.NodeTypeOpenAI, upstream.NodeTypeAnthropic} {
+		if _, out := loopbackChecker(t).ListNodeModels(context.Background(), Node{Type: typ, BaseURL: srv.URL}, "k"); out != OutcomeValid {
+			t.Fatalf("%s: outcome %d", typ, out)
+		}
+		if got, _ := ua.Load().(string); got != network.EdgeUserAgent() {
+			t.Fatalf("%s: the call carried %q", typ, got)
+		}
+	}
+}
+
+// A registry check is a provider call with no identity of its own, so it leaves
+// as the browser; an entry that names its own agent keeps that value. The
+// checker is built on a plain client here, so the header builder is what the
+// test reads, not the transport's own default.
+func TestARegistryCheckCarriesTheBrowserUserAgent(t *testing.T) {
+	var ua atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua.Store(r.Header.Get("User-Agent"))
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	ck := &Checker{client: srv.Client(), cap: 1 << 20}
+	bearer := &upstream.Auth{Scheme: "bearer", Header: "Authorization"}
+	if got := ck.CheckRegistry(context.Background(), entryFor(srv.URL, bearer), "k"); got.Outcome != OutcomeValid {
+		t.Fatalf("outcome %d", got.Outcome)
+	}
+	if got, _ := ua.Load().(string); got != network.EdgeUserAgent() {
+		t.Fatalf("the check carried %q", got)
+	}
+	named := &upstream.Auth{Scheme: "bearer", Header: "Authorization", Headers: map[string]string{"User-Agent": "Vendor/1.0"}}
+	ck.CheckRegistry(context.Background(), entryFor(srv.URL, named), "k")
+	if got, _ := ua.Load().(string); got != "Vendor/1.0" {
+		t.Fatalf("the provider's own agent did not win: %q", got)
+	}
+}
+
 func TestAHopFromHTTPToHTTPSOnTheSameHostAndPortIsAnotherAddress(t *testing.T) {
 	// The shared client only refuses an https-to-http downgrade. The upgrade is
 	// still another scheme, and a typed key must not follow it.

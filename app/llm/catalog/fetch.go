@@ -13,8 +13,9 @@ import (
 
 // Fetchers builds the per-provider list readers from the registry and the one
 // HTTP client every outbound call shares. A provider the map omits is always
-// undetermined: its list is not read here.
-func Fetchers(reg *upstream.Registry, client *http.Client) map[string]Fetcher {
+// undetermined: its list is not read here. A fetcher that names a client
+// identity sends that client's user agent with it.
+func Fetchers(reg *upstream.Registry, client *http.Client, agents *upstream.Agents) map[string]Fetcher {
 	out := map[string]Fetcher{}
 	if reg == nil || client == nil {
 		return out
@@ -26,7 +27,7 @@ func Fetchers(reg *upstream.Registry, client *http.Client) map[string]Fetcher {
 		out["kiro-social"] = kiroFetcher(e, client)
 	}
 	if e, ok := reg.ByID("codex"); ok {
-		out["codex"] = codexFetcher(e, client)
+		out["codex"] = codexFetcher(e, client, agents)
 	}
 	if e, ok := reg.ByID("cursor"); ok {
 		out["cursor"] = cursorFetcher(e, client)
@@ -67,14 +68,18 @@ func kiroFetcher(e upstream.Entry, client *http.Client) Fetcher {
 }
 
 // codexFetcher reads the Codex backend's model list.
-func codexFetcher(e upstream.Entry, client *http.Client) Fetcher {
+func codexFetcher(e upstream.Entry, client *http.Client, agents *upstream.Agents) Fetcher {
 	return func(ctx context.Context, conn repository.Connection) ([]string, error) {
 		token := credential(conn)
 		if token == "" {
 			return nil, ErrNoCatalog
 		}
 		url := joinURL(e.Transport.BaseURL, "/models")
-		raw, err := readGet(ctx, client, url, token, map[string]string{"originator": "codex_cli_rs"})
+		// The originator names the client, so the request carries that client's
+		// user agent at the live version rather than another one beside it.
+		raw, err := readGet(ctx, client, url, token, map[string]string{
+			"originator": "codex_cli_rs", "User-Agent": "codex_cli_rs/" + agents.Version("codex"),
+		})
 		if err != nil {
 			return nil, err
 		}

@@ -139,6 +139,18 @@ func TestProbeFailsWhenNothingListens(t *testing.T) {
 	}
 }
 
+// base unwraps the identity transport every guarded client carries, so a test
+// can read the transport's own settings.
+func base(rt nethttp.RoundTripper) nethttp.RoundTripper {
+	for {
+		u, ok := rt.(interface{ Unwrap() nethttp.RoundTripper })
+		if !ok {
+			return rt
+		}
+		rt = u.Unwrap()
+	}
+}
+
 // net/http never proxies a loopback target, so a live request to a test server
 // cannot show whether the proxy variables are read. The transport is checked
 // instead: it must have no proxy function at all, and a request to a name that
@@ -147,7 +159,7 @@ func TestProbeClientIgnoresTheProxyEnvironment(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://proxy.invalid:3128")
 	t.Setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
 	t.Setenv("ALL_PROXY", "http://proxy.invalid:3128")
-	tr, ok := probeClient(HealthTarget{}).Transport.(*nethttp.Transport)
+	tr, ok := base(probeClient(HealthTarget{}).Transport).(*nethttp.Transport)
 	if !ok || tr.Proxy != nil {
 		t.Fatal("the probe transport has a proxy function")
 	}
@@ -159,7 +171,7 @@ func TestProbeClientIgnoresTheProxyEnvironment(t *testing.T) {
 
 func TestProbeClientKeepsNoConnectionAndLimitsRedirects(t *testing.T) {
 	c := probeClient(HealthTarget{URL: "http://127.0.0.1:1/api/health"})
-	if !c.Transport.(*nethttp.Transport).DisableKeepAlives {
+	if !base(c.Transport).(*nethttp.Transport).DisableKeepAlives {
 		t.Error("a one-shot check must not leave an idle connection behind")
 	}
 	req, _ := nethttp.NewRequest(nethttp.MethodGet, "http://127.0.0.1:1/x", nil)
