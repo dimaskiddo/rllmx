@@ -86,10 +86,8 @@ func (c Codec) WriteRequest(r *translate.Request, ctx *translate.Ctx) ([]byte, e
 	if tools := commandCodeTools(r.Tools); tools != nil {
 		params["tools"] = tools
 	}
-	// The upstream takes the client's own effort word, which the hub kept as the
-	// resolved level; a budget is not an effort and sends nothing.
-	if r.Thinking.Mode == "level" && r.Thinking.Level != "" {
-		params["reasoning_effort"] = r.Thinking.Level
+	if effort := commandCodeEffort(r.Thinking, ctx); effort != "" {
+		params["reasoning_effort"] = effort
 	}
 	body := translate.Obj{
 		"threadId":       commandCodeThread(r, ctx),
@@ -105,6 +103,24 @@ func (c Codec) WriteRequest(r *translate.Request, ctx *translate.Ctx) ([]byte, e
 		"params": params,
 	}
 	return json.Marshal(body)
+}
+
+// commandCodeEffort is the effort word the upstream reads, empty when none goes
+// out. A model that requires an effort is sent the first level it serves when
+// the request decided nothing, and every level is held to what it serves; a
+// budget is not an effort and sends nothing.
+func commandCodeEffort(th translate.Thinking, c *translate.Ctx) string {
+	level := ""
+	if th.Mode == "level" {
+		level = th.Level
+	}
+	if c == nil || !c.Caps.ThinkingRequired || len(c.Levels) == 0 {
+		return level
+	}
+	if level == "" {
+		return c.Levels[0]
+	}
+	return translate.ClampLevel(level, c.Levels)
 }
 
 // commandCodeThread is the conversation's id, made UUID-shaped from the keyed

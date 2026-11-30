@@ -448,18 +448,34 @@ func TestAComboThatFailsEverywhereAnswersAFailureNotASuccess(t *testing.T) {
 func TestAComboReturningAnEarlierRefusalNamesThatMember(t *testing.T) {
 	// The first member refuses the request (kept as the answer), the second
 	// fails as a fallback: the row must name the member whose failure answers,
-	// not the one tried after it.
+	// not the one tried after it, nor that one's account.
 	r := comboRig(t, []string{"forced/fm", "wire/short"},
 		tests.Reply{Status: 400, Body: `{"error":{"message":"bad"}}`},
 		tests.Reply{Status: 429, Body: `{"error":{"message":"slow down"}}`})
-	r.conn("forced", "k1")
+	forced := r.conn("forced", "k1")
 	r.conn("wire", "k3")
 	out, _ := r.do("/v1/chat/completions", comboAsk)
 	if out.Status < 400 {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
-	if row := r.last(); row.Provider != "forced" || row.Model != "fm" {
-		t.Fatalf("the row names the member tried after the answer: %+v", row)
+	if row := r.last(); row.Provider != "forced" || row.Model != "fm" || row.ConnectionID != forced.ID {
+		t.Fatalf("the row names the member tried after the answer or its account: %+v", row)
+	}
+}
+
+func TestAComboMemberWithNoAccountNamesNoAccount(t *testing.T) {
+	// The first member reaches an account and fails; the second has none to
+	// reach, so its answer must not carry the first member's account.
+	r := comboRig(t, []string{"forced/fm", "nowhere/gpt-x"},
+		tests.Reply{Status: 429, Body: `{"error":{"message":"slow down"}}`})
+	r.conn("forced", "k1")
+	out, _ := r.do("/v1/chat/completions", comboAsk)
+	if out.Status != http.StatusNotFound {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	row := r.last()
+	if row.Provider != "nowhere" || row.ConnectionID != "" {
+		t.Fatalf("the row is not the bare refusal of the member that had no account: %+v", row)
 	}
 }
 

@@ -687,9 +687,9 @@ func (c *ProvidersController) SetOverrides(ctx contractshttp.Context) contractsh
 }
 
 // canonical turns an id or alias into the registry id; a node id is its own.
-// thinkingLevels are the levels the provider page offers. Anything else is
+// thinkingLevels are the modes the provider page offers. Anything else is
 // refused, so a stored value always means one an upstream writer can send.
-var thinkingLevels = map[string]bool{"minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
+var thinkingLevels = map[string]bool{"none": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
 
 // SetThinking answers PUT /api/providers/{id}/thinking: it fixes one provider's
 // thinking level, or clears it with an empty level. The entry is written alone,

@@ -6,6 +6,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"rllmx/app/llm/routing"
 	"rllmx/app/llm/translate"
 	"rllmx/app/store/document"
 	"rllmx/tests"
@@ -13,25 +14,38 @@ import (
 
 func TestProviderThinkingReadsOnlyTheLevelsThePageWrites(t *testing.T) {
 	for name, tc := range map[string]struct {
-		row, provider, want string
+		row, provider, want, mode string
 	}{
-		"high":                 {`{"providerThinking":{"p":{"mode":"high"}}}`, "p", "high"},
-		"max":                  {`{"providerThinking":{"p":{"mode":"max"}}}`, "p", "max"},
-		"another provider":     {`{"providerThinking":{"p":{"mode":"high"}}}`, "q", ""},
-		"imported on":          {`{"providerThinking":{"p":{"mode":"on"}}}`, "p", ""},
-		"imported off":         {`{"providerThinking":{"p":{"mode":"off"}}}`, "p", ""},
-		"imported thinking":    {`{"providerThinking":{"p":{"mode":"thinking"}}}`, "p", ""},
-		"auto":                 {`{"providerThinking":{"p":{"mode":"auto"}}}`, "p", ""},
-		"ultra is not offered": {`{"providerThinking":{"p":{"mode":"ultra"}}}`, "p", ""},
-		"no mode":              {`{"providerThinking":{"p":{}}}`, "p", ""},
-		"not an object":        {`{"providerThinking":"high"}`, "p", ""},
-		"missing":              {`{}`, "p", ""},
-		"dotted id":            {`{"providerThinking":{"a.b":{"mode":"low"}}}`, "a.b", "low"},
+		"high":                 {row: `{"providerThinking":{"p":{"mode":"high"}}}`, provider: "p", want: "high"},
+		"max":                  {row: `{"providerThinking":{"p":{"mode":"max"}}}`, provider: "p", want: "max"},
+		"none":                 {row: `{"providerThinking":{"p":{"mode":"none"}}}`, provider: "p", mode: "none"},
+		"another provider":     {row: `{"providerThinking":{"p":{"mode":"high"}}}`, provider: "q"},
+		"imported on":          {row: `{"providerThinking":{"p":{"mode":"on"}}}`, provider: "p"},
+		"imported off":         {row: `{"providerThinking":{"p":{"mode":"off"}}}`, provider: "p"},
+		"imported thinking":    {row: `{"providerThinking":{"p":{"mode":"thinking"}}}`, provider: "p"},
+		"auto":                 {row: `{"providerThinking":{"p":{"mode":"auto"}}}`, provider: "p"},
+		"ultra is not offered": {row: `{"providerThinking":{"p":{"mode":"ultra"}}}`, provider: "p"},
+		"no mode":              {row: `{"providerThinking":{"p":{}}}`, provider: "p"},
+		"not an object":        {row: `{"providerThinking":"high"}`, provider: "p"},
+		"missing":              {row: `{}`, provider: "p"},
+		"dotted id":            {row: `{"providerThinking":{"a.b":{"mode":"low"}}}`, provider: "a.b", want: "low"},
 	} {
 		got := providerThinking(document.From(tc.row), tc.provider)
-		if got.Level != tc.want || (tc.want != "" && got.Mode != "level") || (tc.want == "" && got.Set()) {
-			t.Errorf("%s: %+v, want level %q", name, got, tc.want)
+		if got.Level != tc.want || (tc.mode != "" && got.Mode != tc.mode) ||
+			(tc.mode == "" && tc.want != "" && got.Mode != "level") || (tc.want == "" && tc.mode == "" && got.Set()) {
+			t.Errorf("%s: %+v, want mode %q level %q", name, got, tc.mode, tc.want)
 		}
+	}
+}
+
+func TestAProviderSetToNoneTurnsThinkingOff(t *testing.T) {
+	r := overrideRig(t, `{"providerThinking":{"cbn":{"mode":"none"}}}`)
+	c := &call{p: r.p, req: &translate.Request{Thinking: translate.Thinking{Mode: "level", Level: "high"}}}
+	caps := r.p.d.Caps.For("cbn", "gpt-5-cb")
+	levels := r.p.d.Caps.Levels("cbn", "gpt-5-cb", nil)
+	got := c.resolveThinking(t.Context(), destination{provider: "cbn", model: "gpt-5-cb"}, routing.Thinking{}, caps, levels)
+	if got != (translate.Thinking{Mode: "none"}) {
+		t.Errorf("thinking %+v, want none with no level", got)
 	}
 }
 

@@ -1088,6 +1088,19 @@
       }
     },
     {
+      "provider": "commandcode",
+      "pattern": "deepseek-v4.1-flash",
+      "set": {
+        "vision": true,
+        "reasoning": true,
+        "thinkingFormat": "deepseek",
+        "thinkingCanDisable": false,
+        "thinkingRequired": true,
+        "contextWindow": 1000000,
+        "maxOutput": 384000
+      }
+    },
+    {
       "pattern": "*deepseek-v4.*",
       "set": {
         "vision": true,

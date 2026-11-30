@@ -109,6 +109,7 @@
       <div class="rl-inline">
         <select class="form-select form-select-sm" x-show="canThink()" x-bind:aria-label="label('provider.thinking')" x-tip="provider.thinkingHint" x-on:change="setThinking($event)">
           <option value="" x-bind:selected="thinking === ''" x-t="provider.thinkingAuto"></option>
+          <option value="none" x-bind:selected="thinking === 'none'" x-t="provider.thinkingNone"></option>
           <option value="minimal" x-bind:selected="thinking === 'minimal'" x-t="provider.thinkingMinimal"></option>
           <option value="low" x-bind:selected="thinking === 'low'" x-t="provider.thinkingLow"></option>
           <option value="medium" x-bind:selected="thinking === 'medium'" x-t="provider.thinkingMedium"></option>

@@ -11,9 +11,9 @@ import (
 	"rllmx/app/store/document"
 )
 
-// overrideLevels are the only levels the provider page writes. A stored value
+// overrideLevels are the only modes the provider page writes. A stored value
 // outside them, an imported "thinking" or "on" for one, is no override.
-var overrideLevels = map[string]bool{"minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
+var overrideLevels = map[string]bool{"none": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
 
 // providerThinking reads the level the operator fixed for one provider. The
 // object is walked rather than indexed so a provider id needs no escaping.
@@ -33,6 +33,9 @@ func providerThinking(doc document.Doc, provider string) translate.Thinking {
 	if !overrideLevels[level] {
 		return translate.Thinking{}
 	}
+	if level == "none" {
+		return translate.Thinking{Mode: "none"}
+	}
 	return translate.Thinking{Mode: "level", Level: level}
 }
 
@@ -48,7 +51,7 @@ func (c *call) thinkingOverride(ctx context.Context, dest destination, levels []
 		return translate.Thinking{}
 	}
 	th := providerThinking(doc, dest.provider)
-	if th.Set() {
+	if th.Mode == "level" {
 		th.Level = translate.ClampLevel(th.Level, levels)
 	}
 	return th

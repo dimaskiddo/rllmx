@@ -83,6 +83,9 @@ async function resolve(path) {
 
 async function render() {
   const seq = ++renderSeq;
+  // The view being replaced must not keep a title watcher alive.
+  titleWatch?.disconnect();
+  titleWatch = null;
   const path = location.pathname;
   let route;
   try {
@@ -135,12 +138,32 @@ async function render() {
   window.Alpine.initTree(view);
   // The directives write the heading text on the next tick; read it after.
   window.Alpine.nextTick(() => {
-    const heading = view.querySelector("h1");
-    document.title = (heading ? heading.textContent + " · " : "") + "Router-LLM";
+    followTitle(view);
     if (announce) {
       view.focus({ preventScroll: true });
     }
   });
+}
+
+// titleWatch follows the heading of the view on screen.
+let titleWatch = null;
+
+// followTitle names the tab after the view's heading. A heading filled from
+// data that arrives after the mount — a provider's display name — changes on a
+// later tick, so the tab follows it until the next render.
+function followTitle(view) {
+  titleWatch?.disconnect();
+  titleWatch = null;
+  const heading = view.querySelector("h1");
+  const set = () => {
+    const name = heading ? heading.textContent.trim() : "";
+    document.title = (name ? name + " · " : "") + "Router-LLM";
+  };
+  set();
+  if (heading) {
+    titleWatch = new MutationObserver(set);
+    titleWatch.observe(heading, { childList: true, characterData: true, subtree: true });
+  }
 }
 
 export function startRouter() {

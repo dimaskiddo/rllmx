@@ -103,7 +103,7 @@ func (c *call) walkCombo(ctx context.Context, order []routing.Member) Output {
 		if out.Status == 0 {
 			out = c.upstreamFail(fail)
 		}
-		last = &comboFailure{out: out, class: c.errClass, member: m}
+		last = &comboFailure{out: out, class: c.errClass, connect: c.row.ConnectionID, member: m}
 		if fail.expired || fail.gated {
 			continue
 		}
@@ -149,18 +149,22 @@ func (c *call) settleRetry(ctx context.Context, fail *accountFail, out Output, l
 	return out, lastMember
 }
 
-// comboFailure is a member's answer and the error class its row would carry.
+// comboFailure is a member's answer, the error class its row would carry and
+// the account that answer reached.
 type comboFailure struct {
-	out    Output
-	class  string
-	member routing.Member
+	out     Output
+	class   string
+	connect string
+	member  routing.Member
 }
 
-// settle answers with a failure and gives the row its class and the member
-// whose failure it is, not the class of a member tried after it.
+// settle answers with a failure and gives the row its class, the member whose
+// failure it is and that member's account, not what a member tried after it
+// left behind.
 func (c *call) settle(f *comboFailure) Output {
 	c.errClass = f.class
 	c.row.Provider, c.row.Model = f.member.Provider, f.member.Model
+	c.row.ConnectionID = f.connect
 	return f.out
 }
 
@@ -168,8 +172,9 @@ func (c *call) settle(f *comboFailure) Output {
 // translate context and its own destination. An empty answer counts as a failure
 // for the caller to move past.
 func (c *call) comboMember(ctx context.Context, m routing.Member, shape func(*translate.Request)) (Output, *accountFail) {
-	// What an earlier member left in the row's status fields is not this one's.
-	c.errClass, c.rowStatus = "", 0
+	// What an earlier member left in the row's status fields and account is not
+	// this one's.
+	c.errClass, c.rowStatus, c.row.ConnectionID = "", 0, ""
 	t, err := c.p.d.Resolver.Resolve(ctx, m.Provider+"/"+m.Model)
 	if err != nil {
 		return Output{}, &accountFail{status: http.StatusBadGateway, text: "The combo member cannot be resolved"}

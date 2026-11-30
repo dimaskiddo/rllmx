@@ -46,6 +46,10 @@ type Capability struct {
 	// to follow the transport format.
 	ThinkingFormat string `json:"thinkingFormat,omitempty"`
 	ThinkingCanOff bool   `json:"thinkingCanDisable"`
+	// ThinkingRequired is true for an upstream that refuses a call carrying no
+	// effort: a request that decided nothing is asked for the first level the
+	// model serves instead of no effort at all.
+	ThinkingRequired bool `json:"thinkingRequired,omitempty"`
 	// ThinkingEffortSupported is set for a zai-format model that reads a
 	// reasoning_effort level beside its thinking switch.
 	ThinkingEffortSupported bool     `json:"thinkingEffortSupported,omitempty"`

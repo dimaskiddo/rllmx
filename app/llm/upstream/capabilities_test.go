@@ -325,6 +325,34 @@ func TestKimiK31IsAMillionTokenReasoningModelThatCannotSwitchThinkingOff(t *test
 	}
 }
 
+func TestCommandCodeDeepSeekV41FlashAlwaysThinksFromLow(t *testing.T) {
+	c := caps(t)
+	for _, model := range []string{"deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash"} {
+		cp := c.For("commandcode", model)
+		if !cp.Reasoning || cp.ThinkingCanOff || !cp.ThinkingRequired {
+			t.Errorf("%s: %+v", model, cp)
+		}
+		if got := c.Levels("commandcode", model, nil); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max"}) {
+			t.Errorf("%s levels: %v", model, got)
+		}
+	}
+	// The rows that were there before keep their answers: another lane serving the
+	// same id, the -fast variant, and another Command Code model that cannot
+	// switch thinking off but is not marked as requiring an effort.
+	if cp := c.For("opencode-go", "deepseek-v4.1-flash"); !cp.ThinkingCanOff || cp.ThinkingRequired {
+		t.Errorf("opencode-go: %+v", cp)
+	}
+	if cp := c.For("commandcode", "deepseek/deepseek-v4.1-flash-fast"); !cp.ThinkingCanOff || cp.ThinkingRequired {
+		t.Errorf("-fast: %+v", cp)
+	}
+	if cp := c.For("commandcode", "xiaomi/mimo-v2.5-pro"); cp.ThinkingCanOff || cp.ThinkingRequired {
+		t.Errorf("mimo: %+v", cp)
+	}
+	if cp := c.For("commandcode", "zai-org/GLM-5.2"); cp.ThinkingRequired {
+		t.Errorf("glm: %+v", cp)
+	}
+}
+
 func TestTheNewCatalogRowsCarryTheirLimits(t *testing.T) {
 	c := caps(t)
 	if cp := c.For("nvidia", "nvidia/nemotron-3-ultra-550b-a55b"); !cp.Tools || cp.ContextWindow != 1000000 || cp.MaxOutput != 8192 {

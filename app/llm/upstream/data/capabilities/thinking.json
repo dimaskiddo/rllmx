@@ -230,6 +230,17 @@
       ]
     },
     {
+      "provider": "commandcode",
+      "pattern": "deepseek-v4.1-flash",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
       "provider": "minimax-code",
       "pattern": "MiniMax-M3.1*",
       "levels": [

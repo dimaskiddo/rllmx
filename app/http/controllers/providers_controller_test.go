@@ -490,7 +490,7 @@ func TestAMaskedValueSentBackNeverReplacesAStoredSecret(t *testing.T) {
 
 func TestAThinkingLevelIsStoredPerProviderAndRefusesAnythingElse(t *testing.T) {
 	m := newMgmtRig(t)
-	for _, level := range []string{"none", "off", "on", "thinking", "auto", "ultra", "High", " high"} {
+	for _, level := range []string{"off", "on", "thinking", "auto", "ultra", "High", " high"} {
 		body := `{"level":"` + level + `"}`
 		if code, _, raw := m.call("PUT", "/api/providers/openai/thinking", body, true); code != 400 {
 			t.Errorf("%q: %d %s", level, code, raw)
@@ -514,6 +514,11 @@ func TestAThinkingLevelIsStoredPerProviderAndRefusesAnythingElse(t *testing.T) {
 	}
 	if got := gjson.Get(set.String(), "providerThinking.openai.mode").String(); got != "max" {
 		t.Fatalf("a second provider's write replaced the first: %s", set.String())
+	}
+	m.ok(t, "PUT", "/api/providers/openai/thinking", `{"level":"none"}`, 200)
+	set, _ = m.st.Settings().Get(context.Background())
+	if got := gjson.Get(set.String(), "providerThinking.openai.mode").String(); got != "none" {
+		t.Fatalf("off was not stored: %s", set.String())
 	}
 	m.ok(t, "PUT", "/api/providers/claude/thinking", `{"level":""}`, 200)
 	set, _ = m.st.Settings().Get(context.Background())

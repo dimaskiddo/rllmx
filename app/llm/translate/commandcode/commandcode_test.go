@@ -8,6 +8,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"rllmx/app/llm/translate"
+	"rllmx/app/llm/upstream"
 )
 
 func commandCodeBody(t *testing.T, r *translate.Request, c *translate.Ctx) gjson.Result {
@@ -260,6 +261,49 @@ func TestTheCommandCodeReasoningEffortComesFromTheHub(t *testing.T) {
 	r.Thinking = translate.Thinking{Mode: "budget", Budget: 4096}
 	if v := commandCodeBody(t, r, commandCodeCtx()).Get("params.reasoning_effort"); v.Exists() {
 		t.Errorf("a budget became an effort: %s", v.Raw)
+	}
+}
+
+func TestACommandCodeModelThatRequiresAnEffortAlwaysSendsOne(t *testing.T) {
+	c := commandCodeCtx()
+	c.Caps = upstream.Capability{Reasoning: true, ThinkingCanOff: false, ThinkingRequired: true}
+	c.Levels = []string{"low", "medium", "high", "xhigh", "max"}
+	for name, tc := range map[string]struct {
+		thinking translate.Thinking
+		want     string
+	}{
+		"nothing asked": {translate.Thinking{}, "low"},
+		"none":          {translate.Thinking{Mode: "none"}, "low"},
+		"auto":          {translate.Thinking{Mode: "auto"}, "low"},
+		"budget":        {translate.Thinking{Mode: "budget", Budget: 4096}, "low"},
+		"minimal":       {translate.Thinking{Mode: "level", Level: "minimal"}, "low"},
+		"low":           {translate.Thinking{Mode: "level", Level: "low"}, "low"},
+		"medium":        {translate.Thinking{Mode: "level", Level: "medium"}, "medium"},
+		"high":          {translate.Thinking{Mode: "level", Level: "high"}, "high"},
+		"xhigh":         {translate.Thinking{Mode: "level", Level: "xhigh"}, "xhigh"},
+		"max":           {translate.Thinking{Mode: "level", Level: "max"}, "max"},
+	} {
+		r := &translate.Request{Model: "m", Messages: []translate.Message{user("hi")}, Thinking: tc.thinking}
+		if got := commandCodeBody(t, r, c).Get("params.reasoning_effort").String(); got != tc.want {
+			t.Errorf("%s: effort %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestACommandCodeModelWithoutTheRequirementKeepsSendingNoEffort(t *testing.T) {
+	for name, caps := range map[string]upstream.Capability{
+		"can switch off":    {Reasoning: true, ThinkingCanOff: true},
+		"cannot switch off": {Reasoning: true},
+	} {
+		c := commandCodeCtx()
+		c.Caps = caps
+		c.Levels = []string{"high", "max"}
+		for _, th := range []translate.Thinking{{}, {Mode: "none"}, {Mode: "auto"}, {Mode: "budget", Budget: 4096}} {
+			r := &translate.Request{Model: "m", Messages: []translate.Message{user("hi")}, Thinking: th}
+			if v := commandCodeBody(t, r, c).Get("params.reasoning_effort"); v.Exists() {
+				t.Errorf("%s %+v: effort %s, want none sent", name, th, v.Raw)
+			}
+		}
 	}
 }
 
