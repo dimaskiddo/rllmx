@@ -306,3 +306,28 @@ func TestTheDeclaredUserAgentIsReadThreeWays(t *testing.T) {
 		}
 	}
 }
+
+// The clients that name themselves do it with their own product, never with
+// this router's name.
+func TestNoProviderNamesThisRouterOnTheWire(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range reg.All() {
+		sets := []map[string]string{e.Transport.Headers}
+		if e.Auth != nil {
+			sets = append(sets, e.Auth.Headers)
+		}
+		if e.OAuth != nil {
+			sets = append(sets, e.OAuth.Headers, e.OAuth.Identity, e.OAuth.CallHeaders)
+		}
+		for _, set := range sets {
+			for name, value := range set {
+				if strings.EqualFold(name, "User-Agent") && strings.Contains(strings.ToLower(value), "rllmx") {
+					t.Errorf("%s sends %q", e.ID, value)
+				}
+			}
+		}
+	}
+}

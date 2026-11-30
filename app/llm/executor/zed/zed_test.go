@@ -64,6 +64,9 @@ func TestZedSendsTheEnvelopeWithAHostedToken(t *testing.T) {
 	if got := call.Header.Get("x-zed-version"); got == "" {
 		t.Error("no version header")
 	}
+	if got, want := call.Header.Get("User-Agent"), "Zed/"+zedVersion+" (linux; x86_64)"; got != want {
+		t.Errorf("user agent %q, want %q", got, want)
+	}
 }
 
 func TestZedMapsTheFormatToTheProviderName(t *testing.T) {

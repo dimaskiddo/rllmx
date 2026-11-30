@@ -61,7 +61,7 @@ func (z *Executor) Execute(ctx context.Context, req executor.Request) (executor.
 	req.Body = payload
 	req.Auth = &upstream.Auth{Headers: map[string]string{
 		"Accept":                                "application/x-ndjson, text/event-stream, */*",
-		"User-Agent":                            "rllmx/zed",
+		"User-Agent":                            "Zed/" + zedVersion + " (linux; x86_64)",
 		"x-zed-version":                         zedVersion,
 		"x-zed-client-supports-status-messages": "true",
 		"x-zed-client-supports-stream-ended-request-completion-status": "true",
