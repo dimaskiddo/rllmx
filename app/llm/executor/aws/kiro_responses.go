@@ -327,6 +327,8 @@ func (a *responsesAdapter) finish(g gjson.Result) {
 		switch res.Get("incomplete_details.reason").String() {
 		case "max_output_tokens", "compaction_required_for_model_handoff":
 			reason = "max_tokens"
+		case "content_filter":
+			reason = "content_filtered"
 		}
 	case a.calls > 0:
 		reason = "tool_use"

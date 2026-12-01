@@ -232,5 +232,8 @@ func doneLine(r analytics.Record) string {
 	}
 	b.WriteString(" · OUT " + strconv.FormatInt(r.CompletionTokens, 10))
 	b.WriteString(" · " + strconv.Itoa(r.Status))
+	if r.ErrorClass == classContentFilter {
+		b.WriteString(" " + classContentFilter)
+	}
 	return b.String()
 }

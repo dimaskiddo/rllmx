@@ -163,6 +163,7 @@ One row per lesson; the decision is what the code does because of it.
 
 | Finding | Decision |
 |---|---|
+| A filtered answer could be cached and replayed. | `storable` refuses an answer whose finish is `content_filter`. |
 | The facade's `Remember` does not collapse concurrent loads. | `app/platform/cache.Load` adds singleflight. |
 | The framework's memory store has no size cap and arms one timer per `Put`. | `cache.Budget` bounds entries and bytes in process. |
 | Two JSON readers disagree about which of two equal body keys wins. | The cache keys a canonical body and refuses a repeated top-level key. |

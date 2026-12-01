@@ -89,12 +89,6 @@ The permission check runs at connect time on the address actually used, redirect
 |---|---|---|
 | `SAVER_HEADROOM_URL` | empty | The Headroom compression sidecar the router calls when the headroom saver is on, for example `http://localhost:8787`. It is only a default: the settings row's `headroomUrl` wins. The router never installs or starts it. |
 
-## Agent memory
-
-| Variable | Default | Detail |
-|---|---|---|
-| `HERMES_HOME` | empty | The Hermes Agent directory whose `memories/` folder the memory skill injects. Empty reads nothing. |
-
 ## OAuth logins
 
 | Variable | Default | Detail |

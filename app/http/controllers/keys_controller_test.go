@@ -394,6 +394,7 @@ func TestABadBudgetIsRefusedByName(t *testing.T) {
 // rather than storing a false.
 func TestTheCacheSwitchIsAKeyFieldAndTakesEffectAtOnce(t *testing.T) {
 	k := newKeysRig(t, signedSession{})
+	cacheOnGlobally(t, k)
 	id, _ := k.create(t, "a")
 	off, err := k.sq.Store.KV().ResponseCacheEnabled(context.Background(), id)
 	if err != nil || off {
@@ -430,6 +431,7 @@ func TestABadBudgetLeavesTheRestOfTheUpdateUnapplied(t *testing.T) {
 
 func TestTheListShowsEachKeysCacheSwitch(t *testing.T) {
 	rig := newKeysRig(t, signedSession{})
+	cacheOnGlobally(t, rig)
 	on, _ := rig.create(t, "on")
 	off, _ := rig.create(t, "off")
 	if rec := rig.call(t, nethttp.MethodPut, "/api/keys/"+on, `{"responseCache":true}`, keysLocalPeer); rec.Code != 200 {
@@ -766,5 +768,34 @@ func TestOnlyTheAdminDeletesAKeyEvenWithoutTheGuard(t *testing.T) {
 		if _, found, _ := rig.sq.APIKeys().GetByID(t.Context(), id); !found {
 			t.Fatalf("a standard user deleted key %s", id)
 		}
+	}
+}
+
+func cacheOnGlobally(t *testing.T, k *keysRig) {
+	t.Helper()
+	if err := k.sq.Store.Settings().Patch(context.Background(), map[string]string{"responseCache": `{"enabled":true}`}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAKeyCannotTurnItsCacheOnWhileTheCacheIsOff(t *testing.T) {
+	k := newKeysRig(t, signedSession{})
+	id, _ := k.create(t, "a")
+	rec := k.call(t, nethttp.MethodPut, "/api/keys/"+id, `{"responseCache":true}`, keysLocalPeer)
+	if rec.Code != nethttp.StatusConflict {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if on, _ := k.sq.Store.KV().ResponseCacheEnabled(context.Background(), id); on {
+		t.Fatal("a refused switch reached the store")
+	}
+	cacheOnGlobally(t, k)
+	if rec := k.call(t, nethttp.MethodPut, "/api/keys/"+id, `{"responseCache":true}`, keysLocalPeer); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if err := k.sq.Store.Settings().Patch(context.Background(), map[string]string{"responseCache": `{"enabled":false}`}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := k.call(t, nethttp.MethodPut, "/api/keys/"+id, `{"responseCache":false}`, keysLocalPeer); rec.Code != 200 {
+		t.Fatalf("turning a key's cache off was refused: %d %s", rec.Code, rec.Body.String())
 	}
 }

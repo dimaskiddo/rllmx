@@ -183,8 +183,17 @@ func (c *SettingsController) Update(ctx contractshttp.Context) contractshttp.Res
 		}
 		patch[key] = val
 	}
-	if err := st.Settings().Patch(r.Context(), patch); err != nil {
+	cur, err := st.Settings().Effective(r.Context())
+	if err != nil {
 		return storageDown(ctx)
+	}
+	if msg := c.gate(cur, patch); msg != "" {
+		return flat(ctx, nethttp.StatusConflict, msg)
+	}
+	if len(patch) > 0 {
+		if err := st.Settings().Patch(r.Context(), patch); err != nil {
+			return storageDown(ctx)
+		}
 	}
 	d, err := st.Settings().Effective(r.Context())
 	if err != nil {

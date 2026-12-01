@@ -101,7 +101,6 @@ func buildPipeline(ctx context.Context, app foundation.Application) (*pipeline.P
 		Saver:          saverClient(h),
 		SaverURL:       saverURL(h),
 		Skills:         h.Skills,
-		Hermes:         h.Hermes,
 		SkillSessions:  conversation.NewSkillSessions(nil),
 		Signatures:     signatureCache(app),
 		Replay:         signatureCache(app),

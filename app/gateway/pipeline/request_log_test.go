@@ -161,6 +161,12 @@ func TestTheDoneLineReportsTimingTokensAndStatus(t *testing.T) {
 			t.Errorf("the done line lacks %q: %s", want, line)
 		}
 	}
+	if got := doneLine(analytics.Record{Status: 200, ErrorClass: "content_filter"}); !strings.HasSuffix(got, "200 content_filter") {
+		t.Errorf("a filtered answer's done line: %s", got)
+	}
+	if got := doneLine(analytics.Record{Status: 200, ErrorClass: "none"}); !strings.HasSuffix(got, " · 200") {
+		t.Errorf("a plain answer's done line: %s", got)
+	}
 	if plain := doneLine(analytics.Record{Status: 502, LatencyMs: 5}); strings.Contains(plain, "CACHE") || strings.Contains(plain, "TTFT") {
 		t.Errorf("a failed request invented a cache or first-token figure: %s", plain)
 	}

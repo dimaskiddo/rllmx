@@ -487,3 +487,27 @@ func TestAGeminiLevelIsClampedToWhatTheModelServes(t *testing.T) {
 		}
 	}
 }
+
+// A prompt the upstream refuses comes back with no candidate at all, only the
+// reason, so the reason is the finish.
+func TestABlockedPromptIsAContentFilterWithNoContent(t *testing.T) {
+	body := `{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"},"usageMetadata":{"promptTokenCount":7}}`
+	resp, err := GeminiCodec{}.ReadResponse([]byte(body), gctx())
+	if err != nil || resp.FinishReason != translate.FinishFilter {
+		t.Fatalf("buffered: %v %+v", err, resp)
+	}
+	chunks := GeminiCodec{}.NewStreamReader(gctx()).Read("", []byte(body))
+	var finish string
+	for _, c := range chunks {
+		if c.FinishReason != "" {
+			finish = c.FinishReason
+		}
+	}
+	if finish != translate.FinishFilter {
+		t.Errorf("stream finish %q", finish)
+	}
+	ok, _ := GeminiCodec{}.ReadResponse([]byte(`{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}]}`), gctx())
+	if ok.FinishReason != translate.FinishStop {
+		t.Errorf("an answered prompt finished %q", ok.FinishReason)
+	}
+}

@@ -80,6 +80,10 @@ func (r *geminiReader) Read(_ string, data []byte) []translate.Chunk {
 		r.done = true
 		ch.FinishReason = translate.FinishWithCalls(translate.FinishFromGemini(f), r.calls)
 	}
+	if f := translate.FinishFromBlock(g.Get("promptFeedback.blockReason").String()); f != "" && !cand.Exists() && !r.done {
+		r.done = true
+		ch.FinishReason = f
+	}
 	if !r.started {
 		r.started = true
 		ch.Role = translate.RoleAssistant

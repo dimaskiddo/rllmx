@@ -43,7 +43,7 @@ Status words: **built** (implemented and tested; a design document marked `unver
 | Vision and audio adapter: a per-capability fallback pool tried when no target model can read the turn | built |
 | Response cache | built |
 | Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover with an invisible-character strip) | built |
-| Skills registry, local and catalog routers, catalog sync (one button for the official ECC catalog, with a count), the memory skill reading a local agent's notes, and one switch that stops every skill | built |
+| Skills registry, local and catalog routers, catalog sync (one button for the official ECC catalog, with a count), and one switch that stops every skill | built |
 | Skills Studio, declarative rule hooks, config fields and the session cache | built |
 | Auto plan: the heuristic and smart classifier, the planning combo, the plan turn and the code-combo switch | built |
 

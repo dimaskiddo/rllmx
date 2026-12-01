@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -256,35 +257,6 @@ func TestNamesListsCarriedSkillsOnce(t *testing.T) {
 	}
 }
 
-// A skill whose text lives outside its folder takes the replacement, and an
-// empty replacement says nothing at all.
-func TestReplaceSuppliesASkillPrompt(t *testing.T) {
-	reg := installed(t, map[string]string{
-		"memory/manifest.json": `{"id":"memory","name":"Memory","description":"notes","hook":"system-prompt",` +
-			`"default_enabled":true,"routing_mode":"always"}`,
-		"memory/prompt.txt": "PROTOCOL. Use the notes.",
-	})
-	o := Options{Replace: func(id string) (string, bool) {
-		if id != "memory" {
-			return "", false
-		}
-		return "MEMORY NOTES", true
-	}}
-	r := ask("hello")
-	Apply(reg, r, o)
-	body := systemText(r)
-	if !strings.Contains(body, "MEMORY NOTES") || strings.Contains(body, "PROTOCOL") {
-		t.Fatalf("body %q", body)
-	}
-
-	empty := Options{Replace: func(id string) (string, bool) { return "", id == "memory" }}
-	r = ask("hello")
-	st := Apply(reg, r, empty)
-	if body := systemText(r); body != "" || len(st.Skills) != 0 {
-		t.Fatalf("an empty replacement injected %q %v", body, st.Skills)
-	}
-}
-
 func TestTheStatsSayHowEachSkillWasChosen(t *testing.T) {
 	st := Apply(standard(t), ask("please refactor this, keep it simple"), Options{})
 	if st.Via["terse"] != "always" || st.Via["simple"] != routerLocal {
@@ -314,5 +286,82 @@ func TestAGroupSwitchSkipsItsSkillsWithoutTouchingTheirs(t *testing.T) {
 	Apply(reg, r, on)
 	if body := systemText(r); !strings.Contains(body, "CUSTOM PROMPT") {
 		t.Fatalf("the row's own switch was lost: %q", body)
+	}
+}
+
+func eccCatalog(t *testing.T) *Registry {
+	t.Helper()
+	return installed(t, map[string]string{
+		"a/manifest.json": `{"id":"cat-a","name":"Upgrade Dependencies","description":"upgrade dependencies safely",` +
+			`"hook":"system-prompt","source":"ecc","routing_mode":"smart","triggers":["dependency upgrade"],"keywords":["upgrade","dependencies"]}`,
+		"a/prompt.txt": "PROMPT A",
+		"b/manifest.json": `{"id":"cat-b","name":"Upgrade Helper","description":"upgrade help",` +
+			`"hook":"system-prompt","source":"ecc","routing_mode":"smart","triggers":["dependency upgrade"],"keywords":["upgrade"]}`,
+		"b/prompt.txt": "PROMPT B",
+	})
+}
+
+func offBy(ids ...string) func(Manifest) bool {
+	return func(m Manifest) bool { return !slices.Contains(ids, m.ID) }
+}
+
+func TestACatalogSkillSwitchedOffIsNeverRouted(t *testing.T) {
+	reg := eccCatalog(t)
+	r := ask("please upgrade the dependencies")
+	Apply(reg, r, Options{ECC: ECCOptions{Enabled: true, MaxSkills: 3, Allow: offBy("cat-a")}})
+	got := systemText(r)
+	if strings.Contains(got, "PROMPT A") {
+		t.Fatalf("a switched-off catalog skill was injected: %q", got)
+	}
+	if !strings.Contains(got, "PROMPT B") {
+		t.Fatalf("the enabled catalog skill was not injected: %q", got)
+	}
+}
+
+func TestTheCountCutTakesTheBestEnabledCatalogSkill(t *testing.T) {
+	reg := eccCatalog(t)
+	best := ClassifyECC(reg, "please upgrade the dependencies", ECCOptions{Enabled: true, MaxSkills: 1})
+	if len(best) != 1 {
+		t.Fatalf("no match: %+v", best)
+	}
+	got := ClassifyECC(reg, "please upgrade the dependencies", ECCOptions{Enabled: true, MaxSkills: 1, Allow: offBy(best[0].ID)})
+	if len(got) != 1 || got[0].ID == best[0].ID {
+		t.Fatalf("the cut kept the disabled skill or nothing: %+v", got)
+	}
+}
+
+func TestACatalogSkillWithNoSwitchIsOnAndAStoredOffWins(t *testing.T) {
+	m := Manifest{ID: "cat-a", Source: "ecc"}
+	if on, _ := Switch(m, func(string) Setting { return Setting{} }, nil); !on {
+		t.Error("an imported skill nobody switched is off")
+	}
+	if on, _ := Switch(m, func(string) Setting { return Setting{HasEnabled: true} }, nil); on {
+		t.Error("a stored off did not win")
+	}
+	if on, _ := Switch(Manifest{ID: "mine", Source: "custom"}, func(string) Setting { return Setting{} }, nil); on {
+		t.Error("a custom skill with no switch became on")
+	}
+}
+
+func TestACatalogSkillIsNeverASmartLocalCandidate(t *testing.T) {
+	reg := eccCatalog(t)
+	always, smart := partitionSkills(reg, Options{Setting: func(string) Setting { return Setting{} }})
+	if len(always) != 0 || len(smart) != 0 {
+		t.Fatalf("catalog skills reached the local routers: %v %v", always, smart)
+	}
+}
+
+func TestACatalogSkillTheOperatorSetToAlwaysStillGoesOnEveryRequest(t *testing.T) {
+	reg := eccCatalog(t)
+	set := func(id string) Setting {
+		if id == "cat-a" {
+			return Setting{HasEnabled: true, Enabled: true, HasMode: true, Mode: "always"}
+		}
+		return Setting{}
+	}
+	r := ask("unrelated question")
+	Apply(reg, r, Options{Setting: set})
+	if got := systemText(r); !strings.Contains(got, "PROMPT A") || strings.Contains(got, "PROMPT B") {
+		t.Fatalf("system %q", got)
 	}
 }

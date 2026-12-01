@@ -368,6 +368,15 @@ func (c *KeysController) Update(ctx contractshttp.Context) contractshttp.Respons
 	if !ok {
 		return out4
 	}
+	if b.ResponseCache != nil && *b.ResponseCache {
+		doc, err := st.Settings().Effective(ctx.Request().Origin().Context())
+		if err != nil {
+			return storageDown(ctx)
+		}
+		if !responseCacheOn(doc) {
+			return flat(ctx, nethttp.StatusConflict, "Turn on the response cache in Settings first")
+		}
+	}
 	row, err := st.APIKeys().Update(ctx.Request().Origin().Context(), id, patch)
 	if errors.Is(err, repository.ErrNotFound) {
 		return flat(ctx, nethttp.StatusNotFound, "Key not found")

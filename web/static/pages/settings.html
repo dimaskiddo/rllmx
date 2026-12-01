@@ -141,6 +141,8 @@
     </div>
     <div class="card-body">
       <p class="rl-hint" x-t="settings.cacheHint"></p>
+      <fieldset class="rl-fieldset" x-bind:disabled="cache.enabled !== true">
+        <legend class="visually-hidden" x-t="settings.cache"></legend>
       <label class="form-label" for="cache-ttl" x-t="settings.cacheTtl"></label>
       <input class="form-control" id="cache-ttl" type="number" min="1" max="604800" x-bind:value="cache.ttlSeconds" x-on:input="setCache('ttlSeconds', $event)">
       <label class="form-label" for="cache-kb" x-t="settings.cacheEntryKb"></label>
@@ -210,6 +212,7 @@
       <div class="rl-inline">
         <button type="button" class="btn btn-sm" x-bind:disabled="cache.policies.length >= maxCachePolicies" x-on:click="addPolicy()"><span class="rl-icon" x-icon="plus"></span><span x-t="settings.cacheAddPolicy"></span></button>
       </div>
+      </fieldset>
 
       <div class="rl-actions">
         <button type="button" class="btn btn-primary" x-bind:disabled="busy === true" x-on:click="savedCache()" x-t="common.save"></button>

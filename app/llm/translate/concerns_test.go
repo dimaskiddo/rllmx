@@ -449,3 +449,40 @@ func TestOnlyTheOfferedModesAreOverrideLevels(t *testing.T) {
 		}
 	}
 }
+
+func TestAKiroStopReasonFromTheFilterFamilyIsAContentFilter(t *testing.T) {
+	for in, want := range map[string]string{
+		"refusal": "content_filter", "content_filtered": "content_filter", "content-filter": "content_filter",
+		"ContentFiltered": "content_filter", "guardrail_intervened": "content_filter", "blocked_by_policy": "content_filter",
+		"safety":   "content_filter",
+		"end_turn": "stop", "": "stop", "tool_use": "tool_calls", "max_tokens": "length", "model_context_window_exceeded": "length",
+	} {
+		if got := FinishFromKiro(in); got != want {
+			t.Errorf("kiro %q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAPromptBlockReasonIsAContentFilter(t *testing.T) {
+	for _, reason := range []string{"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "IMAGE_SAFETY", "OTHER"} {
+		if got := FinishFromBlock(reason); got != FinishFilter {
+			t.Errorf("%s: %q", reason, got)
+		}
+	}
+	if got := FinishFromBlock(""); got != "" {
+		t.Errorf("no block reason gave %q", got)
+	}
+}
+
+func FuzzFinishFromKiro(f *testing.F) {
+	for _, s := range []string{"", "refusal", "content_filtered", "end_turn", "ÀÉ\x00"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		switch FinishFromKiro(s) {
+		case FinishStop, FinishLength, FinishToolCalls, FinishFilter:
+		default:
+			t.Fatalf("%q gave an unknown finish", s)
+		}
+	})
+}

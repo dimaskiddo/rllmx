@@ -336,9 +336,9 @@ type cachedAnswer struct {
 }
 
 // storable is true for an answer the cache may keep: no tool call, in either
-// the message or the finish reason.
+// the message or the finish reason, and not one a content filter cut short.
 func storable(ans *translate.Response) bool {
-	return len(ans.Message.ToolCalls) == 0 && ans.FinishReason != translate.FinishToolCalls
+	return len(ans.Message.ToolCalls) == 0 && ans.FinishReason != translate.FinishToolCalls && !filtered(ans.FinishReason)
 }
 
 // remember stores a delivered answer, if it is allowed and fits both the entry

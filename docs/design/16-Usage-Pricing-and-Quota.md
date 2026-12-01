@@ -176,6 +176,7 @@ One row per lesson; the decision is what the code does because of it.
 
 | Finding | Decision |
 |---|---|
+| A row for an answer the upstream's filter cut read 200 with no reason. | The row keeps status 200 and the class `content_filter`; the log line and the done line print `200 content_filter`, and the usage page offers a Filtered status. A served 200 still counts against a budget. |
 | The analytics store writes usage rows and the pipeline prices each one. | `upstream.Table` (`Lookup`, `Cost`, `ParseOverrides`) supplies the rates. |
 | A value taken from a vendor's answer must not reach the next query as it came. | Command Code's organisation id is escaped when it is joined into the billing address, as the reference's `URLSearchParams` does. |
 | A pricing row that cannot be read must never be replaced by the write that follows it. | `mergeCards` and `dropCard` refuse a stored row that is not an object and leave it as it was. |

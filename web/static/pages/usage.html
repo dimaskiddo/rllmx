@@ -192,6 +192,7 @@
         <option value="all" x-t="usage.allStatus"></option>
         <option value="ok" x-t="usage.ok"></option>
         <option value="failed" x-t="usage.failed"></option>
+        <option value="filtered" x-t="usage.filtered"></option>
         <option value="pending" x-t="usage.pending"></option>
       </select>
       <input class="form-control form-control-sm" type="search" x-bind:placeholder="label('usage.searchLogs')" x-bind:aria-label="label('usage.searchLogs')" x-bind:value="logFilter" x-on:input.debounce.250ms="setLogFilter($event)">

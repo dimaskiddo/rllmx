@@ -343,7 +343,7 @@ func TestASettingsWriteAcceptsASkillConfigField(t *testing.T) {
 	}
 	reg := skill.NewRegistry(dir, nil)
 	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth, Skills: reg})
-	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"terse_level":"lite"}`, true); code != 200 {
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"terseEnabled":true,"terse_level":"lite"}`, true); code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	d, err := m.st.Store.Settings().Effective(context.Background())
@@ -622,7 +622,7 @@ func TestACustomPromptKeepsItsLineBreaksButNotOtherControls(t *testing.T) {
 	m := newMgmtRig(t)
 	seededSettings(t, m)
 	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
-	code, out, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"customPrompt":"Line one.\r\n\tLine two."}`, true)
+	code, out, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"customPromptEnabled":true,"customPrompt":"Line one.\r\n\tLine two."}`, true)
 	if code != 200 || out["customPrompt"] != "Line one.\r\n\tLine two." {
 		t.Fatalf("a multi-line prompt: %d %s", code, raw)
 	}
@@ -842,5 +842,92 @@ func TestTheCachePoliciesAreCheckedWholeAndRoundTrip(t *testing.T) {
 	list, _ := rc["policies"].([]any)
 	if len(list) != 2 || list[0].(map[string]any)["model"] != "gpt-*" || list[1].(map[string]any)["mode"] != "off" {
 		t.Fatalf("%s", raw)
+	}
+}
+
+// gateRig is a settings route over a registry with one built-in style skill and
+// one catalog skill, so the master, group and own switches can each be tried.
+func gateRig(t *testing.T) *mgmtRig {
+	t.Helper()
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"plain/manifest.json": `{"id":"plain","name":"Plain","description":"d","hook":"system-prompt",` +
+			`"config_schema":[{"key":"level","type":"enum","default":"full","options":[{"value":"lite"},{"value":"full"}]}]}`,
+		"plain/prompt.txt":  "p",
+		"cat/manifest.json": `{"id":"cat","name":"Cat","description":"d","hook":"system-prompt","source":"ecc","routing_mode":"smart"}`,
+		"cat/prompt.txt":    "p",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.settingsRoutes(&SettingsController{
+		DB: func() *repository.Store { return m.st.Store }, Auth: m.auth, Skills: skill.NewRegistry(dir, nil),
+	})
+	return m
+}
+
+func TestAChildSettingIsRefusedWhileItsSwitchIsOff(t *testing.T) {
+	cases := []struct{ name, off, on string }{
+		{"headroom", `{"headroomUrl":"http://localhost:8787"}`, `{"headroomEnabled":true,"headroomUrl":"http://localhost:8787"}`},
+		{"caveman", `{"cavemanLevel":"ultra"}`, `{"cavemanEnabled":true,"cavemanLevel":"ultra"}`},
+		{"ponytail", `{"ponytailRoutingMode":"always"}`, `{"ponytailEnabled":true,"ponytailRoutingMode":"always"}`},
+		{"custom prompt", `{"customPrompt":"hi"}`, `{"customPromptEnabled":true,"customPrompt":"hi"}`},
+		{"auto switch", `{"autoSwitchRules":[]}`, `{"autoSwitchEnabled":true,"autoSwitchRules":[]}`},
+		{"auto plan", `{"autoPlanMaxTokens":900}`, `{"autoPlanEnabled":true,"autoPlanMaxTokens":900}`},
+		{"auto plan combo needs manual", `{"autoPlanEnabled":true,"autoPlanComboId":"c"}`, `{"autoPlanEnabled":true,"autoPlanMode":"manual","autoPlanComboId":"c"}`},
+		{"skill field needs its own switch", `{"plainEnabled":false,"plain_level":"lite"}`, `{"plainEnabled":true,"plain_level":"lite"}`},
+		{"catalog router", `{"eccSkillsEnabled":false,"ecc_auto_skill_routerEnabled":true}`, `{"eccSkillsEnabled":true,"ecc_auto_skill_routerEnabled":true}`},
+		{"a skill under a closed master", `{"globalSkillsEnabled":false,"plainEnabled":true}`, `{"globalSkillsEnabled":true,"plainEnabled":true}`},
+		{"a catalog skill under a closed group", `{"eccSkillsEnabled":false,"catEnabled":true}`, `{"eccSkillsEnabled":true,"catEnabled":true}`},
+	}
+	for _, c := range cases {
+		m := gateRig(t)
+		if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", c.off, true); code != nethttp.StatusConflict {
+			t.Errorf("%s: a write under an off switch gave %d %s", c.name, code, raw)
+		}
+		if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", c.on, true); code != 200 {
+			t.Errorf("%s: the same write with the switch on gave %d %s", c.name, code, raw)
+		}
+	}
+}
+
+func TestTheSwitchesThemselvesAreNeverGated(t *testing.T) {
+	m := gateRig(t)
+	body := `{"globalSkillsEnabled":false,"builtinSkillsEnabled":false,"eccSkillsEnabled":false,"headroomEnabled":false,` +
+		`"autoPlanEnabled":false,"cavemanEnabled":false,"customPromptEnabled":false,"autoSwitchEnabled":false}`
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", body, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"plainEnabled":false}`, true); code != nethttp.StatusConflict {
+		t.Fatalf("a skill switch under a closed master gave %d %s", code, raw)
+	}
+}
+
+func TestTheCacheKeepsItsStoredFieldsWhileItIsOff(t *testing.T) {
+	m := gateRig(t)
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"responseCache":{"enabled":true,"ttlSeconds":120,"maxEntryKb":64}}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"responseCache":{"enabled":false,"ttlSeconds":999,"maxEntryKb":8}}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	d, _ := m.st.Store.Settings().Effective(context.Background())
+	raw, _ := d.GetRaw("responseCache")
+	if gjson.Get(raw, "enabled").Bool() || gjson.Get(raw, "ttlSeconds").Int() != 120 || gjson.Get(raw, "maxEntryKb").Int() != 64 {
+		t.Fatalf("an off cache took its fields: %s", raw)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"responseCache":{"enabled":true,"ttlSeconds":999}}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	d, _ = m.st.Store.Settings().Effective(context.Background())
+	if raw, _ := d.GetRaw("responseCache"); gjson.Get(raw, "ttlSeconds").Int() != 999 || !gjson.Get(raw, "enabled").Bool() {
+		t.Fatalf("a write that turned the cache on lost its fields: %s", raw)
 	}
 }

@@ -513,6 +513,11 @@ func (GeminiCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 	}
 	resp.Message = msg
 	resp.FinishReason = translate.FinishWithCalls(translate.FinishFromGemini(cand.Get("finishReason").String()), len(msg.ToolCalls))
+	if !cand.Exists() {
+		if f := translate.FinishFromBlock(g.Get("promptFeedback.blockReason").String()); f != "" {
+			resp.FinishReason = f
+		}
+	}
 	resp.Usage = translate.ReadGeminiUsage(g.Get("usageMetadata"))
 	resp.Extra = translate.ExtraOf(body, translate.Set("candidates", "usageMetadata", "modelVersion", "responseId"))
 	return resp, nil

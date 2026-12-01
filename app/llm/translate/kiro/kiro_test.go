@@ -272,3 +272,12 @@ func fold(chunks []translate.Chunk) gist {
 	}
 	return g
 }
+
+func TestAKiroStopReasonThatIsAFilterEndsTheTurnAsAContentFilter(t *testing.T) {
+	for _, ev := range []string{"metadataEvent", "messageStopEvent"} {
+		got := fold(kiroRead(t, [2]string{ev, `{"stopReason":"content_filtered"}`}))
+		if got.finish != translate.FinishFilter {
+			t.Errorf("%s: finish %q", ev, got.finish)
+		}
+	}
+}

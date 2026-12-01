@@ -1,5 +1,7 @@
 package translate
 
+import "strings"
+
 // FinishFromClaude maps a Claude stop reason to the hub's.
 func FinishFromClaude(reason string) string {
 	switch reason {
@@ -38,6 +40,38 @@ func FinishFromGemini(reason string) string {
 		return FinishLength
 	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "LANGUAGE":
 		return FinishFilter
+	}
+	return FinishStop
+}
+
+// FinishFromBlock maps Gemini's promptFeedback.blockReason, which an upstream
+// sends with no candidate when it refuses the prompt. Any reason it names is a
+// refusal; no reason is no finish.
+func FinishFromBlock(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return FinishFilter
+}
+
+// FinishFromKiro maps a Kiro stop reason to the hub's. A refusal, or a reason
+// that names a filter, guardrail, safety check, policy or block, is a content
+// filter; the stop reasons of a normal turn keep their meaning.
+func FinishFromKiro(reason string) string {
+	norm := strings.ToLower(strings.NewReplacer("-", "_", " ", "").Replace(reason))
+	switch norm {
+	case "tool_use", "tool_calls", "tooluse":
+		return FinishToolCalls
+	case "max_tokens", "maxtokens", "model_context_window_exceeded", "length":
+		return FinishLength
+	}
+	if norm == "refusal" {
+		return FinishFilter
+	}
+	for _, word := range []string{"filter", "guardrail", "safety", "policy", "blocked"} {
+		if strings.Contains(norm, word) {
+			return FinishFilter
+		}
 	}
 	return FinishStop
 }

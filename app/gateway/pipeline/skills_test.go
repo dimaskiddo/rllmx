@@ -10,7 +10,6 @@ import (
 
 	"rllmx/app/access/identity"
 	"rllmx/app/gateway/conversation"
-	"rllmx/app/gateway/hermes"
 	"rllmx/app/gateway/skill"
 	"rllmx/app/llm/stream"
 	"rllmx/app/llm/translate"
@@ -476,59 +475,5 @@ func TestTheCacheKeyFollowsWhatTheRequestWouldCarry(t *testing.T) {
 	seen3.p.d.SkillSessions.Failover(conversation.SessionKey("key-one", "s1"))
 	if failed := seen3.skillKey(ctx); failed == fresh {
 		t.Error("a conversation that failed over shares the key of one that did not")
-	}
-}
-
-// The memory skill injects what the agent keeps, and the bypass header turns it
-// off for one request.
-func TestTheMemorySkillInjectsTheAgentNotes(t *testing.T) {
-	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, "memories"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "memories", "MEMORY.md"), []byte("the router is Go"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	row := `{"hermes-toolkitEnabled":true}`
-	for name, header := range map[string]http.Header{
-		"on":       nil,
-		"bypassed": http.Header{"X-9router-Hermes-Memory": []string{"off"}},
-	} {
-		c := skillCall(t, row, header, nil)
-		c.p.d.Skills = skill.NewRegistry("", skill.Builtin())
-		c.p.d.Hermes = &hermes.Reader{Home: home}
-		c.applySkills(context.Background())
-		body := hubSystem(c)
-		want := name == "on"
-		if strings.Contains(body, "the router is Go") != want {
-			t.Errorf("%s: body %q", name, body)
-		}
-	}
-}
-
-func TestTheCacheKeyFollowsTheAgentNotesAndTheirBypass(t *testing.T) {
-	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, "memories"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	notes := filepath.Join(home, "memories", "MEMORY.md")
-	keyOf := func(header http.Header) string {
-		c := skillCall(t, `{"hermes-toolkitEnabled":true}`, header, nil)
-		c.p.d.Skills = skill.NewRegistry("", skill.Builtin())
-		c.p.d.Hermes = &hermes.Reader{Home: home}
-		return c.skillKey(context.Background())
-	}
-	if err := os.WriteFile(notes, []byte("the router is Go"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	first := keyOf(nil)
-	if keyOf(bypassHeader(hermes.Bypass)) == first {
-		t.Error("a request that switched the notes off shares the key of one that carried them")
-	}
-	if err := os.WriteFile(notes, []byte("the router is Rust"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if keyOf(nil) == first {
-		t.Error("an answer made under older notes is served after the notes changed")
 	}
 }

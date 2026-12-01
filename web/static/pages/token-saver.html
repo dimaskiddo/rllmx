@@ -98,15 +98,16 @@
       <div class="card-header rl-card-head">
         <h2 class="rl-card-title" x-t="saver.watermark"></h2>
         <label class="form-check form-switch rl-switch">
-          <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('saver.enabled') + ' ' + label('saver.watermark')" x-bind:checked="skill.enabled" x-on:change="setSkillBool($event)">
+          <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('saver.enabled') + ' ' + label('saver.watermark')" x-bind:disabled="skill.locked" x-bind:checked="skill.enabled" x-on:change="setSkillBool($event)">
           <span class="form-check-label" x-t="saver.enabled"></span>
         </label>
       </div>
       <div class="card-body">
         <p class="rl-hint" x-t="saver.watermarkHint"></p>
+        <p class="rl-hint" x-show="skill.locked" x-t="saver.skillsOff"></p>
         <div x-show="skill.enabled">
           <label class="form-label" for="watermark-mode" x-t="saver.routing"></label>
-          <select class="form-select" id="watermark-mode" x-on:change="setSkillMode($event)">
+          <select class="form-select" id="watermark-mode" x-bind:disabled="skill.locked" x-on:change="setSkillMode($event)">
             <option value="always" x-bind:selected="skill.mode === 'always'" x-t="saver.always"></option>
             <option value="smart" x-bind:selected="skill.mode === 'smart'" x-t="saver.smart"></option>
           </select>

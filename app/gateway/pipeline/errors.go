@@ -37,6 +37,9 @@ type accountFail struct {
 	noReport bool
 }
 
+// classContentFilter is the row's class for an answer the upstream's filter cut.
+const classContentFilter = "content_filter"
+
 func streamClass(err error) string {
 	switch {
 	case errors.Is(err, stream.ErrStall):

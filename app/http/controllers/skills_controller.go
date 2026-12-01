@@ -40,6 +40,9 @@ type skillItem struct {
 	skill.Manifest
 	Enabled bool   `json:"enabled"`
 	Mode    string `json:"mode"`
+	// Locked says the master switch or this skill's group is off, so the page
+	// shows its controls disabled and the settings route refuses its keys.
+	Locked bool `json:"locked"`
 	// Editable says this router may rewrite the folder, so the page offers the
 	// Studio's edit and delete for it.
 	Editable bool `json:"editable"`
@@ -110,7 +113,7 @@ func (c *SkillsController) List(ctx contractshttp.Context) contractshttp.Respons
 	for _, m := range c.Reg.List() {
 		enabled, mode := skill.Switch(m, get, legacy)
 		items = append(items, skillItem{
-			Manifest: m, Enabled: enabled, Mode: mode,
+			Manifest: m, Enabled: enabled, Mode: mode, Locked: skillLocked(doc, m),
 			Editable: skill.Editable(m), Values: storedValues(m, doc.GetRaw),
 		})
 	}
@@ -163,6 +166,9 @@ func (c *SkillsController) Sync(ctx contractshttp.Context) contractshttp.Respons
 	doc, err := st.Settings().Effective(ctx.Request().Origin().Context())
 	if err != nil {
 		return storageDown(ctx)
+	}
+	if need := skillSwitchOff(doc, "ecc"); need != "" {
+		return flat(ctx, nethttp.StatusConflict, "The catalog sync needs "+need+" switched on")
 	}
 	sources := skill.Sources(doc.GetRaw("skillSources"))
 	if !slices.Contains(sources, skill.ECCSource) {

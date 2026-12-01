@@ -11,6 +11,7 @@ const periods = ["today", "24h", "7d", "30d", "60d", "all"];
 // the code. A class this map does not know keeps its code.
 const failureWords = {
   client_closed: "usage.class.client_closed",
+  content_filter: "usage.class.content_filter",
   timeout: "usage.class.timeout",
   stream_stall: "usage.class.stream_stall",
   truncated: "usage.class.truncated",
@@ -516,7 +517,11 @@ window.Alpine.data("usagePage", () => Object.assign({
     if (!row.status || row.status === "ok") {
       return "ok";
     }
-    return row.status === "pending" ? "pending" : "failed";
+    if (row.status === "pending") {
+      return "pending";
+    }
+    // A filtered answer was served: it is neither ok nor a failure.
+    return row.status.endsWith("content_filter") ? "filtered" : "failed";
   },
 
   logRows() {

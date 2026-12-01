@@ -149,7 +149,7 @@ func (c *call) buffered(ctx context.Context, resp executor.Response) (Output, *a
 		raw = unwrapEnvelope(raw)
 	}
 	ans, err := up.ReadResponse(raw, c.tctx)
-	if err != nil || !hasContent(ans) {
+	if err != nil || !(hasContent(ans) || filtered(ans.FinishReason)) {
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
 	}
 	if ans.Usage.Prompt == 0 && ans.Usage.Completion == 0 {
@@ -167,7 +167,7 @@ func (c *call) collect(ctx context.Context, resp executor.Response, src stream.S
 		return Output{}, streamFail(err)
 	}
 	ans := got.Response
-	if !hasContent(&ans) {
+	if !(hasContent(&ans) || filtered(ans.FinishReason)) {
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
 	}
 	return c.deliver(ctx, &ans)
@@ -188,6 +188,7 @@ func (c *call) deliver(ctx context.Context, ans *translate.Response) (Output, *a
 		body = text.StripInvisible(body)
 	}
 	c.setUsage(ans.Usage)
+	c.noteFiltered(ans.FinishReason)
 	c.accept(ctx)
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
@@ -211,9 +212,22 @@ func (c *call) readFailed(ctx context.Context) (Output, *accountFail) {
 // its next member; a single-model request ends with it as it always did.
 var emptyAnswer = &accountFail{status: http.StatusBadGateway, class: "upstream_5xx", text: "The upstream sent no usable answer", empty: true}
 
+// filtered reports an answer the upstream's content filter ended. It is a served
+// answer even with nothing in it: the same prompt would meet the same filter on
+// the next account, so nothing is retried.
+func filtered(finish string) bool { return finish == translate.FinishFilter }
+
 func hasContent(r *translate.Response) bool {
 	m := r.Message
 	return len(m.Content) > 0 || len(m.ToolCalls) > 0 || m.Reasoning != ""
+}
+
+// noteFiltered records on the row that the upstream's filter ended the answer,
+// so the log says why a 200 is short or empty.
+func (c *call) noteFiltered(finish string) {
+	if filtered(finish) && c.errClass == "" {
+		c.errClass = classContentFilter
+	}
 }
 
 func streamFail(err error) *accountFail {
@@ -272,7 +286,8 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		c.rowStatus = res.Status
 		return Output{Status: http.StatusOK, Streamed: true}, nil
 	}
-	if res.TTFT > 0 {
+	c.noteFiltered(res.Finish)
+	if res.TTFT > 0 || filtered(res.Finish) {
 		c.accept(ctx)
 	}
 	return Output{Status: http.StatusOK, Streamed: true}, nil

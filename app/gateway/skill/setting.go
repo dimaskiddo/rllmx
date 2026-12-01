@@ -41,7 +41,9 @@ func ReadLegacy(get func(key string) (string, bool), key string) (enabled, ok bo
 // Switch resolves a skill's switch and mode: the skill's own key first, the
 // legacy key second, then the manifest. get may be nil, and so may legacy.
 func Switch(m Manifest, get func(string) Setting, legacy func(string) (bool, bool)) (enabled bool, mode string) {
-	enabled, mode = m.DefaultEnabled, m.Mode()
+	// A catalog skill is reached only through its router, and the operator
+	// switches off the ones they do not want, so one nobody touched is on.
+	enabled, mode = m.DefaultEnabled || m.Source == sourceECC, m.Mode()
 	if get == nil {
 		return enabled, mode
 	}

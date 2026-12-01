@@ -348,10 +348,63 @@ func TestASkillSwitchWrittenThroughSettingsIsReadBackFromTheSkillsList(t *testin
 	if got := read(); got["enabled"] != true || got["mode"] != "smart" {
 		t.Fatalf("before %v", got)
 	}
-	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"simpleEnabled":false,"simpleRoutingMode":"always"}`, true); code != 200 {
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"simpleRoutingMode":"always"}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"simpleEnabled":false}`, true); code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if got := read(); got["enabled"] != false || got["mode"] != "always" {
 		t.Fatalf("a switch the settings route accepted did not reach the skills list: %v", got)
+	}
+}
+
+func TestTheCatalogSyncIsRefusedWhileItsGroupOrTheMasterIsOff(t *testing.T) {
+	for name, patch := range map[string]string{
+		"group":  `{"eccSkillsEnabled":false}`,
+		"master": `{"globalSkillsEnabled":false}`,
+	} {
+		m := newMgmtRig(t)
+		seededSettings(t, m)
+		c := &SkillsController{DB: func() *repository.Store { return m.st.Store }, Reg: skillRegistry(t), Dir: t.TempDir()}
+		skillsRoutes(m, c)
+		m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
+		if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", patch, true); code != 200 {
+			t.Fatalf("%s: %d %s", name, code, raw)
+		}
+		if code, _, raw := m.call(nethttp.MethodPost, "/api/skills/sync", `{}`, true); code != nethttp.StatusConflict {
+			t.Errorf("%s: a sync ran with its switch off: %d %s", name, code, raw)
+		}
+	}
+}
+
+func TestTheSkillListMarksWhatItsSwitchesLock(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	reg := skillRegistry(t)
+	skillsRoutes(m, &SkillsController{DB: func() *repository.Store { return m.st.Store }, Reg: reg, Dir: t.TempDir()})
+	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
+	locked := func() map[string]bool {
+		_, out, _ := m.call(nethttp.MethodGet, "/api/skills", "", true)
+		got := map[string]bool{}
+		for _, item := range out["skills"].([]any) {
+			row := item.(map[string]any)
+			got[row["id"].(string)] = row["locked"] == true
+		}
+		return got
+	}
+	for id, v := range locked() {
+		if v {
+			t.Fatalf("%s is locked with every switch on", id)
+		}
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"builtinSkillsEnabled":false}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	for _, m := range reg.List() {
+		want := m.Source != "ecc" && m.Source != "custom"
+		if got := locked()[m.ID]; got != want {
+			t.Errorf("%s (source %q) locked=%v after the built-in group went off, want %v", m.ID, m.Source, got, want)
+		}
 	}
 }

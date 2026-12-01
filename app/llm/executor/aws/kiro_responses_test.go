@@ -211,6 +211,13 @@ func TestAnIncompleteResponseEndsAsLengthAndAFailureIsAnError(t *testing.T) {
 	}
 }
 
+func TestAnIncompleteResponseFilteredByTheUpstreamEndsAsAContentFilter(t *testing.T) {
+	_, _, _, finish, _, _ := adapted(t, sse(`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}`))
+	if finish != translate.FinishFilter {
+		t.Errorf("finish %q", finish)
+	}
+}
+
 func TestTheAdapterSkipsWhatItCannotReadAndStopsAtItsBound(t *testing.T) {
 	text, _, _, _, _, errs := adapted(t, "event: x\n: comment\ndata: not json\n\n"+sse(`{"type":"response.output_text.delta","delta":"ok"}`, `[1]`, `"x"`, `{"type":7}`))
 	if text != "ok" || errs != 0 {

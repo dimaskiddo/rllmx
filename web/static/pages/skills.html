@@ -42,20 +42,20 @@
             <div>
               <p class="rl-hint" x-t="skills.catalogHint"></p>
               <div class="form-check form-switch rl-switch">
-                <input class="form-check-input" type="checkbox" id="ecc-router" role="switch" x-bind:disabled="card.off === true" x-bind:checked="eccOn === true" x-on:change="setRouter($event)">
+                <input class="form-check-input" type="checkbox" id="ecc-router" role="switch" x-bind:disabled="eccLocked()" x-bind:checked="eccOn === true" x-on:change="setRouter($event)">
                 <label class="form-check-label" for="ecc-router" x-t="skills.eccRouter"></label>
               </div>
               <div x-show="eccOn === true">
                 <label class="form-label" for="ecc-confidence" x-t="skills.eccConfidence"></label>
                 <div class="rl-range">
                   <output class="rl-range-value" for="ecc-confidence" x-text="eccPercent()"></output>
-                  <input class="form-range" id="ecc-confidence" type="range" min="0.1" max="0.9" step="0.05" x-bind:disabled="card.off === true" x-bind:value="eccConfidence" x-on:change="setEccConfidence($event)">
+                  <input class="form-range" id="ecc-confidence" type="range" min="0.1" max="0.9" step="0.05" x-bind:disabled="eccLocked()" x-bind:value="eccConfidence" x-on:change="setEccConfidence($event)">
                   <div class="rl-range-scale"><span>10%</span><span>90%</span></div>
                 </div>
                 <label class="form-label" for="ecc-max" x-t="skills.eccMaxSkills"></label>
                 <div class="rl-range">
                   <output class="rl-range-value" for="ecc-max" x-text="eccMax + ' / 3'"></output>
-                  <input class="form-range" id="ecc-max" type="range" min="1" max="3" step="1" x-bind:disabled="card.off === true" x-bind:value="eccMax" x-on:change="setEccMax($event)">
+                  <input class="form-range" id="ecc-max" type="range" min="1" max="3" step="1" x-bind:disabled="eccLocked()" x-bind:value="eccMax" x-on:change="setEccMax($event)">
                   <div class="rl-range-scale"><span>1</span><span>3</span></div>
                 </div>
               </div>
@@ -63,14 +63,14 @@
               <p class="rl-hint" x-t="skills.syncHint"></p>
               <div class="rl-inline">
                 <div class="form-check form-switch rl-switch">
-                  <input class="form-check-input" type="checkbox" id="sync-force" role="switch" x-bind:checked="sync.force" x-on:change="setSyncForce($event)">
+                  <input class="form-check-input" type="checkbox" id="sync-force" role="switch" x-bind:disabled="eccLocked()" x-bind:checked="sync.force" x-on:change="setSyncForce($event)">
                   <label class="form-check-label" for="sync-force" x-t="skills.syncForce"></label>
                 </div>
               </div>
               <p class="rl-error" x-show="sync.error" x-text="sync.error"></p>
               <p class="rl-hint" x-show="sync.result" x-text="sync.result"></p>
               <div class="rl-actions">
-                <button type="button" class="btn btn-primary" x-bind:disabled="sync.busy === true" x-on:click="runSync()" x-t="skills.syncRun"></button>
+                <button type="button" class="btn btn-primary" x-bind:disabled="sync.busy === true || eccLocked()" x-on:click="runSync()" x-t="skills.syncRun"></button>
               </div>
             </div>
           </template>

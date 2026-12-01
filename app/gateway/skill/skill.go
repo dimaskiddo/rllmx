@@ -39,10 +39,6 @@ type Options struct {
 	// Value reads one config_schema value by its settings key, as the prompt
 	// should render it. A nil reader leaves every field to its default.
 	Value func(key string) (string, bool)
-	// Replace answers a skill's prompt from somewhere other than its folder, as
-	// the memory a local agent keeps. An empty text with ok means this turn has
-	// nothing to inject.
-	Replace func(id string) (text string, ok bool)
 	// Prior names the skills an earlier turn of this conversation already
 	// injected in full. A later smart match becomes a one-line reminder.
 	Prior map[string]bool
@@ -52,6 +48,18 @@ type Options struct {
 	// built-in set, "custom" or "ecc". Nil leaves every group on.
 	Off func(source string) bool
 	ECC ECCOptions
+}
+
+// GroupKey is the settings key of the switch for a skill source's group: the
+// built-in set, "custom" or "ecc".
+func GroupKey(source string) string {
+	switch source {
+	case "custom":
+		return "customSkillsEnabled"
+	case sourceECC:
+		return "eccSkillsEnabled"
+	}
+	return "builtinSkillsEnabled"
 }
 
 // Stats is what one request's skills did, for the redacting log line.
@@ -148,6 +156,11 @@ func partitionSkills(reg *Registry, o Options) (always, smart []Manifest) {
 		if !enabled {
 			continue
 		}
+		// A catalog skill is on by default but is reached through its router; only
+		// one the operator switched on and set to "always" goes on every request.
+		if m.Source == sourceECC && !(mode == "always" && o.Setting != nil && o.Setting(m.ID).HasEnabled) {
+			continue
+		}
 		if mode == "always" {
 			always = append(always, m)
 			continue
@@ -182,14 +195,6 @@ func (a *applier) inject(m Manifest, router string, routable bool) {
 	// guidance goes in, so the two never travel together.
 	if m.ID == reaSkillID {
 		stripSafetyParagraphs(a.r)
-	}
-	if a.o.Replace != nil {
-		if text, ok := a.o.Replace(m.ID); ok {
-			if text == "" {
-				return
-			}
-			prompt = text
-		}
 	}
 	body := Render(m, prompt, a.o.Value)
 	if body == "" || !a.r.AppendSystem(body) {

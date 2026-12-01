@@ -40,7 +40,7 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
   // skill is the watermark remover's own switch. PATCH /api/settings answers with
   // the settings view, which has no field for a skill, so it is read from the
   // skills list and re-read after each write.
-  skill: { enabled: false, mode: "always" },
+  skill: { enabled: false, mode: "always", locked: false },
   // rules are the auto-switcher's rows as typed; the server checks them whole.
   rules: [],
   rulesError: "",
@@ -77,7 +77,7 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
     try {
       const listing = await api("/api/skills");
       const found = (listing.skills || []).find((item) => item.id === watermarkSkill);
-      this.skill = found ? { enabled: found.enabled === true, mode: found.mode || "always" } : this.skill;
+      this.skill = found ? { enabled: found.enabled === true, mode: found.mode || "always", locked: found.locked === true } : this.skill;
     } catch (err) {
       this.error = err.message;
     }

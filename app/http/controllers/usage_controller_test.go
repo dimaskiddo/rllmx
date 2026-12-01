@@ -384,12 +384,13 @@ func TestUsageLogsAreOneLinePerRow(t *testing.T) {
 		{ID: 7, Time: time.Date(2026, 11, 17, 9, 5, 6, 0, time.UTC), Provider: "openai", Model: "gpt-4o", ConnectionID: r.conn.ID, APIKeyName: "ci", Prompt: 12, Completion: 7, Status: 200},
 		{ID: 6, Time: time.Date(2026, 11, 17, 9, 6, 0, 0, time.UTC), Provider: "cc", ConnectionID: "missing", Prompt: 1, Status: 502, ErrorClass: "upstream_5xx"},
 	}
+	r.f.recent = append(r.f.recent, analytics.Request{ID: 5, Time: time.Date(2026, 11, 17, 9, 4, 0, 0, time.UTC), Provider: "openai", Model: "gpt-4o", APIKeyName: "ci", Prompt: 3, Status: 200, ErrorClass: "content_filter"})
 	code, _, raw := r.m.call("GET", "/api/usage/logs", "", true)
 	if code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	lines := gjson.Parse(raw).Array()
-	if len(lines) != 3 {
+	if len(lines) != 4 {
 		t.Fatalf("lines %s", raw)
 	}
 	// A spent key budget and a provider's pace are both 429s; the class beside
@@ -403,10 +404,13 @@ func TestUsageLogsAreOneLinePerRow(t *testing.T) {
 	if got := lines[2].String(); got != "17-11-2026 16:06:00 | - | Claude Code | - | - | 1 | 0 | 502 upstream_5xx" {
 		t.Fatalf("third line %q", got)
 	}
+	if got := lines[3].String(); !strings.HasSuffix(got, "| 3 | 0 | 200 content_filter") {
+		t.Fatalf("a filtered answer reads %q", got)
+	}
 	// A page after a cursor reads only what is older than that position.
 	older := time.Date(2026, 11, 17, 9, 6, 0, 0, time.UTC).UnixMilli()
 	code, _, raw = r.m.call("GET", "/api/usage/logs?before="+strconv.FormatInt(older, 10)+"-6", "", true)
-	if code != 200 || len(gjson.Parse(raw).Array()) != 1 {
+	if code != 200 || len(gjson.Parse(raw).Array()) != 2 {
 		t.Fatalf("after cursor: %d %s", code, raw)
 	}
 	if code, _, _ := r.m.call("GET", "/api/usage/logs?before=nope", "", true); code != 400 {
@@ -551,5 +555,21 @@ func TestACanceledReadIsNotLoggedAsAFailureButARealOneIs(t *testing.T) {
 	r.m.call("GET", "/api/usage/logs", "", true)
 	if lines := logs.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "disk is full") {
 		t.Fatalf("a real failure was not logged once: %v", lines)
+	}
+}
+
+func TestTheRecentListNamesAFilteredAnswerAndKeepsOkForTheRest(t *testing.T) {
+	for _, tc := range []struct {
+		r    analytics.Request
+		want string
+	}{
+		{analytics.Request{Status: 200, ErrorClass: "content_filter"}, "content_filter"},
+		{analytics.Request{Status: 200, ErrorClass: "none"}, "ok"},
+		{analytics.Request{Status: 200, ErrorClass: "client_closed"}, "ok"},
+		{analytics.Request{Status: 502, ErrorClass: "upstream_5xx"}, "upstream_5xx"},
+	} {
+		if got := usageStatus(tc.r); got != tc.want {
+			t.Errorf("%+v read %q, want %q", tc.r, got, tc.want)
+		}
 	}
 }

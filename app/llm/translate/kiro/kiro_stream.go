@@ -75,11 +75,11 @@ func (r *kiroStreamRead) Read(event string, data []byte) []translate.Chunk {
 		return r.toolUse(data)
 	case "messageStopEvent":
 		r.finish = true
-		return []translate.Chunk{{FinishReason: translate.FinishWithCalls(translate.FinishStop, r.tools)}}
+		return []translate.Chunk{{FinishReason: translate.FinishWithCalls(translate.FinishFromKiro(g.Get("stopReason").String()), r.tools)}}
 	case "metadataEvent", "MetadataEvent":
 		if reason := g.Get("stopReason").String(); reason != "" {
 			r.finish = true
-			return []translate.Chunk{{FinishReason: translate.FinishWithCalls(kiroFinish(reason), r.tools)}}
+			return []translate.Chunk{{FinishReason: translate.FinishWithCalls(translate.FinishFromKiro(reason), r.tools)}}
 		}
 	case "metricsEvent":
 		return r.metrics(g)
@@ -219,17 +219,6 @@ func (r *kiroStreamRead) metrics(g gjson.Result) []translate.Chunk {
 	}
 	r.usage, r.hasUsage = translate.MergeUsage(r.usage, u), true
 	return []translate.Chunk{{Usage: &u}}
-}
-
-// kiroFinish maps the upstream's stop reason onto the hub's.
-func kiroFinish(reason string) string {
-	switch reason {
-	case "tool_use", "tool_calls":
-		return translate.FinishToolCalls
-	case "max_tokens", "model_context_window_exceeded", "length":
-		return translate.FinishLength
-	}
-	return translate.FinishStop
 }
 
 // kiroToolBufferMax bounds what the reader holds while waiting for a turn to

@@ -175,6 +175,12 @@ window.Alpine.data("skillsPage", () => Object.assign({
     return this.globalOn === true && !this.groupOffSkill(skill);
   },
 
+  // eccLocked gates the catalog router and its sync, by the same two switches
+  // the server refuses their writes under.
+  eccLocked() {
+    return this.globalOn !== true || this.eccGroupOn !== true;
+  },
+
   eccPercent() {
     return Math.round(this.eccConfidence * 100) + "%";
   },

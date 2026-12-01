@@ -44,6 +44,7 @@ var skippedSettings = map[string]bool{
 	"enableObservability": true, "observabilityMaxRecords": true, "observabilityBatchSize": true,
 	"observabilityFlushIntervalMs": true, "observabilityMaxJsonSize": true,
 	"headroomAutoStart": true, "hermesServiceAutoStart": true,
+	"hermes-toolkitEnabled": true, "hermes-toolkitRoutingMode": true, "hermes-toolkit_char_limit": true,
 	"pxpipeEnabled": true, "pxpipeAutoInstall": true, "pxpipeMinChars": true, "pxpipeTimeoutMs": true,
 	"autoSwitchRules": true,
 }

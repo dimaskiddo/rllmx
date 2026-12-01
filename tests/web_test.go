@@ -3967,3 +3967,65 @@ func TestTheCachePolicyCardOffersWhatTheServerAccepts(t *testing.T) {
 		}
 	}
 }
+
+// Every control under a switch is disabled while the switch is off, and the
+// switch and the save stay usable so the off state can be stored. The server
+// refuses the same writes, so the page and the API cannot disagree.
+func TestControlsUnderAnOffSwitchAreDisabled(t *testing.T) {
+	settings := readWeb(t, "static/pages/settings.html")
+	open := strings.Index(settings, `<fieldset class="rl-fieldset" x-bind:disabled="cache.enabled !== true">`)
+	if open < 0 {
+		t.Fatal("the cache controls are not disabled with their switch")
+	}
+	closing := open + strings.Index(settings[open:], "</fieldset>")
+	inside := settings[open:closing]
+	for _, id := range []string{"cache-ttl", "cache-kb", "cache-sem", "cache-model", "cache-threshold"} {
+		if !strings.Contains(inside, `id="`+id+`"`) {
+			t.Errorf("%s is outside the cache fieldset", id)
+		}
+	}
+	for _, outside := range []string{`setCacheBool('enabled', $event)`, `savedCache()`} {
+		if strings.Contains(inside, outside) {
+			t.Errorf("%s is inside the fieldset, so the off state could not be saved", outside)
+		}
+	}
+
+	endpoint := readWeb(t, "static/pages/endpoint.html")
+	if !regexp.MustCompile(`id="edit-cache"[^>]*x-bind:disabled="cacheLocked\(\)"`).MatchString(endpoint) {
+		t.Error("a key's cache switch ignores the global switch")
+	}
+	if !strings.Contains(readWeb(t, "static/js/pages/endpoint.js"), "settings.responseCache && settings.responseCache.enabled === true") {
+		t.Error("the keys page does not read the global cache switch")
+	}
+
+	skills := readWeb(t, "static/pages/skills.html")
+	for _, id := range []string{"ecc-router", "ecc-confidence", "ecc-max", "sync-force"} {
+		if !regexp.MustCompile(`id="` + id + `"[^>]*x-bind:disabled="eccLocked\(\)"`).MatchString(skills) {
+			t.Errorf("%s is not disabled with the catalog's switches", id)
+		}
+	}
+	if !strings.Contains(skills, `x-bind:disabled="sync.busy === true || eccLocked()"`) {
+		t.Error("the sync button runs with the catalog switched off")
+	}
+	saver := readWeb(t, "static/pages/token-saver.html")
+	for _, want := range []string{`x-bind:disabled="skill.locked" x-bind:checked="skill.enabled"`, `id="watermark-mode" x-bind:disabled="skill.locked"`} {
+		if !strings.Contains(saver, want) {
+			t.Errorf("the watermark card lacks %q", want)
+		}
+	}
+}
+
+// A filtered answer was served, so the usage page names it and offers it as its
+// own status, instead of counting it with the failures or hiding it as ok.
+func TestTheUsagePageNamesAFilteredAnswer(t *testing.T) {
+	js := readWeb(t, "static/js/pages/usage.js")
+	if !strings.Contains(js, `content_filter: "usage.class.content_filter"`) {
+		t.Error("the filter class has no word")
+	}
+	if !strings.Contains(js, `endsWith("content_filter") ? "filtered" : "failed"`) {
+		t.Error("a filtered row is counted as a failure")
+	}
+	if !strings.Contains(readWeb(t, "static/pages/usage.html"), `<option value="filtered" x-t="usage.filtered"></option>`) {
+		t.Error("the status filter cannot select filtered answers")
+	}
+}

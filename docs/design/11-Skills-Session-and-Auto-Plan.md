@@ -196,7 +196,7 @@ An error at any step fails open. Bypass: `x-9router-auto-plan: off`. The outcome
 | Model Auto-Switcher | none (the reference has no usage-based switch) | `app/gateway/switcher` | done (D473) |
 | Setup wizard | `src/app/setup/page.js` | `web` | todo |
 | Proxy-pool fitness | `open-sse/services/proxyPoolFitness.js`, `proxyPoolFitnessRepo.js` | none | out (no proxies) |
-| Hermes Agent memory (MEMORY.md and USER.md injected by the `hermes-toolkit` skill, `HERMES_HOME`, bypass header `x-9router-hermes-memory`) | `src/lib/plugins/hermes/memory.js` | `app/gateway/hermes`, `app/gateway/skill` | done (read and inject; auto-save by LLM extraction is not built) |
+| Hermes Agent memory (MEMORY.md and USER.md injected by the `hermes-toolkit` skill, `HERMES_HOME`, bypass header `x-9router-hermes-memory`) | `src/lib/plugins/hermes/memory.js` | none | out (it reads a local agent install, which a server deployment does not have; removed in 4.115) |
 | Hermes process manager, installer and Telegram bridge | `src/lib/plugins/hermes/{process,install,telegram}.js` | none | out |
 | Native autostart | `src/lib/autostart.js` | none | out |
 | Update check, self-update | `src/lib/updater`, `updateCheck.js` | `about_controller.go`, `app/platform/upgrade` | done: the check is on demand and the upgrade is an explicit act (doc 18, doc 22) |
@@ -254,6 +254,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 433 | One switch turns every skill off: it stops the local and catalog routers and the rule hooks, and leaves the response-cache key empty | An operator needs one emergency switch; per-skill toggles would mean hunting each row while a prompt runs |
 | 455 | REA Allow is a built-in skill with its own switch, and enabling it asks for confirmation first | The reference runs it as a token-saver switch with no warning; a skill fits the page the operator already reads, and the dialog makes the safety cost visible before it is paid |
 | 473 | A task's steps past a limit move from a watched model or combo to a second model or combo, counted from the request itself **(new feature)** | The reference's `opusplan` is one preset combo, and its only automatic switch is a capability reorder inside a combo; nothing reacts to an agent running the expensive model for a long task |
+| 483 | A catalog skill the operator switched off is never injected by the catalog router, and one nobody touched is on; a setting under a switch that is off (a token saver's level, a skill's field, the catalog router's knobs, the response cache's fields, a key's cache switch) is refused or kept as stored by the settings API, the same rule the dashboard shows **(improvement)** | The reference's router scores every catalog skill whatever its switch says, and its settings route stores any key the page could not have sent, so the page and the API disagreed |
 
 ---
 
@@ -261,6 +262,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 
 | Finding | Decision |
 |---|---|
+| The catalog router injected a skill its own switch had turned off, and the settings route stored writes under a switch the page had closed. | The router filters by each skill's switch before its count cut, a catalog skill nobody touched is on, and the settings, sync and key routes refuse a write under a closed switch with 409 (D483). |
 | The extended fork stores `routing_mode` but never reads it for caveman and ponytail | Both routers honor it; recorded in design doc 10 as the same reference defect |
 | The settings writer rejected any key it did not list, so an imported skill's switch could not be saved | PATCH accepts `<id>Enabled` and `<id>RoutingMode` for the manifest's id alphabet, and nothing else |
 | The response-cache key hashed the client body before any skill ran | The key now carries the installed-set signature, the stored config values, the matched rule ids and the skill keys (design doc 20) |

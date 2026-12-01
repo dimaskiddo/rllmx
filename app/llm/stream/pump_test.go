@@ -906,3 +906,23 @@ func TestOnlyASilentUpstreamIsATimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestAPassthroughStreamKeepsTheFilterAnUpstreamEndedItWith(t *testing.T) {
+	for name, tc := range map[string]struct{ up, body, want string }{
+		"openai":           {"openai", "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n", "content_filter"},
+		"gemini block":     {"gemini", "data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\n\n", "content_filter"},
+		"gemini candidate": {"gemini", "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]},\"finishReason\":\"SAFETY\"}]}\n\n", "content_filter"},
+		"responses filter": {"openai-responses",
+			"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n" +
+				"event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"content_filter\"}}}\n\n", "content_filter"},
+		"responses length": {"openai-responses",
+			"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n" +
+				"event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n", "length"},
+	} {
+		c := &fakeClient{}
+		res := Run(context.Background(), job(sseBody(tc.body), tc.up, tc.up, c))
+		if res.Err != nil || res.Finish != tc.want {
+			t.Errorf("%s: err %v finish %q, want %q", name, res.Err, res.Finish, tc.want)
+		}
+	}
+}

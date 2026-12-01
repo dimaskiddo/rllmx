@@ -293,6 +293,7 @@ One row per lesson; the decision is what the code does because of it.
 
 | Finding | Decision |
 |---|---|
+| A database written before the memory skill was removed may hold `hermes-toolkitEnabled`, `hermes-toolkitRoutingMode` and `hermes-toolkit_char_limit`. | Nothing reads them and nothing deletes them; an import from 9router skips them. |
 | The Schema facade's SQLite column reader scans the primary-key position into a bool and fails on `kv`'s two-column key. | Columns are read with `pragma_table_info` / `information_schema.columns` instead. |
 | The framework migrator logs a migration once and never re-runs it. | `Store.Migrate` repairs a dropped index or column from its own plan. |
 | `WithCommandsFilter` does not reach the database provider, which registers fifteen commands with a bare `artisan.Register`. | `providers.CommandsServiceProvider` wraps the bound `Artisan` to close that (F-fix). |

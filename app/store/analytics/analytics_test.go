@@ -139,6 +139,9 @@ func TestSanitizeRecord(t *testing.T) {
 	if got := sanitize(Record{Status: 502}).ErrorClass; got != "unknown" {
 		t.Errorf("empty class on failure = %q, want unknown", got)
 	}
+	if got := sanitize(Record{Status: 200, ErrorClass: "content_filter"}).ErrorClass; got != "content_filter" {
+		t.Errorf("a filtered answer's class became %q", got)
+	}
 	for class := range errorClasses {
 		if got := sanitize(Record{ErrorClass: class}).ErrorClass; got != class {
 			t.Errorf("known class %q rewritten to %q", class, got)

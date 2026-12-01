@@ -26,7 +26,6 @@ import (
 	"rllmx/app/access/sso"
 	"rllmx/app/gateway/combo"
 	"rllmx/app/gateway/health"
-	"rllmx/app/gateway/hermes"
 	"rllmx/app/gateway/metrics"
 	"rllmx/app/gateway/skill"
 	apphttp "rllmx/app/http"
@@ -136,8 +135,6 @@ type HTTP struct {
 	// it and the dashboard writes it, so a change made there is seen by the next
 	// request.
 	Skills *skill.Registry
-	// Hermes reads the memory a local agent keeps, for the skill that injects it.
-	Hermes *hermes.Reader
 }
 
 // HTTPOf returns the bound HTTP pieces. A build that failed panics with the
@@ -397,7 +394,6 @@ func wireCatalogSync(h *HTTP, app foundation.Application, cfg config.Config) err
 		return err
 	}
 	h.Skills = skill.NewRegistry(filepath.Join(dataDir, "skills"), skill.Builtin())
-	h.Hermes = &hermes.Reader{Home: cfg.GetString("hermes.home")}
 	h.CatalogSync = newCatalogSync(h.Capabilities, dataDir, func() *http.Client {
 		return network.NewClient(network.Options{
 			ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: 3, Allow: h.Upstream.Allow,

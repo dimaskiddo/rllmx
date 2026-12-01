@@ -30,7 +30,7 @@ window.Alpine.data("endpointPage", () => Object.assign({
   keys: [],
   users: [],
   meName: "",
-  settings: { requireApiKey: false, requireLogin: true },
+  settings: { requireApiKey: false, requireLogin: true, cacheOn: false },
   baseUrl: location.origin + "/v1",
   revealed: {},
   busy: {},
@@ -74,6 +74,7 @@ window.Alpine.data("endpointPage", () => Object.assign({
         requireApiKey: settings.requireApiKey === true,
         requireLogin: settings.requireLogin === true,
         hasPassword: settings.hasPassword === true,
+        cacheOn: settings.responseCache && settings.responseCache.enabled === true,
       };
       this.users = users.users || [];
       this.choices = choices;
@@ -292,6 +293,12 @@ window.Alpine.data("endpointPage", () => Object.assign({
 
   toggleEditActive() {
     this.edit.isActive = !this.edit.isActive;
+  },
+
+  // cacheLocked disables a key's cache switch while the cache is off, except to
+  // turn a switch that is already on back off, which the server always allows.
+  cacheLocked() {
+    return this.settings.cacheOn !== true && !(this.edit && this.edit.responseCache);
   },
 
   toggleEditCache() {

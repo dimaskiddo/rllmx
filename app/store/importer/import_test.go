@@ -166,6 +166,16 @@ func TestEveryEffectiveSettingKeyIsClassified(t *testing.T) {
 	}
 }
 
+// The removed memory skill's switches would otherwise match the "Enabled"
+// suffix rule and be copied into a database that has no such skill.
+func TestTheRemovedMemorySkillsKeysAreNotImported(t *testing.T) {
+	for _, k := range []string{"hermes-toolkitEnabled", "hermes-toolkitRoutingMode", "hermes-toolkit_char_limit"} {
+		if got := classifySetting(k); got != classSkip {
+			t.Errorf("%s is class %v, want skipped", k, got)
+		}
+	}
+}
+
 func TestMissingAccessColumnsReadAsUnrestricted(t *testing.T) {
 	sq := tests.NewSQLite(t)
 	defer sq.Close()

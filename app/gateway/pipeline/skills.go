@@ -13,7 +13,6 @@ import (
 	"github.com/tidwall/gjson"
 
 	"rllmx/app/gateway/conversation"
-	"rllmx/app/gateway/hermes"
 	"rllmx/app/gateway/plan"
 	"rllmx/app/gateway/skill"
 	"rllmx/app/gateway/switcher"
@@ -81,7 +80,6 @@ func (c *call) skillOptions(ctx context.Context) skill.Options {
 	setting, legacy := skill.Readers(doc.GetRaw)
 	o := skill.Options{
 		Off:     groupOff(doc),
-		Replace: c.hermesBlock(doc),
 		Setting: setting,
 		Legacy:  legacy,
 		Value:   func(key string) (string, bool) { return configValue(doc, key) },
@@ -91,6 +89,12 @@ func (c *call) skillOptions(ctx context.Context) skill.Options {
 			Enabled:    doc.Bool("ecc_auto_skill_routerEnabled", false) && !docBoolOff(doc, "eccSkillsEnabled") && !c.headerOff(skill.BypassECC),
 			Confidence: doc.Float("ecc_auto_skill_routerConfidence", skill.DefaultThreshold),
 			MaxSkills:  doc.Int("ecc_auto_skill_routerMaxSkills", 1),
+			// The real reader, not the bypass one: x-9router-local silences the
+			// local routers and the catalog has its own header.
+			Allow: func(m skill.Manifest) bool {
+				on, _ := skill.Switch(m, setting, legacy)
+				return on
+			},
 		},
 	}
 	if c.headerOff(skill.BypassLocal) {
@@ -103,51 +107,11 @@ func (c *call) skillOptions(ctx context.Context) skill.Options {
 // unless its key says otherwise, and a group switch never rewrites a row's own
 // switch.
 func groupOff(doc document.Doc) func(source string) bool {
-	return func(source string) bool {
-		switch source {
-		case "custom":
-			return docBoolOff(doc, "customSkillsEnabled")
-		case "ecc":
-			return docBoolOff(doc, "eccSkillsEnabled")
-		}
-		return docBoolOff(doc, "builtinSkillsEnabled")
-	}
+	return func(source string) bool { return docBoolOff(doc, skill.GroupKey(source)) }
 }
 
 // docBoolOff reports a setting that is off only when it is explicitly false.
 func docBoolOff(doc document.Doc, key string) bool { return !doc.Bool(key, true) }
-
-// hermesBlock is the memory the agent skill injects in place of its prompt. It
-// reads once per request and answers nothing when the agent has no notes, so a
-// skill switched on with an empty store says nothing.
-func (c *call) hermesBlock(doc document.Doc) func(string) (string, bool) {
-	if c.p == nil || c.p.d.Hermes == nil || c.headerOff(hermes.Bypass) {
-		return nil
-	}
-	notes := c.hermesNotes(doc)
-	protocol := c.p.d.Skills.Prompt("hermes-toolkit")
-	return func(id string) (string, bool) {
-		if id != "hermes-toolkit" {
-			return "", false
-		}
-		if notes == "" {
-			return "", true
-		}
-		if protocol == "" {
-			return notes, true
-		}
-		return protocol + "\n\n" + notes, true
-	}
-}
-
-// hermesNotes is the agent's notes as a request would carry them: empty when
-// the agent skill is off for this request or the agent has none.
-func (c *call) hermesNotes(doc document.Doc) string {
-	if c.p == nil || c.p.d.Hermes == nil || c.headerOff(hermes.Bypass) {
-		return ""
-	}
-	return c.p.d.Hermes.Block(int(doc.Int("hermes-toolkit_char_limit", 0)))
-}
 
 // configValue reads one config_schema value as the prompt renders it: a string
 // unquoted, a switch as true or false, a number as it was stored.
@@ -280,9 +244,6 @@ func (c *call) skillKey(ctx context.Context) string {
 				fmt.Fprintf(h, "%s=%s;", key, raw)
 			}
 		}
-	}
-	if block := c.hermesNotes(doc); block != "" {
-		fmt.Fprintf(h, "notes=%x;", sha256.Sum256([]byte(block)))
 	}
 	fmt.Fprintf(h, "ecc=%t/%v/%d", o.ECC.Enabled, o.ECC.Confidence, o.ECC.MaxSkills)
 	return "sk=" + hex.EncodeToString(h.Sum(nil)[:6])

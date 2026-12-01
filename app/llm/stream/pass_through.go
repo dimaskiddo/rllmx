@@ -106,10 +106,28 @@ func isResponsesTerminal(name string, data []byte) bool {
 		typ = name
 	}
 	switch typ {
-	case "response.completed", "response.done", "response.failed":
+	case "response.completed", "response.done", "response.failed", "response.incomplete":
 		return true
 	}
 	return false
+}
+
+// responsesFinish is the hub's finish for a Responses terminal event: how the
+// upstream ended it, or nothing for an event that does not end the answer.
+func responsesFinish(data []byte) string {
+	switch gjson.GetBytes(data, "type").String() {
+	case "response.completed", "response.done":
+		return translate.FinishStop
+	case "response.incomplete":
+		switch gjson.GetBytes(data, "response.incomplete_details.reason").String() {
+		case "content_filter":
+			return translate.FinishFilter
+		case "max_output_tokens":
+			return translate.FinishLength
+		}
+		return translate.FinishStop
+	}
+	return ""
 }
 
 // normalizer repairs Chat Completions chunks for strict clients.
@@ -274,6 +292,9 @@ func (t *textReader) finish(data []byte) string {
 		if f := get("candidates.0.finishReason").String(); f != "" {
 			return translate.FinishFromGemini(f)
 		}
+		return translate.FinishFromBlock(get("promptFeedback.blockReason").String())
+	case translate.FormatResponses:
+		return responsesFinish(data)
 	case translate.FormatOllama:
 		if get("done").Bool() {
 			return get("done_reason").String()

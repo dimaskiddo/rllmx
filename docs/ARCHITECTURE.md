@@ -23,7 +23,7 @@ graph LR
 
     subgraph internal["app/"]
         App["providers"]
-        GW["gateway/ pipeline account catalog combo conversation health hermes media metrics plan prefetch probe saver skill switcher"]
+        GW["gateway/ pipeline account catalog combo conversation health media metrics plan prefetch probe saver skill switcher"]
         LLM["llm/ upstream routing translate executor oauth stream media quota zed catalog qoder"]
         ACC["access/ auth identity oidc saml sso captcha quota"]
         ST["store/ repository data importer analytics sealer dialect document lock"]
@@ -68,7 +68,6 @@ The status of a feature is not kept here: each design document's `Status` line i
 | `gateway/skill` | The skill registry, the two routers, rule hooks and the Studio's validation | `pipeline`, `http` |
 | `gateway/plan` | Auto Plan: the complexity classifier and the plan request | `pipeline` |
 | `gateway/switcher` | The Model Auto-Switcher's rules and the per-task count | `pipeline`, `http` |
-| `gateway/hermes` | Reads the memory a local Hermes Agent keeps, for the skill that injects it | `pipeline` |
 | `gateway/media` | The embeddings, image, speech, video and search endpoints | `http` |
 | `gateway/metrics` | The counters behind `GET /metrics` | `providers`, `http` |
 | `llm/upstream` | The provider registry, the price table, the capability tables and the synced catalog overlay | the router |

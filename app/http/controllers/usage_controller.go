@@ -672,7 +672,7 @@ func logProvider(raw string, nodes map[string]string) string {
 // usageStatus is the recent list's word for a finished request.
 func usageStatus(r analytics.Request) string {
 	if r.Status < 400 {
-		return "ok"
+		return servedStatus(r)
 	}
 	if r.ErrorClass != "" && r.ErrorClass != "none" {
 		return r.ErrorClass
@@ -680,8 +680,17 @@ func usageStatus(r analytics.Request) string {
 	return strconv.FormatInt(r.Status, 10)
 }
 
+// servedStatus is the word for a request that was answered: "ok", or the reason
+// an answer is short when the upstream's filter cut it.
+func servedStatus(r analytics.Request) string {
+	if r.ErrorClass == "content_filter" {
+		return r.ErrorClass
+	}
+	return "ok"
+}
+
 func usageLogLine(r analytics.Request, provider, account string, loc *time.Location) string {
-	status := "ok"
+	status := servedStatus(r)
 	if r.Status >= 400 {
 		// The code alone cannot tell a spent key budget from a provider's pace;
 		// the class beside it can.
@@ -689,6 +698,8 @@ func usageLogLine(r analytics.Request, provider, account string, loc *time.Locat
 		if r.ErrorClass != "" && r.ErrorClass != "none" {
 			status += " " + r.ErrorClass
 		}
+	} else if r.ErrorClass == "content_filter" {
+		status = strconv.FormatInt(r.Status, 10) + " " + status
 	}
 	line := fmt.Sprintf("%s | %s | %s | %s | %s | %d | %d | %s",
 		r.Time.In(loc).Format("02-01-2006 15:04:05"),
