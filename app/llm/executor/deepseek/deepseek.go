@@ -18,6 +18,7 @@ import (
 
 	"rllmx/app/llm/executor"
 	"rllmx/app/platform/cache"
+	"rllmx/app/platform/network"
 	"rllmx/app/store/dialect"
 )
 
@@ -362,8 +363,7 @@ func (e *Executor) get(ctx context.Context, base, path, auth string, body []byte
 	for k, v := range headers(base, auth, extra) {
 		hr.Header.Set(k, v)
 	}
-	client := *e.Default.Client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client := network.NoRedirect(e.Default.Client)
 	resp, err := client.Do(hr)
 	if err != nil {
 		return executor.Response{}, executor.ErrUnreachable

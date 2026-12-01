@@ -102,6 +102,11 @@ func newExporter(o Options) (sdktrace.SpanExporter, error) {
 	if err != nil || u.Host == "" {
 		return nil, errors.New("trace: the endpoint is not an address")
 	}
+	// The library would fall back to its own unguarded client, which reaches
+	// past the outbound guard, so an unwired client is a refusal.
+	if o.Client == nil {
+		return nil, errors.New("trace: the export has no guarded client")
+	}
 	opts := []otlptracehttp.Option{
 		otlptracehttp.WithEndpoint(u.Host),
 		otlptracehttp.WithTimeout(exportTimeout),

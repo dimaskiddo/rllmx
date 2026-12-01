@@ -10,7 +10,6 @@ import (
 	"rllmx/app/llm/oauth"
 	"rllmx/app/llm/quota"
 	"rllmx/app/platform/cache"
-	"rllmx/app/platform/network"
 	"rllmx/app/store/repository"
 )
 
@@ -19,12 +18,9 @@ import (
 // credential rule of a request.
 func newQuotaReader(h *HTTP, c *cache.Cache) *quota.Reader {
 	r := &quota.Reader{
-		Reg: h.Registry,
-		Client: network.NewClient(network.Options{
-			ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: 0, Allow: h.Upstream.Allow,
-			BodyCap: 1 << 20, Curves: h.Upstream.Curves,
-		}),
-		Zed: h.Zed, Cookies: quotaCookies(h), MiniMaxSecret: minimaxSecret(),
+		Reg:    h.Registry,
+		Client: controlClient(h.Upstream, 1<<20),
+		Zed:    h.Zed, Cookies: quotaCookies(h), MiniMaxSecret: minimaxSecret(),
 		Agents: h.Agents, Cache: c,
 		Renew: func(ctx context.Context, conn repository.Connection) (repository.Connection, error) {
 			return h.Refresher.Renew(ctx, conn)

@@ -285,3 +285,11 @@ func TestAFailedExportIsTriedOnce(t *testing.T) {
 		t.Fatalf("%d export attempts for one failed batch, want 1", n)
 	}
 }
+
+// The export leaves through the guarded client the caller supplies; a tracer
+// built without one would fall back to the library's own unguarded client.
+func TestAnExporterWithoutAGuardedClientIsRefused(t *testing.T) {
+	if tr, err := New(Options{Endpoint: "http://127.0.0.1:4318", SampleRatio: 1, ServiceName: "x"}); err == nil {
+		t.Fatalf("a tracer with no client was built: %v", tr)
+	}
+}

@@ -29,6 +29,11 @@ var ErrBlocked = errors.New("network: the address is not permitted")
 var neverPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"),
 	netip.MustParsePrefix("fe80::/10"),
+	// Alibaba Cloud's metadata service sits inside the carrier-grade NAT range,
+	// so a listed CGNAT or overlay range would otherwise reach it.
+	netip.MustParsePrefix("100.100.100.200/32"),
+	// Azure's WireServer answers on a public address, which no provider needs.
+	netip.MustParsePrefix("168.63.129.16/32"),
 }
 
 // metadataIPv6 is the AWS instance metadata endpoint on IPv6.

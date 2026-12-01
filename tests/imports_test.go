@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -303,5 +304,74 @@ func TestOnlyTheAllowedPackagesReachAFacade(t *testing.T) {
 				t.Errorf("%s imports the facades package", name)
 			}
 		}
+	}
+}
+
+// The outbound guarantee the README makes holds only if every request leaves
+// through the guard in app/platform/network: a package that builds its own
+// client or dialer leaves the address check, the proxy refusal and the TLS
+// floor behind it.
+func TestOnlyTheNetworkPackageBuildsAClientOrADialer(t *testing.T) {
+	selectors := map[string]map[string]bool{
+		"net/http":   {"DefaultClient": true, "DefaultTransport": true, "Get": true, "Head": true, "Post": true, "PostForm": true},
+		"net":        {"Dial": true, "DialTimeout": true},
+		"crypto/tls": {"Dial": true, "DialWithDialer": true},
+	}
+	literals := map[string]bool{"net/http.Client": true, "net/http.Transport": true, "net.Dialer": true}
+
+	for name, path := range goFiles(t) {
+		// The tests tree is scaffolding: its doubles build the transports a
+		// product path must never build.
+		if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "tests/") ||
+			strings.HasPrefix(name, "app/platform/network/") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		aliases := map[string]string{}
+		for _, spec := range f.Imports {
+			p, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			local := p[strings.LastIndex(p, "/")+1:]
+			if spec.Name != nil {
+				local = spec.Name.Name
+			}
+			aliases[local] = p
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.SelectorExpr:
+				id, ok := x.X.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				if selectors[aliases[id.Name]][x.Sel.Name] {
+					t.Errorf("%s calls %s.%s; build the client in app/platform/network", name, id.Name, x.Sel.Name)
+				}
+			case *ast.CompositeLit:
+				sel, ok := x.Type.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				id, ok := sel.X.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				if literals[aliases[id.Name]+"."+sel.Sel.Name] {
+					t.Errorf("%s builds a %s; build the client in app/platform/network", name, sel.Sel.Name)
+				}
+			case *ast.KeyValueExpr:
+				key, ok := x.Key.(*ast.Ident)
+				value, ok2 := x.Value.(*ast.Ident)
+				if ok && ok2 && key.Name == "InsecureSkipVerify" && value.Name == "true" {
+					t.Errorf("%s turns off certificate verification", name)
+				}
+			}
+			return true
+		})
 	}
 }

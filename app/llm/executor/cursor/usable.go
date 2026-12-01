@@ -8,6 +8,7 @@ import (
 
 	"rllmx/app/llm/executor"
 	"rllmx/app/llm/upstream"
+	"rllmx/app/platform/network"
 )
 
 // Headers are the identity headers of the client the account belongs to, for a
@@ -40,8 +41,7 @@ func UsableModels(ctx context.Context, client *http.Client, e upstream.Entry, to
 	for k, v := range h {
 		hr.Header.Set(k, v)
 	}
-	strict := *client
-	strict.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	strict := network.NoRedirect(client)
 	resp, err := strict.Do(hr)
 	if err != nil {
 		return nil, false

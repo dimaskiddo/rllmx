@@ -2,7 +2,7 @@
 
 **Status:** done
 
-Built: `network.Classify`, `network.Allow`/`ParseAllow`/`With`, `network.CheckPublic`, `network.NewDialer` (the guard), `network.NewTransport`/`NewClient`, and the consumers — the SSO identity-provider client, the health probe, the key `Checker`, web fetch and media. Still: the provider executors, which move onto the same client as they are built.
+Built: `network.Classify`, `network.Allow`/`ParseAllow`/`With`, `network.CheckPublic`, `network.NewDialer` (the guard), `network.NewTransport`/`NewClient`, `network.NoRedirect`, and every consumer: the provider executors, which share one guarded client built in `app/providers`, the SSO identity-provider client, the health probe, the key `Checker`, web fetch and media, the quota readers, the trace export, captcha, the agent-version job and the GitHub tarball. `TestOnlyTheNetworkPackageBuildsAClientOrADialer` fails any package outside `app/platform/network` that builds its own client or dialer.
 
 Four deviations from the target below, all deliberate:
 
@@ -25,7 +25,7 @@ One configuration for every upstream call (`network.NewTransport`, `network.NewC
 | DPI-shaped networks | Adopted in Go terms (D289). The SSRF guard dials its own permitted addresses, so it races them itself: the first address gets 250 ms and the next joins while it is still pending (RFC 6555 fast fallback), and the first success wins. A pooled connection the far end dropped silently costs one immediate replay on a fresh connection before any wait; the classifier covers a reset, a broken pipe, a closed socket and an early end, and deliberately excludes a name that does not resolve, a refusal, an unreachable host, a timeout, a TLS refusal and a cancelled request. The idle pool stays at 90 s because the replay absorbs a dead socket and Go keeps no TLS session here |
 | User agent | A provider call carries that provider's agent fingerprint where its data names one. A provider whose data declares `userAgent` sends that value on the calls that carry no fingerprint of their own, or no header at all for `"none"`; every other request with no identity of its own carries `network.EdgeUserAgent`, refreshed on `SCHEDULED_CRON_AGENT_VERSION`: a custom node, a provider whose data names nothing, and the control-plane and non-provider reads. A client identity header (`Originator`, `X-App`, `X-Client`, `X-Grok-Client-Identifier`) is never given the browser value beside it, and an operator's own `User-Agent` override still wins, because overrides are applied last |
 | Proxy | None. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are not read |
-| Redirects | `MaxRedirects` 0 means the default of 5, a negative value follows none, a caller may lower it. Never https to http. Image prefetch, probes and the SSO client use 3; the key `Checker` refuses any redirect to another host, port or scheme |
+| Redirects | `MaxRedirects` 0 means the default of 5, a negative value follows none, a caller may lower it. Never https to http. Image prefetch, probes and the SSO client's GETs use 3; the key `Checker` refuses any redirect to another host, port or scheme. The provider executors and every control-plane call that carries a credential in a header or a body follow none: the quota readers, the Zed hosted client, the Freebuff sessions, the trace export, the OAuth token calls and the SSO token POST |
 | Body cap | 1 MiB by default; a negative value turns the cap and the overall timeout off for streamed answers |
 
 **No outbound proxy.**
@@ -43,12 +43,12 @@ The guard lives in the dialer (`network.NewDialer`), so it covers every dial of 
 |---|---|---|
 | Public | Everything else | Always allowed |
 | Internal | Loopback, `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `0/8`, multicast, reserved, `fc00::/7`, `ff00::/8`, unspecified | Needs a match in the operator's list |
-| Never | `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, invalid | Refused even when listed |
+| Never | `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`, invalid | Refused even when listed |
 
 - IPv4 inside IPv6 (`::ffff:a.b.c.d`, NAT64 `64:ff9b::/96`, deprecated `::a.b.c.d`) is judged by the embedded address; a zone suffix is ignored.
 - The list is `UPSTREAM_ALLOW_PRIVATE`: host names (case and a trailing dot ignored; a listed name may resolve to internal addresses), single addresses and CIDR ranges. It comes from the environment on purpose, so a dashboard session cannot widen it. A bad entry stops the start and the error never repeats the value.
 - `network.ErrBlocked` names no address.
-- The guard covers provider nodes, key checks, media, web fetch, image prefetch, headroom and the SSO identity-provider client. A provider or IdP on a private network needs a list entry.
+- The guard covers the provider executors (one shared client), key checks, media, web fetch, image prefetch, headroom, the quota readers, the trace export, captcha, the agent-version job, the GitHub tarball and the SSO identity-provider client. A provider or IdP on a private network needs a list entry.
 - `network.CheckPublic` applies the same classes to an address a third party will fetch: scheme, host, and every resolved address. A search or fetch route runs it on the target before a vendor is called, because the vendor reads the page from its own network, where our dialer never dials.
 
 ### Key Checks & Model Lists (`app/http/controllers`)
@@ -75,7 +75,7 @@ One `Checker`, built once in the provider wiring (`app/providers`) on `network.N
 
 ## Remaining work
 
-The dialer, the transport, the client, the redirect policy and the allow list are built, and twelve call sites use them: SSO, the probes, the key `Checker`, prefetch, media, the pipeline, quota readers, OAuth, the Claude runner, the skills sync and the catalog sync.
+The dialer, the transport, the client, the redirect policy and the allow list are built, and every outbound call uses them; `TestOnlyTheNetworkPackageBuildsAClientOrADialer` keeps it that way.
 
 - [x] The key `Checker`
 - [x] Web fetch, media, the provider executors, the quota readers and the catalog sync run on `network.NewClient`
@@ -98,7 +98,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 230 | A host name on the operator's allow list is still refused when it resolves to a link-local or metadata address (`169.254/16`, `fe80::/10`, `fd00:ec2::254`, also through the mapped, compatible and NAT64 forms). The list lifts the Internal class only; the Never class has no entry that lifts it. `64:ff9b:1::/48` is Internal | Whoever controls DNS for a listed name could otherwise point it at the cloud metadata service; the dialer already held this rule for an address literal and the name path did not (improvement) |
 | 4 | Loopback calls only; no compose file ships **(out)** | No exposed sidecar; the Dockerfile is the shipped deployment, and a bundled compose file is packaging with nothing to test |
 | 146 | One rule in `network`: `localhost`, loopback address, brackets, trailing dot, IPv4-mapped form; zoned address never local | Guard, URL checks, provider checks cannot disagree |
-| 31, 75, 76 | Guard is the dialer: resolve once, keep permitted addresses, dial that address, every redirect hop too; covers every user-defined base URL. Link-local, metadata always refused; loopback, private only via `UPSTREAM_ALLOW_PRIVATE`. **(built)** the prefetch is the one client without the list, by D326; image prefetch has no allow list (stricter); web fetch | No rebinding window; cannot be forgotten on a new route |
+| 31, 75, 76 | Guard is the dialer: resolve once, keep permitted addresses, dial that address, every redirect hop too; covers every user-defined base URL. Link-local and the metadata services (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, Alibaba `100.100.100.200`, Azure `168.63.129.16`) always refused; loopback, private only via `UPSTREAM_ALLOW_PRIVATE`. **(built)** the prefetch is the one client without the list, by D326; image prefetch has no allow list (stricter); web fetch | No rebinding window; cannot be forgotten on a new route; a listed CGNAT range cannot expose Alibaba's metadata service, and a public-address metadata service needs no list entry |
 | 96, 97 | Every probe uses guarded client; redirect to another host, port, scheme refused | Local request not a trusted target; typed key stays at one address |
 | 126 | The key `Checker` follows no redirect, and when the shared client follows one it refuses any hop that downgrades to plain HTTP | Credential never reaches another host or crosses to clear text |
 | 326 | The built-in page reader ignores `UPSTREAM_ALLOW_PRIVATE`: a page a client names is read only when it is public, on every hop, even when the operator listed a private range for a provider. **Built** | The list names providers the operator runs, not pages a caller may read and have handed back |

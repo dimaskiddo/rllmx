@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	neturl "net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -358,5 +359,32 @@ func TestShortHashNamesNoValue(t *testing.T) {
 	}
 	if ShortHash("a") == ShortHash("b") {
 		t.Fatal("two values hash the same")
+	}
+}
+
+// The token POST carries the client secret, the code and the verifier, so a
+// redirect is answered rather than replayed at the address it names.
+func TestTheTokenPostFollowsNoRedirect(t *testing.T) {
+	var reached atomic.Int32
+	next := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		reached.Add(1)
+	}))
+	defer next.Close()
+	first := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		nethttp.Redirect(w, r, next.URL+"/token", nethttp.StatusTemporaryRedirect)
+	}))
+	defer first.Close()
+
+	allow, err := network.ParseAllow("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct{}
+	err = NewClient(allow).PostForm(t.Context(), first.URL+"/token", neturl.Values{"client_secret": {"s"}}, &out)
+	if !errors.Is(err, ErrAnswer) {
+		t.Fatalf("err %v, want the redirect answered as an error", err)
+	}
+	if reached.Load() != 0 {
+		t.Fatalf("the redirect was followed %d times", reached.Load())
 	}
 }

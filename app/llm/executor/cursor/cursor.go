@@ -271,8 +271,7 @@ func (c *Cursor) do(ctx context.Context, req executor.Request, machine string, s
 			hr.Header.Set(k, v)
 		}
 	}
-	client := *c.Default.Client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client := network.NoRedirect(c.Default.Client)
 	resp, err := client.Do(hr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", executor.ErrUnreachable, ctx.Err())

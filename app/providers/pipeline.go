@@ -135,6 +135,15 @@ func upstreamClients(u *settings.Upstream) (client, freeLane *http.Client) {
 	return client, freeLane
 }
 
+// controlClient is the client a control-plane call leaves through: guarded, and
+// one that follows no redirect, because these calls carry a credential in a
+// header or a body that no other address may be handed.
+func controlClient(u *settings.Upstream, bodyCap int64) *http.Client {
+	return network.NewClient(network.Options{
+		ConnectTimeout: u.ConnectTimeout, MaxRedirects: -1, Allow: u.Allow, BodyCap: bodyCap, Curves: u.Curves,
+	})
+}
+
 // tracerFor is the pipeline's tracer, or nil, which is not the same as a
 // non-nil interface holding a nil tracer.
 func tracerFor(h *HTTP) pipeline.Tracer {

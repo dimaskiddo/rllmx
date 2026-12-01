@@ -59,7 +59,8 @@ func (c *Client) GetJSON(ctx context.Context, target string, out any) error {
 }
 
 // PostForm posts a form and decodes a JSON object into out. The token endpoint
-// of every provider takes this shape.
+// of every provider takes this shape, and a redirect is answered rather than
+// followed: the body carries the client secret, the code and the verifier.
 func (c *Client) PostForm(ctx context.Context, target string, form url.Values, out any) error {
 	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodPost, target, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -67,17 +68,21 @@ func (c *Client) PostForm(ctx context.Context, target string, form url.Values, o
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	return c.do(req, out)
+	return c.send(network.NoRedirect(c.http), req, out)
 }
 
 // do runs one request and decodes a bounded JSON answer.
 func (c *Client) do(req *nethttp.Request, out any) error {
+	return c.send(c.http, req, out)
+}
+
+func (c *Client) send(client *nethttp.Client, req *nethttp.Request, out any) error {
 	// This client is the one the SAML settings path shares; SAML itself issues
 	// no outbound call, because the identity provider is reached by the browser.
 	if req.Header.Get("User-Agent") == "" && !network.HasClientIdentity(req.Header) {
 		req.Header.Set("User-Agent", network.EdgeUserAgent())
 	}
-	resp, err := c.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return ErrUnreachable
 	}

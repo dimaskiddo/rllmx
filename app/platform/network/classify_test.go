@@ -38,6 +38,8 @@ func TestClassify(t *testing.T) {
 		{"255.255.255.255", Internal},
 		{"169.254.0.1", Never},
 		{"169.254.169.254", Never},
+		{"100.100.100.200", Never},
+		{"168.63.129.16", Never},
 		{"fe80::1", Never},
 		{"fd00:ec2::254", Never},
 		{"::ffff:10.0.0.1", Internal},
@@ -61,11 +63,11 @@ func TestClassify(t *testing.T) {
 }
 
 func TestNeverBeatsTheAllowList(t *testing.T) {
-	allow, err := ParseAllow("169.254.0.0/16,fe80::/10,fd00:ec2::254,169.254.169.254")
+	allow, err := ParseAllow("169.254.0.0/16,100.64.0.0/10,168.63.129.16,fe80::/10,fd00:ec2::254,169.254.169.254")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ip := range []string{"169.254.169.254", "169.254.0.1", "fe80::1", "fd00:ec2::254"} {
+	for _, ip := range []string{"169.254.169.254", "169.254.0.1", "100.100.100.200", "168.63.129.16", "fe80::1", "fd00:ec2::254"} {
 		if !allow.PermitsAddr(addr(t, ip)) {
 			t.Errorf("%s is not on the list", ip)
 		}

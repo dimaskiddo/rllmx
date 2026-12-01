@@ -159,3 +159,13 @@ func NewClient(o Options) *nethttp.Client {
 		},
 	}
 }
+
+// NoRedirect returns a copy of c that answers a redirect instead of following
+// it. The caller's client is never mutated: it is shared by every call.
+func NoRedirect(c *nethttp.Client) *nethttp.Client {
+	strict := *c
+	strict.CheckRedirect = func(*nethttp.Request, []*nethttp.Request) error {
+		return nethttp.ErrUseLastResponse
+	}
+	return &strict
+}

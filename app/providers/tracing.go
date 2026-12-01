@@ -7,7 +7,6 @@ import (
 	"github.com/goravel/framework/contracts/foundation"
 
 	"rllmx/app/gateway/pipeline"
-	"rllmx/app/platform/network"
 	"rllmx/app/platform/settings"
 	"rllmx/app/platform/trace"
 )
@@ -53,9 +52,7 @@ func newTracer(t *settings.Trace, up *settings.Upstream) (*trace.Tracer, error) 
 	return trace.New(trace.Options{
 		Endpoint: t.Endpoint, Headers: t.Headers, SampleRatio: t.SampleRatio, ServiceName: t.ServiceName,
 		Allowed: pipeline.AttrKeys(),
-		Client: network.NewClient(network.Options{
-			ConnectTimeout: up.ConnectTimeout, MaxRedirects: 0, Allow: up.Allow, BodyCap: -1, Curves: up.Curves,
-		}),
+		Client:  controlClient(up, -1),
 	})
 }
 

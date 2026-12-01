@@ -197,11 +197,7 @@ func (d *Default) Send(ctx context.Context, req Request) (Response, error) {
 	}
 	client := d.Client
 	if req.NoRedirect {
-		// A copy, so one provider's policy never becomes every provider's: the
-		// shared client is reused across requests and its transport is not copied.
-		strict := *d.Client
-		strict.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		client = &strict
+		client = network.NoRedirect(d.Client)
 	}
 	resp, err := client.Do(hr)
 	if err != nil {

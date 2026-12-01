@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"rllmx/app/llm/zed"
-	"rllmx/app/platform/network"
 
 	"github.com/goravel/framework/contracts/foundation"
 
@@ -83,8 +82,8 @@ func newLogin(app foundation.Application, reg *upstream.Registry, cfg *settings.
 		Mimo:   &xiaomi.MimoCookies{Tokens: tokens, Cache: cacheOrNil(app), Log: app.MakeLog()},
 		Quota:  newQuotaGate(reg, tokens.HTTP),
 	}
-	hosted := &zed.Client{HTTP: network.NewClient(network.Options{MaxRedirects: 0, Allow: up.Allow, BodyCap: -1}), Cache: cacheOrNil(app)}
-	fb := &freebuff.Sessions{HTTP: network.NewClient(network.Options{MaxRedirects: 0, Allow: up.Allow, BodyCap: -1}), Cache: cacheOrNil(app), Log: app.MakeLog()}
+	hosted := &zed.Client{HTTP: controlClient(up, -1), Cache: cacheOrNil(app)}
+	fb := &freebuff.Sessions{HTTP: controlClient(up, -1), Cache: cacheOrNil(app), Log: app.MakeLog()}
 	return svc, refresher, minter, google, hosted, fb
 }
 
