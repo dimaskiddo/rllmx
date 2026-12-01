@@ -49,7 +49,8 @@ func TestANameWithADotIsStillOneName(t *testing.T) {
 func TestTheSmartKnobsLiveOnlyInTheCombosEntry(t *testing.T) {
 	d := doc(t, `{"confidenceThreshold":0.1,"comboStrategies":{"s":{"fallbackStrategy":"smart","smartPolicy":"per-turn","sessionSticky":false,"confidenceThreshold":0.65,"routerModel":"openai/gpt-4o","judgeModel":"openai/o3","fusionTuning":{"minPanel":3,"stragglerGraceMs":2000,"panelHardTimeoutMs":30000}}}}`)
 	p := Read(d, "s")
-	if p.Threshold != 0.65 || p.Sticky || p.SmartPolicy != "per-turn" || p.RouterModel != "openai/gpt-4o" || p.JudgeModel != "openai/o3" {
+	// A per-turn policy switches at 0.8, whatever number the entry carries.
+	if p.Threshold != 0.8 || p.Sticky || p.SmartPolicy != "per-turn" || p.RouterModel != "openai/gpt-4o" || p.JudgeModel != "openai/o3" {
 		t.Fatalf("%+v", p)
 	}
 	if p.MinPanel != 3 || p.StragglerMS != 2000 || p.PanelMS != 30000 {
@@ -192,8 +193,8 @@ func visionCaps(m routing.Member) upstream.Capability {
 }
 
 func TestASmartChoiceCannotOutrankAMemberThatReadsTheTurn(t *testing.T) {
-	router := &scriptedRouter{choice: Choice{Model: "text", Confidence: 0.9}}
-	smart := &Smart{Router: router, Sticky: NewSticky(), Session: "s1", Now: func() time.Time { return time.Unix(100, 0) }}
+	router := &scriptedRouter{choice: Choice{Model: "text", Confidence: conf(0.9)}}
+	smart := &Smart{Router: router, Sticky: NewSticky(), State: "hi", Session: "s1", Now: func() time.Time { return time.Unix(100, 0) }}
 	p := Policy{Name: "c", Strategy: StrategySmart, Threshold: 0.5}
 	got, _ := Order(context.Background(), p, members("text", "vision"), visionCaps, nil, translate.Needs{Vision: true}, NewRotation(), smart)
 	if names(got)[0] != "vision" {

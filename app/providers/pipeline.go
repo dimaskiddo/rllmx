@@ -113,6 +113,7 @@ func buildPipeline(ctx context.Context, app foundation.Application) (*pipeline.P
 		Agents:         h.Agents,
 		Timers:         stream.Timers{FirstChunk: h.Stream.FirstChunk, Stall: h.Stream.Stall, UsageWait: h.Stream.UsageWait},
 		Keepalive:      h.Stream.Keepalive,
+		Peek:           h.Stream.Peek,
 		Log:            log,
 		CacheMeter:     h.Meter,
 		Tracer:         tracerFor(h),

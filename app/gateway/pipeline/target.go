@@ -67,12 +67,15 @@ func (c *call) resolve(ctx context.Context) (Output, bool) {
 		}
 		// A combo name is routable: its members are tried in order, and this call
 		// keeps the one row.
-		return c.comboRun(ctx, t.Combo), false
+		out, _ := c.comboRun(ctx, t.Combo)
+		return out, false
 	}
 	// A model that cannot read what the turn carries gets the configured fallback
 	// tried first, the way a combo with no capable member does.
-	if order, ok := c.adapterOrder(ctx, []routing.Member{{Provider: t.Provider, Model: t.Model}}, translate.DetectNeeds(c.req)); ok && c.in.Connection == "" {
-		return c.walkCombo(ctx, order), false
+	if order, adapters, ok := c.adapterOrder(ctx, []routing.Member{{Provider: t.Provider, Model: t.Model}}, translate.DetectNeeds(c.req)); ok && c.in.Connection == "" {
+		c.adapters = adapters
+		out, _ := c.walkCombo(ctx, order, stickyChoice{})
+		return out, false
 	}
 	dest, out, ok := c.destinationOf(ctx, t)
 	if !ok {

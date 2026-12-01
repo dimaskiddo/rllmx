@@ -31,11 +31,11 @@ The stream half of each format lives in `app/llm/translate` (`StreamReader`, `St
 | Forced SSE to JSON | `Collect` reads the whole stream through the upstream's `StreamReader` and returns one hub `Response` (text, reasoning, tool calls by index, signature, images, finish, usage); the client codec's `WriteResponse` renders it. One implementation for every upstream format |
 | Completion | `Run` returns a `Result` (raw usage, estimate flag, finish, content length, first-byte time, whether a byte reached the client, the cause, the failure status); the pipeline turns it into one usage row; `Wrote` decides whether the next account may still be tried |
 
-**Peek failover (built).** For a combo member, the answer is buffered until the first content, tool call or error frame, and the client's stream opens on that frame.
+**Peek failover (built).** While another combo member or account can still answer, the answer is held until a frame carries content — text or a tool call — and the client's stream opens on that frame with everything held written first. Role frames, usage counts and reasoning deltas are not content: a member that reports usage or thinks and then fails moves the walk on (`design doc 4`).
 
-An empty generation then fails over to the next member; on the last member the empty answer is returned as it stands, and an answer that opened to the client is never retried (`design doc 4`).
+The hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or at 256 KiB of held frames, whichever comes first, and open then rather than losing the answer. A content-filtered finish releases it, because the same prompt would meet the same filter elsewhere. A stream that opened to the client is never retried; an answer that ends with nothing opens nothing, so it is an empty answer for the walk.
 
-This is the only place a stream is buffered. The upstream stall timer bounds the wait until the named `STREAM_EMPTY_PEEK_DEADLINE` (45 s) is read.
+This is the only place a stream is buffered. The upstream stall timer bounds the wait
 
 ### Usage Extraction
 
@@ -65,7 +65,7 @@ Partial reports merge by field-wise maximum (`translate.MergeUsage`). Cached and
 - [x] SSE and NDJSON readers, the NDJSON writer, usage capture, the client buffer, the three timers, translate and passthrough modes, forced SSE to JSON, content-type helpers
 - [x] `Run` and `Collect` wired into the pipeline, the usage row recorded, an HTML upstream page answered with a 502
 - [x] Empty-stream failover: an empty member moves to the next, the last member's empty answer stands, and an opened stream is not retried
-- [x] The unnamed buffer: no provider needs a peek deadline of its own, so `STREAM_EMPTY_PEEK_DEADLINE` is not built and the stall timer bounds the buffered read
+- [x] The peek hold: frames are held until content, released at `STREAM_EMPTY_PEEK_DEADLINE` or 256 KiB, and a filtered finish opens
 - [x] Per-provider stall override from the registry (`stallTimeoutMs` in a provider's transport, read by `Transport.Stall`)
 
 ---

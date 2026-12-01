@@ -145,6 +145,7 @@ The values in `.env.example` are the vendors' published installed-app values, no
 | `STREAM_STALL_TIMEOUT` | `360s` | How long a stream may stay silent before it is cut and the client gets an error. 5s to 1h. |
 | `STREAM_USAGE_WAIT` | `3s` | How long a finished turn waits for the usage report some upstreams send after it. 100ms to 30s. |
 | `STREAM_KEEPALIVE` | `15s` | How long an open event stream may stay silent before a comment line is sent, so a client or proxy that times out on silence keeps the connection while the upstream is thinking. 0 turns it off; Ollama's NDJSON answer never gets one. 0 to 5m. |
+| `STREAM_EMPTY_PEEK_DEADLINE` | `45s` | How long a combo member's answer may be held before it carries content, so a failure before that point can still be answered by the next member. 1s to 10m. |
 
 ## Data
 

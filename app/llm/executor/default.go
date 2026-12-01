@@ -244,6 +244,11 @@ func Headers(h http.Header, req Request, auth *upstream.Auth) {
 	// transport. A request that already names a user agent or a client, and an
 	// operator override, keeps what it has.
 	upstream.ApplyUserAgentHeader(h, req.Entry.UserAgent, network.EdgeUserAgent())
+	for k, v := range req.Extra {
+		if len(v) > 0 {
+			h.Set(k, v[0])
+		}
+	}
 	for k, v := range req.Overrides {
 		if upstream.ReservedHeader(k) || !upstream.HeaderName(k) || text.HasASCIIControl(v) {
 			continue

@@ -57,7 +57,7 @@ func collectUpTo(ctx context.Context, body io.ReadCloser, src Source, format str
 	col := &collector{limit: limit, track: track, calls: map[int]*callBuf{}}
 	ended := false
 	for {
-		ev, err := p.next(ctx, nil, nil)
+		ev, err := p.next(ctx, nil, nil, nil)
 		if errors.Is(err, io.EOF) {
 			// Judged before Flush, which makes up a finish the upstream never sent.
 			if !ended && col.out.Finish == "" && col.total > 0 {

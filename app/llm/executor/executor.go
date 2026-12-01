@@ -31,6 +31,9 @@ type Request struct {
 	Key string
 	// Overrides are the operator's extra headers for this provider.
 	Overrides map[string]string
+	// Extra are headers this call adds beyond the provider's own, for an
+	// endpoint that is not the chat transport.
+	Extra http.Header
 	// Auth, when set, overrides Entry.Auth: user nodes carry no registry entry.
 	Auth *upstream.Auth
 	// Model is the upstream model id.

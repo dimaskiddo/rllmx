@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,7 +10,9 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"rllmx/app/gateway/account"
 	"rllmx/app/gateway/combo"
+	"rllmx/app/gateway/conversation"
 	"rllmx/app/llm/routing"
 	"rllmx/app/store/repository"
 	"rllmx/tests"
@@ -28,6 +31,8 @@ func comboRig(t *testing.T, members []string, steps ...tests.Reply) *rig {
 }
 
 const comboAsk = `{"model":"chain","messages":[{"role":"user","content":"hi"}]}`
+
+const comboStreamAsk = `{"model":"chain","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 
 func TestAComboMemberThatAnswersEndsTheSearch(t *testing.T) {
 	r := comboRig(t, []string{"forced/fm", "gem/g-vision"},
@@ -96,8 +101,8 @@ func TestAComboThatNamesItselfIsRefused(t *testing.T) {
 
 func TestAComboReadsAMemberFailure(t *testing.T) {
 	cases := map[int]memberClass{
-		400: memberRequestScoped, 404: memberRequestScoped, 422: memberRequestScoped,
-		401: memberFallback, 402: memberFallback, 403: memberFallback, 429: memberFallback,
+		400: memberRequestScoped, 422: memberRequestScoped,
+		401: memberFallback, 402: memberFallback, 403: memberFallback, 404: memberFallback, 429: memberFallback,
 		502: memberRetry, 503: memberRetry, 504: memberRetry,
 		500: memberFallback, 505: memberFallback,
 	}
@@ -105,6 +110,9 @@ func TestAComboReadsAMemberFailure(t *testing.T) {
 		if got := classifyMember(&accountFail{status: status}); got != want {
 			t.Errorf("%d: class %d, want %d", status, got, want)
 		}
+	}
+	if got := classifyMember(&accountFail{status: 404, class: "no_account"}); got != memberFallback {
+		t.Errorf("a member with no account is class %d, want fallback", got)
 	}
 }
 
@@ -256,12 +264,12 @@ func TestAFusionPanelQuorumAnswers(t *testing.T) {
 	sawJudge, sawAnonymised, sawTools := false, false, false
 	for _, c := range r.up.Calls() {
 		body := string(c.Body)
-		if !strings.Contains(body, "Combine these answers") {
+		if !strings.Contains(body, "=== PANEL RESPONSES ===") {
 			continue
 		}
 		sawJudge = strings.Contains(body, `"model":"vendor/long-name"`)
 		// The answers are numbered with no model named beside them.
-		sawAnonymised = strings.Contains(body, "Answer 1:"+`\`+"nhello")
+		sawAnonymised = strings.Contains(body, "[Source 1]"+`\`+"nhello")
 		sawTools = strings.Contains(body, `"tools"`)
 	}
 	if !sawJudge {
@@ -276,7 +284,7 @@ func TestAFusionPanelQuorumAnswers(t *testing.T) {
 	// The panel members were asked without tools: no panel body carries them.
 	for _, c := range r.up.Calls() {
 		body := string(c.Body)
-		if strings.Contains(body, "Combine these answers") {
+		if strings.Contains(body, "=== PANEL RESPONSES ===") {
 			continue // the judge keeps its tools on purpose
 		}
 		if strings.Contains(body, `"tools"`) {
@@ -380,21 +388,21 @@ func TestAComboMovesOnWhenTheFirstMemberAnswersNothing(t *testing.T) {
 	}
 }
 
-func TestAnEmptyLastMemberOutranksAnEarlierRefusal(t *testing.T) {
+func TestAnEarlierRefusalOutranksAnEmptyLastMember(t *testing.T) {
 	// The first member refuses the request, which is kept as a candidate answer;
-	// the last member answers with no content, and that is the answer the client
-	// gets rather than the first member's refusal.
+	// the last member answers with no content, and the refusal is still the
+	// answer the client gets, as the reference does.
 	r := comboRig(t, []string{"wire/short", "forced/fm"},
 		tests.Reply{Status: 400, Body: `{"error":{"message":"bad"}}`},
 		tests.Reply{ContentType: "application/json", Body: `{"choices":[]}`})
 	r.conn("wire", "k3")
 	r.conn("forced", "k1")
 	out, _ := r.do("/v1/chat/completions", comboAsk)
-	if out.Status != http.StatusBadGateway {
+	if out.Status != http.StatusBadRequest {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
-	if row := r.last(); row.Provider != "forced" || row.Model != "fm" {
-		t.Fatalf("the empty last member's row does not name it: %+v", row)
+	if row := r.last(); row.Provider != "wire" || row.Model != "short" {
+		t.Fatalf("the refusal's row does not name it: %+v", row)
 	}
 }
 
@@ -662,5 +670,630 @@ func TestAPanelTimeoutLocksNoAccount(t *testing.T) {
 		if r.lockedFor(id, "fm") || r.lockedFor(id, "short") {
 			t.Fatal("the panel's timeout locked the account it cancelled")
 		}
+	}
+}
+
+// A member that reports usage and then fails delivered no answer, so the next
+// member answers: the usage alone does not commit the stream.
+func TestAComboMovesOnWhenAMemberFailsAfterReportingTokens(t *testing.T) {
+	usage := `data: {"id":"chatcmpl-abc12345","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}` + "\n\n"
+	r := comboRig(t, []string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "text/event-stream", Chunks: []string{usage}, Pause: 2 * time.Second},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, rec := r.do("/v1/chat/completions", comboStreamAsk)
+	if !out.Streamed || !strings.Contains(rec.Body.String(), `"content":"hel"`) {
+		t.Fatalf("calls=%d %+v %s", len(r.up.Calls()), out, rec.Body.String())
+	}
+	if n := len(r.up.Calls()); n != 2 {
+		t.Fatalf("the first member's usage committed the stream: %d calls", n)
+	}
+	// The failed member's reported tokens are on the one row too.
+	if row := r.last(); row.PromptTokens != 20 || row.CompletionTokens != 10 {
+		t.Fatalf("the failed attempt's tokens are missing: %+v", row)
+	}
+	if strings.Contains(rec.Body.String(), "error") {
+		t.Fatalf("an error frame leaked to the client: %s", rec.Body.String())
+	}
+}
+
+// A role frame is not content either: the next member answers.
+func TestAComboMovesOnWhenAMemberStreamsOnlyARole(t *testing.T) {
+	role := `data: {"id":"chatcmpl-abc12345","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[{"index":0,"delta":{"role":"assistant"}}]}` + "\n\n"
+	r := comboRig(t, []string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "text/event-stream", Chunks: []string{role}},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, rec := r.do("/v1/chat/completions", comboStreamAsk)
+	if !out.Streamed || !strings.Contains(rec.Body.String(), `"content":"hel"`) {
+		t.Fatalf("calls=%d %+v %s", len(r.up.Calls()), out, rec.Body.String())
+	}
+	if n := len(r.up.Calls()); n != 2 {
+		t.Fatalf("the role frame committed the stream: %d calls", n)
+	}
+}
+
+// Once text reaches the client the answer is committed, as the reference does.
+func TestAComboDoesNotMoveOnOnceTextArrives(t *testing.T) {
+	r := comboRig(t, []string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()[:1], Pause: 2 * time.Second},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, rec := r.do("/v1/chat/completions", comboStreamAsk)
+	if !out.Streamed || !strings.Contains(rec.Body.String(), `"content":"hel"`) {
+		t.Fatalf("calls=%d %+v %s", len(r.up.Calls()), out, rec.Body.String())
+	}
+	if n := len(r.up.Calls()); n != 1 {
+		t.Fatalf("a stream that carried text was retried: %d calls", n)
+	}
+}
+
+// Reasoning alone is not content, and none of it reaches the client when the
+// member fails.
+func TestReasoningAloneDoesNotOpenTheClientStream(t *testing.T) {
+	think := `data: {"id":"chatcmpl-abc12345","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[{"index":0,"delta":{"reasoning_content":"secret-thought"}}]}` + "\n\n"
+	r := comboRig(t, []string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "text/event-stream", Chunks: []string{think}, Pause: 2 * time.Second},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, rec := r.do("/v1/chat/completions", comboStreamAsk)
+	if !out.Streamed || !strings.Contains(rec.Body.String(), `"content":"hel"`) {
+		t.Fatalf("calls=%d %+v %s", len(r.up.Calls()), out, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "secret-thought") {
+		t.Fatalf("a failed member's reasoning reached the client: %s", rec.Body.String())
+	}
+}
+
+// The hold ends at the deadline, so a member that thinks for long still shows
+// its answer and keeps the stream.
+func TestAPeekThatRunsOutOpensTheStream(t *testing.T) {
+	think := `data: {"id":"chatcmpl-abc12345","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[{"index":0,"delta":{"reasoning_content":"long-thought"}}]}` + "\n\n"
+	r := comboRig(t, []string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "text/event-stream", Chunks: []string{think}, ThenSilent: true},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.p.d.Peek = 40 * time.Millisecond
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, rec := r.do("/v1/chat/completions", comboStreamAsk)
+	if !out.Streamed || !strings.Contains(rec.Body.String(), "long-thought") {
+		t.Fatalf("%+v %s", out, rec.Body.String())
+	}
+	if n := len(r.up.Calls()); n != 1 {
+		t.Fatalf("a stream the client could read was retried: %d calls", n)
+	}
+}
+
+// With no member left to answer, nothing is held: a solo model's frames reach
+// the client as they arrive.
+func TestASoloModelHoldsNothing(t *testing.T) {
+	think := `data: {"id":"chatcmpl-abc12345","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[{"index":0,"delta":{"reasoning_content":"solo-thought"}}]}` + "\n\n"
+	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Chunks: []string{think, "data: [DONE]\n\n"}})
+	r.conn(nodeID, "k3")
+	out, rec := r.do("/v1/chat/completions", chatStream)
+	if out.Status != http.StatusOK || !strings.Contains(rec.Body.String(), "solo-thought") {
+		t.Fatalf("%d %s", out.Status, rec.Body.String())
+	}
+}
+
+// A member that found no account is not an answer: a later refusal is.
+func TestAComboThatRanOutOfAccountsIsNotItsPreferredAnswer(t *testing.T) {
+	r := comboRig(t, []string{"wire/short", "forced/fm"},
+		tests.Reply{Status: 429, Body: `{"error":{"message":"slow down"}}`})
+	r.conn("forced", "k1")
+	out, _ := r.do("/v1/chat/completions", comboAsk)
+	if out.Status != http.StatusTooManyRequests {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if row := r.last(); row.Provider != "forced" || row.Model != "fm" {
+		t.Fatalf("the refusal's row does not name it: %+v", row)
+	}
+}
+
+// A page on a 200 is not the account's fault: the next account answers and
+// nothing is locked.
+func TestAPagePassesToTheNextAccountWithoutALock(t *testing.T) {
+	page := "<html><head><title>Just a moment</title></head><body>wait</body></html>"
+	r := newRig(t, tests.Reply{ContentType: "text/html", Body: page}, tests.Reply{ContentType: "application/json", Body: okJSON})
+	a := r.conn(nodeID, "k1")
+	b := r.conn(nodeID, "k2")
+	out, _ := r.do("/v1/chat/completions", chatBody)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if n := len(r.up.Calls()); n != 2 {
+		t.Fatalf("the page ended the request after %d calls", n)
+	}
+	for _, id := range []string{a.ID, b.ID} {
+		if r.lockedFor(id, "m") {
+			t.Fatal("a page locked an account")
+		}
+	}
+}
+
+// A long cooldown on the last member ends the search without waiting it out.
+func TestARetryDoesNotWaitOnTheLastMember(t *testing.T) {
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	c := &call{p: &Pipeline{d: Deps{Now: func() time.Time { return now }}}}
+	start := time.Now()
+	got, stop := c.settleRetry(context.Background(), &accountFail{status: http.StatusServiceUnavailable, resetAt: now.Add(4 * time.Second)}, Output{Status: http.StatusServiceUnavailable}, true)
+	if !stop || got.Status != http.StatusServiceUnavailable || time.Since(start) > 100*time.Millisecond {
+		t.Fatalf("%d stop=%v after %v", got.Status, stop, time.Since(start))
+	}
+}
+
+// A member whose accounts are all locked is not an answer: its lock does not
+// end the search, so the next member answers.
+func TestAComboMovesOnWhenAMembersAccountsAreAlreadyLocked(t *testing.T) {
+	r := comboRig(t, []string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	a := r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	if _, err := r.rep.Fail(context.Background(), account.FailInput{
+		ConnID: a.ID, Provider: "forced", Model: "fm", Status: http.StatusTooManyRequests,
+		Text: "slow down", ResetAt: time.Now().Add(time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := r.do("/v1/chat/completions", comboAsk)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+}
+
+// The adapter pool is for a turn no declared member can read. When one can, the
+// declared order stands, even if the others cannot.
+func TestAComboTakesTheAdapterOnlyWhenNoMemberCanReadTheTurn(t *testing.T) {
+	r := comboRig(t, []string{"forced/deepseek-chat", "gem/g-vision"},
+		tests.Reply{ContentType: "application/json", Body: geminiOK})
+	r.conn("forced", "k1")
+	r.conn("gem", "k2")
+	r.conn("cdx", "k4")
+	r.p.d.Settings = settingsRow{raw: `{"capacityAdapter":{"vision":{"enabled":true,"models":["cdx/cm-vision"]}}}`}
+	out, _ := r.do("/v1/chat/completions", imageBody("chain", "data:image/png;base64,iVBORw0KGgo="))
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	calls := r.up.Calls()
+	if len(calls) == 0 {
+		t.Fatal("the request reached no upstream")
+	}
+	if !strings.Contains(calls[0].Path, "v1beta") {
+		t.Fatalf("the adapter jumped ahead of a member that reads the image: %s", calls[0].Path)
+	}
+	if row := r.last(); row.Provider != "gem" || row.Model != "g-vision" {
+		t.Fatalf("%+v", row)
+	}
+}
+
+// A fusion panel is the declared members only: no adapter model joins it.
+func TestAFusionPanelNeverTakesAdapterModels(t *testing.T) {
+	r := fusionRig(t, `{"comboStrategies":{"chain":{"fallbackStrategy":"fusion"}},"capacityAdapter":{"vision":{"enabled":true,"models":["cdx/cm-vision"]}}}`,
+		[]string{"forced/deepseek-chat", "wire/deepseek-chat"},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	r.conn("cdx", "k4")
+	out, _ := r.run("/v1/chat/completions", imageBody("chain", "data:image/png;base64,iVBORw0KGgo="))
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	for _, c := range r.up.Calls() {
+		if strings.Contains(c.Path, "codex") {
+			t.Fatalf("an adapter model joined the panel: %s", c.Path)
+		}
+	}
+}
+
+// A smart combo's session choice that fails is forgotten, so the next turn
+// starts from the declared order rather than the failed member.
+func TestASmartComboForgetsAChoiceThatFailed(t *testing.T) {
+	const session = "claude:11111111-2222-3333-4444-555555555555"
+	r := comboRig(t, []string{"forced/fm", "gem/g-vision"},
+		tests.Reply{Status: 502, Body: `{"error":{"message":"upstream"}}`},
+		tests.Reply{ContentType: "application/json", Body: geminiOK})
+	r.conn("forced", "k1")
+	r.conn("gem", "k2")
+	r.p.d.Rotation = combo.NewRotation()
+	r.p.d.Sticky = combo.NewSticky()
+	r.p.d.Sessions = &conversation.Store{}
+	r.p.d.Settings = tests.Settings{JSON: `{"comboStrategies":{"chain":{"fallbackStrategy":"smart","routerModel":"nonexistent/router-model"}}}`}
+	r.p.d.Sticky.Put("chain", session, "forced/fm", time.Now())
+	body := `{"model":"chain","messages":[{"role":"user","content":"hi"}],"metadata":{"user_id":"user_1_session_11111111-2222-3333-4444-555555555555"}}`
+	out, _ := r.do("/v1/chat/completions", body)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if got := r.p.d.Sticky.Get("chain", session, time.Now()); got != "" {
+		t.Fatalf("the failed choice is still remembered: %q", got)
+	}
+}
+
+// nestedRig serves combos by name, so a member can name another combo.
+func nestedRig(t *testing.T, settings string, combos []repository.Combo, steps ...tests.Reply) *rig {
+	t.Helper()
+	r := newRig(t, steps...)
+	names := make([]string, len(combos))
+	for i, c := range combos {
+		names[i] = c.Name
+	}
+	r.p.d.Resolver = &routing.Resolver{Registry: r.p.d.Registry, Snapshot: routing.NewSnapshot(source{combos: names, comboMembers: combos}, nil)}
+	r.p.d.Rotation = combo.NewRotation()
+	r.p.d.Sticky = combo.NewSticky()
+	r.p.d.Settings = tests.Settings{JSON: settings}
+	return r
+}
+
+// A combo named as a member runs with its own strategy, not the outer one.
+func TestANestedComboRunsItsOwnStrategy(t *testing.T) {
+	r := nestedRig(t, `{"comboStrategies":{"inner":{"fallbackStrategy":"fusion"}}}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "gem/g-vision"}},
+			{Name: "inner", Models: []string{"forced/fm", "wire/short"}},
+		},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	r.conn("gem", "k2")
+	out, _ := r.do("/v1/chat/completions", comboAsk)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if n := len(r.up.Calls()); n != 3 {
+		t.Fatalf("the inner fusion panel did not run: %d calls", n)
+	}
+	if row := r.last(); row.ComboName != "chain" {
+		t.Fatalf("the row names the inner combo: %+v", row)
+	}
+}
+
+// An inner combo that fails everywhere is one member's failure: the outer walk
+// moves on.
+func TestANestedComboThatFailsMovesTheOuterWalkOn(t *testing.T) {
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "wire/short"}},
+			{Name: "inner", Models: []string{"forced/fm"}},
+		},
+		tests.Reply{Status: 500, Body: `{"error":{"message":"upstream"}}`},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, _ := r.do("/v1/chat/completions", comboAsk)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if row := r.last(); row.Provider != "wire" || row.ComboName != "chain" {
+		t.Fatalf("%+v", row)
+	}
+	if rows := len(r.rows.All()); rows != 1 {
+		t.Fatalf("%d usage rows", rows)
+	}
+}
+
+// The row names the combo the client asked for, whichever inner member answers.
+func TestANestedComboKeepsTheOuterComboNameAndOneRow(t *testing.T) {
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "gem/g-vision"}},
+			{Name: "inner", Models: []string{"forced/fm"}},
+		},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("gem", "k2")
+	out, _ := r.do("/v1/chat/completions", comboAsk)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	row := r.last()
+	if row.ComboName != "chain" || row.Provider != "forced" || row.Model != "fm" {
+		t.Fatalf("%+v", row)
+	}
+}
+
+// The outer request keeps its failover window while an inner combo runs, so a
+// failure inside it still reaches the outer's next member.
+func TestANestedComboKeepsTheOuterFailoverWindow(t *testing.T) {
+	think := `data: {"id":"chatcmpl-abc12345","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[{"index":0,"delta":{"reasoning_content":"inner-thought"}}]}` + "\n\n"
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "wire/short"}},
+			{Name: "inner", Models: []string{"forced/fm"}},
+		},
+		tests.Reply{ContentType: "text/event-stream", Chunks: []string{think}, Pause: 2 * time.Second},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, rec := r.do("/v1/chat/completions", comboStreamAsk)
+	if !out.Streamed || !strings.Contains(rec.Body.String(), `"content":"hel"`) {
+		t.Fatalf("calls=%d %+v %s", len(r.up.Calls()), out, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "inner-thought") {
+		t.Fatalf("the inner failure reached the client: %s", rec.Body.String())
+	}
+}
+
+// A nested combo is ordered by what its own members can read.
+func TestANestedComboIsOrderedByWhatItsMembersCanRead(t *testing.T) {
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"forced/deepseek-chat", "inner"}},
+			{Name: "inner", Models: []string{"gem/g-vision"}},
+		},
+		tests.Reply{ContentType: "application/json", Body: geminiOK})
+	r.conn("forced", "k1")
+	r.conn("gem", "k2")
+	out, _ := r.do("/v1/chat/completions", imageBody("chain", "data:image/png;base64,iVBORw0KGgo="))
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	calls := r.up.Calls()
+	if len(calls) == 0 || !strings.Contains(calls[0].Path, "v1beta") {
+		t.Fatalf("a text-only member led an image turn: %v", calls)
+	}
+}
+
+// A combo that names itself is refused before any account is tried.
+func TestANestedComboCycleIsRefused(t *testing.T) {
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "a", Models: []string{"b"}},
+			{Name: "b", Models: []string{"a"}},
+		})
+	body := `{"model":"a","messages":[{"role":"user","content":"hi"}]}`
+	out, _ := r.run("/v1/chat/completions", body)
+	if out.Status != http.StatusBadRequest {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if len(r.up.Calls()) != 0 {
+		t.Fatal("a cycle reached an upstream")
+	}
+}
+
+// The judge reads the panel's answers in the order the operator declared them.
+func TestThePanelIsNumberedInDeclaredOrder(t *testing.T) {
+	got := panelInOrder([]panelResult{{idx: 2, text: "c"}, {idx: 0, text: "a"}, {idx: 1, text: "b"}})
+	for i, want := range []string{"a", "b", "c"} {
+		if got[i].text != want {
+			t.Fatalf("panel %d is %q, want %q", i, got[i].text, want)
+		}
+	}
+}
+
+// The judge prompt names the panel's sources and asks for one answer.
+func TestTheJudgePromptNamesThePanelSources(t *testing.T) {
+	r := fusionRig(t, `{"comboStrategies":{"chain":{"fallbackStrategy":"fusion"}}}`,
+		[]string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	if out, _ := r.do("/v1/chat/completions", fusionAsk); out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	judge := ""
+	for _, c := range r.up.Calls() {
+		if strings.Contains(string(c.Body), "=== PANEL RESPONSES ===") {
+			judge = string(c.Body)
+		}
+	}
+	for _, want := range []string{"You are the JUDGE", "[Source 1]", "[Source 2]", "=== END PANEL RESPONSES ==="} {
+		if !strings.Contains(judge, want) {
+			t.Fatalf("the judge prompt is missing %q: %s", want, judge)
+		}
+	}
+}
+
+// The default judge is the first declared member, whichever answered first.
+func TestTheDefaultJudgeIsTheFirstDeclaredMember(t *testing.T) {
+	answer := func(text string) string {
+		return `{"id":"chatcmpl-abc12345","object":"chat.completion","created":1,"model":"gpt-x","choices":[{"index":0,"message":{"role":"assistant","content":"` + text + `"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`
+	}
+	forcedCall := func(c tests.Call) bool { return strings.Contains(string(c.Body), `"model":"fm"`) }
+	wireCall := func(c tests.Call) bool { return strings.Contains(string(c.Body), `"model":"vendor/long-name"`) }
+	r := fusionRig(t, `{"comboStrategies":{"chain":{"fallbackStrategy":"fusion"}}}`,
+		[]string{"forced/fm", "wire/short"},
+		// The first declared member answers last, so the judge is right only
+		// when it follows the declared order.
+		tests.Reply{Match: forcedCall, ContentType: "application/json", Chunks: []string{answer("one")}, Pause: 150 * time.Millisecond},
+		tests.Reply{Match: wireCall, ContentType: "application/json", Body: answer("two")},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	if out, _ := r.do("/v1/chat/completions", fusionAsk); out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	judge := ""
+	for _, c := range r.up.Calls() {
+		if strings.Contains(string(c.Body), "=== PANEL RESPONSES ===") {
+			judge = string(c.Body)
+		}
+	}
+	if !strings.Contains(judge, `"model":"fm"`) {
+		t.Fatalf("the judge is not the first declared member: %s", judge)
+	}
+	if !strings.Contains(judge, "[Source 1]"+`\`+"none") {
+		t.Fatalf("the sources are not in declared order: %s", judge)
+	}
+}
+
+// A panel member sees the tool turns as prose, so it cannot call a tool the
+// request no longer defines.
+func TestAPanelRequestFlattensToolHistory(t *testing.T) {
+	const body = `{"model":"chain","messages":[{"role":"user","content":"hi"},` +
+		`{"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"lookup","arguments":"{}"}}]},` +
+		`{"role":"tool","tool_call_id":"c1","content":"42"}],` +
+		`"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]}`
+	r := fusionRig(t, `{"comboStrategies":{"chain":{"fallbackStrategy":"fusion"}}}`,
+		[]string{"forced/fm", "wire/short"},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	if out, _ := r.do("/v1/chat/completions", body); out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	panels := 0
+	for _, c := range r.up.Calls() {
+		got := string(c.Body)
+		if strings.Contains(got, "=== PANEL RESPONSES ===") {
+			continue
+		}
+		panels++
+		for _, want := range []string{"[Called tools: lookup]", "[Tool result: 42]"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("a panel body is missing %q: %s", want, got)
+			}
+		}
+		if strings.Contains(got, `"tool_calls"`) || strings.Contains(got, `"tools"`) {
+			t.Fatalf("a panel body still carries tools: %s", got)
+		}
+	}
+	if panels != 2 {
+		t.Fatalf("%d panel calls", panels)
+	}
+}
+
+// longHistoryBody is a conversation far past a 200k window, with markers at the
+// oldest turn and the current one.
+func longHistoryBody(model string) string {
+	var b strings.Builder
+	b.WriteString(`{"model":"` + model + `","messages":[{"role":"system","content":"be brief"},`)
+	b.WriteString(`{"role":"user","content":"oldest-marker ` + strings.Repeat("x", 3500) + `"},`)
+	for range 200 {
+		b.WriteString(`{"role":"assistant","content":"ok"},{"role":"user","content":"` + strings.Repeat("y", 3500) + `"},`)
+	}
+	b.WriteString(`{"role":"user","content":[{"type":"text","text":"current-marker"},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}}]}]}`)
+	return b.String()
+}
+
+// An adapter model gets a history that fits its window; the current turn stays.
+func TestAnAdapterModelGetsATrimmedHistory(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "application/json", Body: geminiOK})
+	r.conn("forced", "k1")
+	r.conn("gem", "k2")
+	r.p.d.Settings = settingsRow{raw: `{"capacityAdapter":{"vision":{"enabled":true,"models":["gem/g-vision"]}}}`}
+	out, _ := r.do("/v1/chat/completions", longHistoryBody("forced/deepseek-chat"))
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	calls := r.up.Calls()
+	if len(calls) == 0 || !strings.Contains(calls[0].Path, "v1beta") {
+		t.Fatalf("the adapter did not answer: %v", calls)
+	}
+	body := string(calls[0].Body)
+	if strings.Contains(body, "oldest-marker") {
+		t.Fatal("the adapter kept a history past its window")
+	}
+	if !strings.Contains(body, "current-marker") {
+		t.Fatal("the trim dropped the current turn")
+	}
+}
+
+// A declared member's history is never trimmed, however long it is.
+func TestADeclaredMemberKeepsItsHistory(t *testing.T) {
+	r := comboRig(t, []string{"gem/g-vision"}, tests.Reply{ContentType: "application/json", Body: geminiOK})
+	r.conn("gem", "k2")
+	out, _ := r.do("/v1/chat/completions", longHistoryBody("chain"))
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	calls := r.up.Calls()
+	if len(calls) == 0 || !strings.Contains(string(calls[0].Body), "oldest-marker") {
+		t.Fatal("a declared member's history was trimmed")
+	}
+}
+
+// A fusion panel may name a combo: it answers as one panel member, with the
+// panel's prose-only request.
+func TestAFusionPanelRunsANestedComboMember(t *testing.T) {
+	r := nestedRig(t, `{"comboStrategies":{"chain":{"fallbackStrategy":"fusion"}}}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"forced/fm", "inner"}},
+			{Name: "inner", Models: []string{"wire/short"}},
+		},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, _ := r.do("/v1/chat/completions", fusionAsk)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	calls := r.up.Calls()
+	if len(calls) != 3 {
+		t.Fatalf("the nested member did not join the panel: %d upstream calls", len(calls))
+	}
+	for _, c := range calls[:2] {
+		if gjson.GetBytes(c.Body, "tools").Exists() {
+			t.Fatalf("a panel member kept the client's tools: %s", c.Body)
+		}
+	}
+}
+
+// A combo that is the judge still gets the judge's question.
+func TestAFusionJudgeThatIsANestedComboGetsThePanelAnswers(t *testing.T) {
+	r := nestedRig(t, `{"comboStrategies":{"chain":{"fallbackStrategy":"fusion"}}}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "forced/fm"}},
+			{Name: "inner", Models: []string{"wire/short"}},
+		},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, _ := r.do("/v1/chat/completions", fusionAsk)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	calls := r.up.Calls()
+	if len(calls) != 3 || !strings.Contains(string(calls[2].Body), "=== PANEL RESPONSES ===") {
+		t.Fatalf("the judge call lost its question: %d calls", len(calls))
+	}
+}
+
+// failingExpand refuses one combo's expansion with an error of its own.
+type failingExpand struct {
+	*routing.Resolver
+	name string
+}
+
+func (f failingExpand) ExpandNested(ctx context.Context, name string) ([]routing.Member, error) {
+	if name == f.name {
+		return nil, errors.New("snapshot unavailable")
+	}
+	return f.Resolver.ExpandNested(ctx, name)
+}
+
+// An inner combo the router cannot read is one member's failure, not an answer:
+// the outer walk moves on.
+func TestANestedComboThatCannotBeResolvedMovesTheOuterWalkOn(t *testing.T) {
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "wire/short"}},
+			{Name: "inner", Models: []string{"forced/fm"}},
+		},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.p.d.Resolver = failingExpand{Resolver: r.p.d.Resolver.(*routing.Resolver), name: "inner"}
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	out, _ := r.do("/v1/chat/completions", comboAsk)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if row := r.last(); row.Provider != "wire" {
+		t.Fatalf("%+v", row)
 	}
 }

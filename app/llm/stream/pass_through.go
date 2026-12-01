@@ -20,7 +20,13 @@ func (r *runner) passthrough(ctx context.Context) {
 	reader := newTextReader(r.j.UpstreamFormat)
 	n := &normalizer{seen: map[int64]bool{}}
 	for {
-		ev, err := r.pull.next(ctx, nil, r.keepC())
+		ev, err := r.pull.next(ctx, nil, r.keepC(), r.peekC())
+		if errors.Is(err, errPeek) {
+			if !r.release() {
+				return
+			}
+			continue
+		}
 		if errors.Is(err, errKeepalive) {
 			if !r.quiet() {
 				return
@@ -65,6 +71,9 @@ func (r *runner) passthrough(ctx context.Context) {
 		r.streamed += reader.count(r.track, data)
 		if f := reader.finish(data); f != "" {
 			r.finish = f
+		}
+		if r.holding {
+			r.sawContent = contentEvent(r.j.UpstreamFormat, data)
 		}
 		if r.j.UpstreamFormat == translate.FormatResponses && isResponsesTerminal(ev.Name, data) {
 			r.ended = true
@@ -202,6 +211,61 @@ func choicePath(choice int, rest string) string {
 	return "choices." + strconv.Itoa(choice) + "." + rest
 }
 
+// contentEvent reports an event a client can read as part of the answer: text
+// or a tool call. A role, a reasoning delta, a usage count and a finish are not
+// content, so an answer that fails after them can still be served elsewhere.
+func contentEvent(format string, data []byte) bool {
+	get := func(path string) gjson.Result { return gjson.GetBytes(data, path) }
+	switch format {
+	case translate.FormatOpenAI:
+		for _, c := range get("choices").Array() {
+			d := c.Get("delta")
+			if d.Get("content").String() != "" || hasCalls(d.Get("tool_calls")) {
+				return true
+			}
+		}
+	case translate.FormatClaude:
+		switch get("type").String() {
+		case "content_block_start":
+			// A tool call is content from its first frame: it may take no arguments.
+			b := get("content_block")
+			return b.Get("type").String() == "tool_use" || (b.Get("type").String() == "text" && b.Get("text").String() != "")
+		case "content_block_delta":
+			switch get("delta.type").String() {
+			case "text_delta":
+				return get("delta.text").String() != ""
+			case "input_json_delta":
+				return get("delta.partial_json").String() != ""
+			}
+		}
+	case translate.FormatResponses:
+		switch get("type").String() {
+		case "response.output_text.delta", "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
+			return get("delta").String() != ""
+		case "response.output_text.done":
+			return get("text").String() != ""
+		case "response.output_item.added", "response.output_item.done":
+			switch get("item.type").String() {
+			case "function_call", "custom_tool_call":
+				return true
+			}
+		}
+	case translate.FormatGemini:
+		for _, p := range get("candidates.0.content.parts").Array() {
+			if p.Get("text").String() != "" || p.Get("functionCall").Exists() {
+				return true
+			}
+		}
+	case translate.FormatOllama:
+		return get("message.content").String() != "" || hasCalls(get("message.tool_calls"))
+	}
+	return false
+}
+
+// hasCalls reports a tool call list that holds a call: a role frame often
+// carries the field as null or empty.
+func hasCalls(v gjson.Result) bool { return v.IsArray() && len(v.Array()) > 0 }
+
 // worthSending is false for a chunk that carries nothing: no role, content,
 // reasoning, tool call, finish reason or usage.
 func worthSending(b []byte) bool {
@@ -266,7 +330,7 @@ func (t *textReader) count(tr *Tracker, data []byte) int {
 		case "response.function_call_arguments.delta":
 			extra = len(get("delta").String())
 		}
-	case translate.FormatGemini, translate.FormatCloudCode, translate.FormatVertex:
+	case translate.FormatGemini:
 		for _, p := range get("candidates.0.content.parts").Array() {
 			text += len(p.Get("text").String())
 			extra += len(p.Get("functionCall").Raw)
@@ -288,7 +352,7 @@ func (t *textReader) finish(data []byte) string {
 		if reason := get("delta.stop_reason").String(); reason != "" {
 			return translate.FinishFromClaude(reason)
 		}
-	case translate.FormatGemini, translate.FormatCloudCode, translate.FormatVertex:
+	case translate.FormatGemini:
 		if f := get("candidates.0.finishReason").String(); f != "" {
 			return translate.FinishFromGemini(f)
 		}

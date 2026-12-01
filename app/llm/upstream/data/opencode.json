@@ -16,6 +16,12 @@
     }
   },
   "executor": "opencode",
+  "systemoneConfig": {
+    "baseUrl": "https://opencode.ai/zen/v1/systemone",
+    "headers": {
+      "x-opencode-client": "desktop"
+    }
+  },
   "forceStream": true,
   "models": [
     {

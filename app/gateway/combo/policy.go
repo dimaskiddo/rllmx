@@ -84,12 +84,19 @@ func Read(doc document.Doc, name string) Policy {
 	if v := entry.Get("sessionSticky"); v.Type == gjson.False {
 		p.Sticky = false
 	}
-	if v := entry.Get("confidenceThreshold"); v.Type == gjson.Number && v.Float() > 0 {
-		p.Threshold = v.Float()
-	} else if p.SmartPolicy == "smart-switch-70" {
+	// The named policies set their own threshold; the operator's number applies
+	// to the rest.
+	switch p.SmartPolicy {
+	case "smart-switch-70":
 		p.Threshold = 0.7
-	} else if p.SmartPolicy == "smart-switch-90" {
+	case "smart-switch-90":
 		p.Threshold = 0.9
+	case "strict", "per-turn":
+		p.Threshold = 0.8
+	default:
+		if v := entry.Get("confidenceThreshold"); v.Type == gjson.Number && v.Float() > 0 {
+			p.Threshold = v.Float()
+		}
 	}
 	if s := strings.TrimSpace(entry.Get("routerModel").String()); s != "" {
 		p.RouterModel = s
@@ -195,17 +202,17 @@ func (p Policy) smartOrder(ctx context.Context, members []routing.Member, smart 
 	if p.sticky() {
 		sticky = smart.Sticky.Get(p.Name, smart.Session, now)
 	}
-	inList := func(model string) bool {
+	inList := func(key string) bool {
 		for _, m := range members {
-			if m.Model == model {
+			if MemberKey(m) == key {
 				return true
 			}
 		}
 		return false
 	}
-	stickyFirst := func() []routing.Member {
+	lead := func(key string) []routing.Member {
 		for i, m := range members {
-			if m.Model == sticky {
+			if MemberKey(m) == key {
 				out := make([]routing.Member, 0, len(members))
 				out = append(out, m)
 				out = append(out, members[:i]...)
@@ -217,39 +224,65 @@ func (p Policy) smartOrder(ctx context.Context, members []routing.Member, smart 
 	// A remembered choice leads while the policy keeps it; a per-turn policy
 	// re-asks every time and a strict one never does.
 	if sticky != "" && inList(sticky) && (p.strict() || smart.Router == nil) {
-		return stickyFirst()
+		return lead(sticky)
 	}
 	if smart.Router == nil {
 		return members
 	}
+	// A single member, or a turn with no text the router could judge, is not a
+	// question: the reference asks nothing there.
+	if len(members) < 2 || smart.State == "" {
+		if sticky != "" && inList(sticky) {
+			return lead(sticky)
+		}
+		return members
+	}
 	models := make([]string, len(members))
 	for i, m := range members {
-		models[i] = m.Model
+		models[i] = MemberKey(m)
 	}
 	choice, err := smart.Router.Choose(ctx, p.RouterModel, smart.State, models)
-	if err != nil || !inList(choice.Model) || choice.Confidence < p.Threshold {
-		// The router failed, named a model the combo does not have, or was not
-		// confident enough: the sticky choice (if any) keeps the lead.
+	if err != nil || !inList(choice.Model) {
+		// The router failed or named a model the combo does not have: the sticky
+		// choice, if any, keeps the lead.
 		if sticky != "" && inList(sticky) {
-			return stickyFirst()
+			return lead(sticky)
 		}
+		return members
+	}
+	conf, hasConfidence := 0.0, choice.Confidence != nil
+	if hasConfidence {
+		conf = *choice.Confidence
+	}
+	if sticky != "" && p.sticky() {
+		// Switching an established choice needs a confidence the threshold
+		// accepts; keeping it does not.
+		if choice.Model == sticky || conf < p.Threshold {
+			return lead(sticky)
+		}
+	} else if hasConfidence && conf < p.Threshold {
 		return members
 	}
 	if p.sticky() {
 		smart.Sticky.Put(p.Name, smart.Session, choice.Model, now)
 	}
-	if choice.Model == sticky {
-		return stickyFirst()
+	// The choice leads, then the members it did not choose follow in the order
+	// of the router's own probabilities.
+	out := lead(choice.Model)
+	if len(choice.Probabilities) == 0 || len(out) < 2 {
+		return out
 	}
-	for i, m := range members {
-		if m.Model == choice.Model {
-			out := make([]routing.Member, 0, len(members))
-			out = append(out, m)
-			out = append(out, members[:i]...)
-			return append(out, members[i+1:]...)
+	slices.SortStableFunc(out[1:], func(a, b routing.Member) int {
+		pa, pb := choice.Probabilities[MemberKey(a)], choice.Probabilities[MemberKey(b)]
+		switch {
+		case pa > pb:
+			return -1
+		case pa < pb:
+			return 1
 		}
-	}
-	return members
+		return 0
+	})
+	return out
 }
 
 // byCapability keeps the declared order with the members that meet every need

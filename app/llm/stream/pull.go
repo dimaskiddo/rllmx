@@ -18,6 +18,7 @@ var (
 	ErrTruncated  = errors.New("stream: the upstream ended before it finished")
 	errUsageWait  = errors.New("stream: the usage report did not arrive in time")
 	errKeepalive  = errors.New("stream: nothing to send yet")
+	errPeek       = errors.New("stream: the answer was held long enough")
 )
 
 // Timers are the three waits that bound a stream. A zero value disables one.
@@ -80,8 +81,9 @@ func (p *pull) stop() {
 }
 
 // next waits for one event. extra, when set, is a deadline for the usage report
-// that overrides the stall wait.
-func (p *pull) next(ctx context.Context, extra, keep <-chan time.Time) (Event, error) {
+// that overrides the stall wait; peek, when set, ends the hold on an answer with
+// no content yet.
+func (p *pull) next(ctx context.Context, extra, keep, peek <-chan time.Time) (Event, error) {
 	var limit time.Duration
 	cause := ErrStall
 	if !p.got {
@@ -123,5 +125,7 @@ func (p *pull) next(ctx context.Context, extra, keep <-chan time.Time) (Event, e
 		return Event{}, errUsageWait
 	case <-keep:
 		return Event{}, errKeepalive
+	case <-peek:
+		return Event{}, errPeek
 	}
 }

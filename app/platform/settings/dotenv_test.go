@@ -131,7 +131,7 @@ func TestCheckEnvFile(t *testing.T) {
 		{"mixed case spelling", "Server_Max_Body_Mb=1\n", "Server_Max_Body_Mb"},
 		{"encryption secret is known now", "DB_ENCRYPTION_SECRET=x\nANALYTICS_RETENTION_DAYS=30\n", ""},
 		{"stream names are known now", "STREAM_STALL_TIMEOUT=30s\nSTREAM_USAGE_WAIT=1s\n", ""},
-		{"planned name", "STREAM_EMPTY_PEEK_DEADLINE=30s\n", "STREAM_EMPTY_PEEK_DEADLINE"},
+		{"stream peek name is known now", "STREAM_EMPTY_PEEK_DEADLINE=30s\n", ""},
 		{"oauth names are known now", "OAUTH_CLIENT_ID_CLAUDE=x\nOAUTH_CALLBACK_HOST=0.0.0.0\n", ""},
 		{"planned oauth name", "OAUTH_CLIENT_ID_GITLAB=x\n", "OAUTH_CLIENT_ID_GITLAB"},
 		{"names of other programs", "PATH=/usr/bin\nHOME=/home/x\nTEST_REDIS_URL=redis://127.0.0.1\nSERVERX=1\n", ""},

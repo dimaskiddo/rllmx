@@ -29,10 +29,42 @@ func (c *call) setUsage(u translate.Usage) {
 	r.Cost, r.CostKnown = cost, known
 }
 
+// attemptSpend is what a failed attempt reported: the upstream billed these
+// tokens before it failed, so the request's one row carries them.
+type attemptSpend struct {
+	prompt, completion int64
+	cost               float64
+}
+
+func (s *attemptSpend) add(prompt, completion int64, cost float64) {
+	s.prompt += prompt
+	s.completion += completion
+	s.cost += cost
+}
+
+// spendUsage records what an attempt reported before it failed. An estimate is
+// not recorded: the request may be answered elsewhere, and a guess would count
+// the same prompt twice.
+func (c *call) spendUsage(u translate.Usage) {
+	if u.Estimated || (u.Prompt == 0 && u.Completion == 0) {
+		return
+	}
+	var cost float64
+	if c.p.d.Prices != nil {
+		cost, _ = c.p.d.Prices.Cost(c.dest.provider, c.dest.model, upstream.Usage{
+			Prompt: u.Prompt, Completion: u.Completion, Cached: u.Cached, CacheCreation: u.CacheWrite, Reasoning: u.Reasoning,
+		})
+	}
+	c.spent.add(u.Prompt, u.Completion, cost)
+}
+
 // finish enqueues the one row the request leaves.
 func (c *call) finish(out Output) {
 	c.markSkills(out.Status)
 	r := &c.row
+	r.PromptTokens += c.spent.prompt
+	r.CompletionTokens += c.spent.completion
+	r.Cost += c.spent.cost
 	r.Status = out.Status
 	if c.rowStatus != 0 {
 		r.Status = c.rowStatus

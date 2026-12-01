@@ -213,6 +213,9 @@ type Deps struct {
 	// answer, so a client that times out on silence keeps the stream. Zero sends
 	// none.
 	Keepalive time.Duration
+	// Peek bounds how long a combo member's answer is held before content
+	// arrives, so a failure before that point can still be answered elsewhere.
+	Peek time.Duration
 	// MaxAnswer bounds a buffered upstream answer in bytes; zero means 64 MiB.
 	MaxAnswer int64
 	Log       log.Log

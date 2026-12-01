@@ -96,7 +96,7 @@ func declareRoutes(version, commit string) {
 	// manifests a request routes with, and a skill it saves is read by the next one.
 	dir := providers.DataOf(facades.App()).Settings.DataDir
 	skills := h.Skills
-	base.Settings = &controllers.SettingsController{DB: db, Auth: h.Auth, Skills: skills, Secure: h.Trust.SecureRequest}
+	base.Settings = &controllers.SettingsController{DB: db, Auth: h.Auth, Skills: skills, Secure: h.Trust.SecureRequest, Reset: h.ResetComboState}
 	base.About = &controllers.AboutController{
 		Version: version, Commit: commit,
 		Fetch:   guardedFetch("application/vnd.github+json", 64<<10),

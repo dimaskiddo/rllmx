@@ -48,7 +48,7 @@ func (c *call) respond(ctx context.Context, resp executor.Response) (Output, *ac
 		return c.collect(ctx, resp, src)
 	}
 	if c.clientStream || kind == stream.KindOther {
-		return c.unexpected(resp, kind), nil
+		return c.unexpected(resp, kind)
 	}
 	return c.buffered(ctx, resp)
 }
@@ -78,7 +78,10 @@ func (c *call) framesWire() stream.FramesWire {
 
 // unexpected answers an upstream that sent a page, or JSON where a stream was
 // asked for.
-func (c *call) unexpected(resp executor.Response, kind stream.Kind) Output {
+// unexpected answers an upstream that sent a page, or JSON where a stream was
+// asked for. It is not the account's fault, so the request moves on without a
+// lock and a combo reaches its next member.
+func (c *call) unexpected(resp executor.Response, kind stream.Kind) (Output, *accountFail) {
 	defer resp.Body.Close()
 	msg := "The upstream did not send a stream"
 	if kind == stream.KindOther {
@@ -88,7 +91,9 @@ func (c *call) unexpected(resp executor.Response, kind stream.Kind) Output {
 			msg += ": " + title
 		}
 	}
-	return c.fail(http.StatusBadGateway, "upstream_5xx", msg)
+	return c.fail(http.StatusBadGateway, "upstream_5xx", msg), &accountFail{
+		status: http.StatusBadGateway, class: "upstream_5xx", text: msg, noReport: true,
+	}
 }
 
 func (c *call) accept(ctx context.Context) {
@@ -257,6 +262,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		Client: client, Timers: c.timers(), RequestBytes: len(c.body), Buffer: true, Now: c.p.d.Now,
 		Keepalive:            keep,
 		OpenWhenQuiet:        !c.mayFailover && !c.moreAccounts,
+		Peek:                 c.peek(),
 		Rewrite:              c.restoreEvent(),
 		ReasoningAliasFields: c.dest.entry.Transport.Quirks.ReasoningAliasFields,
 	})
@@ -272,6 +278,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 	}
 	if !lc.opened {
 		if res.Err != nil {
+			c.spendUsage(res.Usage)
 			return Output{}, streamFail(res.Err)
 		}
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
@@ -291,6 +298,15 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		c.accept(ctx)
 	}
 	return Output{Status: http.StatusOK, Streamed: true}, nil
+}
+
+// peek is how long an answer is held before it carries content. Only a request
+// another member or account can still answer gains the hold.
+func (c *call) peek() time.Duration {
+	if c.mayFailover || c.moreAccounts {
+		return c.p.d.Peek
+	}
+	return 0
 }
 
 // stripClient removes the invisible characters a watermark uses from every frame

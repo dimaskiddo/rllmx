@@ -24,16 +24,38 @@ const settleCooldown = 5 * time.Second
 // comboRun tries a combo's members in order and answers with the first that
 // serves content. `c` is the client's request: access and the budget were
 // already checked on the combo's name, and it owns the one usage row.
-func (c *call) comboRun(ctx context.Context, name string) Output {
+func (c *call) comboRun(ctx context.Context, name string) (Output, *accountFail) {
 	policy, order, out, ok := c.comboOrder(ctx, name)
 	if !ok {
-		return out
+		// A combo that cannot be run is a failure whatever the reason: a nested
+		// run's caller moves on instead of serving the refusal as an answer.
+		return out, &accountFail{status: out.Status, class: c.errClass, text: "The combo is not usable"}
 	}
 	c.row.ComboName = name
 	if policy.Strategy == combo.StrategyFusion {
 		return c.fusion(ctx, policy, order)
 	}
-	return c.walkCombo(ctx, order)
+	return c.walkCombo(ctx, order, c.stickyChoice(name, policy))
+}
+
+// stickyChoice is the member a smart combo's session chose for this request, so
+// a failure can forget it.
+type stickyChoice struct {
+	combo, session, model string
+}
+
+// stickyChoice reads the session's choice after the order was built, because a
+// smart combo records the choice it just made.
+func (c *call) stickyChoice(name string, policy combo.Policy) stickyChoice {
+	if policy.Strategy != combo.StrategySmart || c.p.d.Sticky == nil {
+		return stickyChoice{}
+	}
+	session := c.comboSession()
+	model := c.p.d.Sticky.Get(name, session, c.p.d.Now())
+	if model == "" {
+		return stickyChoice{}
+	}
+	return stickyChoice{combo: name, session: session, model: model}
 }
 
 // comboOrder resolves a combo's members and the order this request tries them
@@ -66,10 +88,15 @@ func (c *call) comboOrder(ctx context.Context, name string) (policy combo.Policy
 		open = c.providerOpen
 	}
 	needs := translate.DetectNeeds(c.req)
-	if extra, ok := c.adapterOrder(ctx, members, needs); ok {
-		members = extra
+	if policy.Strategy == combo.StrategyFusion {
+		// The panel is the declared members, in the order the operator wrote
+		// them: no adapter pool and no capability reorder.
+		return policy, members, Output{}, true
 	}
-	order, found := combo.Order(ctx, policy, members, c.comboCaps, open, needs, c.p.d.Rotation, smart)
+	if extra, adapters, ok := c.adapterOrder(ctx, members, needs); ok {
+		members, c.adapters = extra, adapters
+	}
+	order, found := combo.Order(ctx, policy, members, c.comboCapFunc(ctx, members), open, needs, c.p.d.Rotation, smart)
 	if !found {
 		return policy, nil, c.fail(http.StatusBadRequest, "invalid_request", "The combo names no model"), false
 	}
@@ -79,31 +106,41 @@ func (c *call) comboOrder(ctx context.Context, name string) (policy combo.Policy
 // walkCombo tries the members in order and answers with the first that serves.
 // When none does, the answer is the first refusal that blamed the request, else
 // the last failure.
-func (c *call) walkCombo(ctx context.Context, order []routing.Member) Output {
+func (c *call) walkCombo(ctx context.Context, order []routing.Member, chosen stickyChoice) (Output, *accountFail) {
 	var firstRequestScoped, last *comboFailure
+walk:
 	for i, m := range order {
 		// A later member can still answer, so the client's stream stays closed
 		// until this one writes.
-		c.mayFailover = i < len(order)-1
+		c.mayFailover = i < len(order)-1 || c.outerFailover
 		// The row names the member being tried, so a failure before an answer
 		// still says which model the request reached.
 		c.row.Provider, c.row.Model = m.Provider, m.Model
-		mctx, msp := c.span(ctx, "combo.member", Attr{attrProvider, m.Provider}, Attr{attrModel, m.Model})
-		out, fail := c.comboMember(mctx, m, nil)
+		if m.Combo != "" {
+			// A nested combo names itself in the row until one of its own
+			// members answers.
+			c.row.Provider, c.row.Model = "", m.Combo
+		}
+		mctx, msp := c.span(ctx, "combo.member", Attr{attrProvider, m.Provider}, Attr{attrModel, memberName(m)})
+		out, fail := c.member(mctx, m, c.memberShape(m))
 		if fail != nil {
 			msp.Fail(attemptClass(fail))
+			if chosen.model != "" && combo.MemberKey(m) == chosen.model {
+				// The session's choice failed, so it must not lead the next turn.
+				c.p.d.Sticky.Forget(chosen.combo, chosen.session)
+			}
 		}
 		msp.End()
 		if fail == nil {
-			return out
+			return out, nil
 		}
 		if ctx.Err() != nil {
-			return c.stopped(ctx)
+			return c.stopped(ctx), nil
 		}
 		if out.Status == 0 {
 			out = c.upstreamFail(fail)
 		}
-		last = &comboFailure{out: out, class: c.errClass, connect: c.row.ConnectionID, member: m}
+		last = &comboFailure{out: out, class: c.errClass, connect: c.row.ConnectionID, member: m, fail: fail}
 		if fail.expired || fail.gated {
 			continue
 		}
@@ -118,25 +155,79 @@ func (c *call) walkCombo(ctx context.Context, order []routing.Member) Output {
 				firstRequestScoped = last
 			}
 		case memberRetry:
-			if end, stop := c.settleRetry(ctx, fail, out, i == len(order)-1); stop {
-				return end
+			end, stop := c.settleRetry(ctx, fail, out, i == len(order)-1)
+			if !stop {
+				continue
 			}
+			if ctx.Err() != nil {
+				return end, nil
+			}
+			// The search ends here, but a refusal that blames the request is
+			// still the better answer, as it is at the end of the walk.
+			break walk
 		}
 	}
 	if firstRequestScoped != nil {
-		return c.settle(firstRequestScoped)
+		return c.settle(firstRequestScoped), firstRequestScoped.fail
 	}
 	if last != nil {
-		return c.settle(last)
+		return c.settle(last), last.fail
 	}
-	return c.fail(http.StatusServiceUnavailable, "no_account", "No combo model is available")
+	return c.fail(http.StatusServiceUnavailable, "no_account", "No combo model is available"),
+		&accountFail{status: http.StatusServiceUnavailable, class: "no_account", text: "No combo model is available"}
+}
+
+// memberName is what a log or a span calls a member: its model, or the combo it
+// names.
+func memberName(m routing.Member) string {
+	if m.Combo != "" {
+		return m.Combo
+	}
+	return m.Model
+}
+
+// member runs one entry of a combo: a model, or a combo that runs on its own.
+func (c *call) member(ctx context.Context, m routing.Member, shape func(*translate.Request)) (Output, *accountFail) {
+	if m.Combo != "" {
+		return c.nestedCombo(ctx, m, shape)
+	}
+	return c.comboMember(ctx, m, shape)
+}
+
+// nestedCombo runs a combo named as a member. The inner run keeps its own
+// strategy and failover, while the outer request keeps its name, its failover
+// window and its one row.
+func (c *call) nestedCombo(ctx context.Context, m routing.Member, shape func(*translate.Request)) (Output, *accountFail) {
+	if slices.Contains(c.comboPath, m.Combo) || len(c.comboPath) >= routing.MaxComboDepth {
+		return Output{}, &accountFail{status: http.StatusBadRequest, class: "invalid_request", text: "The combo nests itself"}
+	}
+	c.comboPath = append(c.comboPath, m.Combo)
+	defer func() { c.comboPath = c.comboPath[:len(c.comboPath)-1] }()
+
+	outer := c.row.ComboName
+	mayFailover, outerFailover, adapters, inherited := c.mayFailover, c.outerFailover, c.adapters, c.shape
+	c.outerFailover, c.shape = outerFailover || mayFailover, shape
+	prompt, completion, cost := c.row.PromptTokens, c.row.CompletionTokens, c.row.Cost
+	out, fail := c.comboRun(ctx, m.Combo)
+	c.outerFailover, c.mayFailover, c.adapters, c.shape = outerFailover, mayFailover, adapters, inherited
+	c.row.ComboName = outer
+	if fail != nil {
+		// What the inner run reported before it failed still belongs to the
+		// request; the outer walk's next member sets its own counts.
+		c.spent.add(c.row.PromptTokens-prompt, c.row.CompletionTokens-completion, c.row.Cost-cost)
+		c.row.PromptTokens, c.row.CompletionTokens, c.row.Cost = prompt, completion, cost
+	}
+	return out, fail
 }
 
 // settleRetry decides what a 502, 503 or 504 does to the walk. A short cooldown
 // is waited out; a long one ends the search, because it is the answer a
-// single-model request would have got; the last member's failure ends it as it
-// stands. stop is false when the walk goes on to the next member.
+// single-model request would have got; the last member's failure ends it at
+// once. stop is false when the walk goes on to the next member.
 func (c *call) settleRetry(ctx context.Context, fail *accountFail, out Output, lastMember bool) (Output, bool) {
+	if lastMember {
+		return out, true
+	}
 	if fail.resetAt.After(c.p.d.Now()) {
 		wait := fail.resetAt.Sub(c.p.d.Now())
 		if wait > settleCooldown {
@@ -146,7 +237,7 @@ func (c *call) settleRetry(ctx context.Context, fail *accountFail, out Output, l
 			return c.stopped(ctx), true
 		}
 	}
-	return out, lastMember
+	return out, false
 }
 
 // comboFailure is a member's answer, the error class its row would carry and
@@ -156,6 +247,7 @@ type comboFailure struct {
 	class   string
 	connect string
 	member  routing.Member
+	fail    *accountFail
 }
 
 // settle answers with a failure and gives the row its class, the member whose
@@ -281,6 +373,53 @@ func (c *call) comboCaps(m routing.Member) (cap upstream.Capability) {
 	return c.p.d.Caps.For(m.Provider, m.Model)
 }
 
+// comboCapFunc answers the capability order for every member, following a combo
+// named as a member to the union of what its own members can read.
+func (c *call) comboCapFunc(ctx context.Context, members []routing.Member) combo.Caps {
+	if !slices.ContainsFunc(members, func(m routing.Member) bool { return m.Combo != "" }) {
+		return c.comboCaps
+	}
+	inner := map[string]upstream.Capability{}
+	return func(m routing.Member) upstream.Capability {
+		if m.Combo == "" {
+			return c.comboCaps(m)
+		}
+		if cap, ok := inner[m.Combo]; ok {
+			return cap
+		}
+		cap := c.nestedCaps(ctx, m.Combo)
+		inner[m.Combo] = cap
+		return cap
+	}
+}
+
+// nestedCaps is what a combo named as a member can read: the union of its own
+// members, so the outer order does not push behind it a turn it can answer.
+func (c *call) nestedCaps(ctx context.Context, name string) (cap upstream.Capability) {
+	inner, err := c.expand(ctx, name)
+	if err != nil {
+		return cap
+	}
+	for _, m := range inner {
+		if m.Combo != "" {
+			cap = mergeCaps(cap, c.nestedCaps(ctx, m.Combo))
+			continue
+		}
+		cap = mergeCaps(cap, c.p.d.Caps.For(m.Provider, m.Model))
+	}
+	cap.VisionSet = true
+	return cap
+}
+
+// mergeCaps adds what b can read to a.
+func mergeCaps(a, b upstream.Capability) upstream.Capability {
+	a.Vision = a.Vision || b.ReadsImages()
+	a.PDF = a.PDF || b.PDF
+	a.AudioInput = a.AudioInput || b.AudioInput
+	a.VideoInput = a.VideoInput || b.VideoInput
+	return a
+}
+
 // providerOpen reports a provider whose breaker is open, so the member order can
 // try it last.
 func (c *call) providerOpen(provider string) bool {
@@ -305,6 +444,11 @@ func (c *call) comboPolicy(ctx context.Context, name string) (combo.Policy, erro
 // a test can still serve a plain model.
 func (c *call) expand(ctx context.Context, name string) ([]routing.Member, error) {
 	if e, ok := c.p.d.Resolver.(interface {
+		ExpandNested(context.Context, string) ([]routing.Member, error)
+	}); ok {
+		return e.ExpandNested(ctx, name)
+	}
+	if e, ok := c.p.d.Resolver.(interface {
 		Expand(context.Context, string) ([]routing.Member, error)
 	}); ok {
 		return e.Expand(ctx, name)
@@ -315,32 +459,33 @@ func (c *call) expand(ctx context.Context, name string) ([]routing.Member, error
 // adapterOrder puts the configured fallback models in front when no declared
 // member can read what the turn carries. The answer is the whole order to try,
 // adapters first; ok is false when the declared order already meets every need.
-func (c *call) adapterOrder(ctx context.Context, declared []routing.Member, needs translate.Needs) ([]routing.Member, bool) {
+func (c *call) adapterOrder(ctx context.Context, declared []routing.Member, needs translate.Needs) ([]routing.Member, map[routing.Member]bool, bool) {
 	if c.p == nil || c.p.d.Settings == nil || c.p.d.Resolver == nil || !needs.Any() {
-		return nil, false
+		return nil, nil, false
 	}
 	capable := 0
+	caps := c.comboCapFunc(ctx, declared)
 	for _, m := range declared {
-		if needs.Met(c.comboCaps(m)) {
+		if needs.Met(caps(m)) {
 			capable++
 		}
 	}
-	if capable == len(declared) {
-		return nil, false
+	if capable > 0 {
+		return nil, nil, false
 	}
 	doc, err := c.p.d.Settings.Effective(ctx)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	pools := combo.AdaptersFor(doc)
 	if len(pools) == 0 {
-		return nil, false
+		return nil, nil, false
 	}
 	var allow routing.Allow
 	restricted := c.in.Caller.Restricted
 	if restricted {
 		if allow, err = routing.NewAllow(ctx, c.p.d.Resolver, c.in.Caller.Allow); err != nil {
-			return nil, false
+			return nil, nil, false
 		}
 	}
 	var out []routing.Member
@@ -370,9 +515,30 @@ func (c *call) adapterOrder(ctx context.Context, declared []routing.Member, need
 		out = append(out, got...)
 	}
 	if len(out) == 0 {
-		return nil, false
+		return nil, nil, false
 	}
-	return append(out, declared...), true
+	adapters := make(map[routing.Member]bool, len(out))
+	for _, m := range out {
+		adapters[m] = true
+	}
+	return append(out, declared...), adapters, true
+}
+
+// memberShape is the rewrite a member's request gets: the shape its enclosing
+// run set, then, for an adapter member, a history trimmed to the window the
+// declared members could not meet. A request nobody rewrites keeps the cache.
+func (c *call) memberShape(m routing.Member) func(*translate.Request) {
+	if !c.adapters[m] {
+		return c.shape
+	}
+	budget := int(c.comboCaps(m).ContextWindow * 8 / 10)
+	inherited := c.shape
+	return func(req *translate.Request) {
+		if inherited != nil {
+			inherited(req)
+		}
+		translate.TrimHistory(req, budget)
+	}
 }
 
 // emptyDest reports a target that is a media model, which a chat combo may not
@@ -397,6 +563,10 @@ const (
 // next member.
 func classifyMember(f *accountFail) memberClass {
 	switch {
+	case f.status == http.StatusNotFound:
+		// A member that found no account is not an answer, and the reference
+		// treats a 404 as a fallback rather than a refusal of the request.
+		return memberFallback
 	case f.status >= 400 && f.status <= 499 && f.status != http.StatusUnauthorized &&
 		f.status != http.StatusPaymentRequired && f.status != http.StatusForbidden && f.status != http.StatusTooManyRequests:
 		return memberRequestScoped

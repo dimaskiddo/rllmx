@@ -19,5 +19,8 @@ func init() {
 		// line is sent, so a client or a proxy does not time it out while the
 		// upstream is still thinking. Zero turns it off; NDJSON never gets one.
 		"keepalive": config.Env("STREAM_KEEPALIVE", "15s"),
+		// How long a combo member's answer may be held before it carries content
+		// and still be answered by the next member.
+		"empty_peek_deadline": config.Env("STREAM_EMPTY_PEEK_DEADLINE", "45s"),
 	})
 }

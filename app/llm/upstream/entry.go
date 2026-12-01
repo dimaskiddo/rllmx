@@ -118,6 +118,13 @@ var (
 
 // Entry is one provider as its data file describes it. The files are decoded
 // strictly, so a field this version does not know fails the load.
+// SystemOne is a provider's choice endpoint: a question about which member of
+// a combo fits the request, answered with a probability per member.
+type SystemOne struct {
+	BaseURL string            `json:"baseUrl"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
 type Entry struct {
 	ID        string    `json:"id"`
 	Alias     string    `json:"alias,omitempty"`
@@ -130,6 +137,9 @@ type Entry struct {
 	// Auth is how a pasted key is checked. Nil means the generic prober cannot
 	// check this provider.
 	Auth *Auth `json:"auth,omitempty"`
+	// SystemOne is the provider's choice endpoint for a smart combo, when its
+	// data names one.
+	SystemOne *SystemOne `json:"systemoneConfig,omitempty"`
 	// OAuth is how an account of this provider is connected by logging in.
 	OAuth *OAuth `json:"oauth,omitempty"`
 	// NoAuth marks a provider that serves without a credential: a chat request

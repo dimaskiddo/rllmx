@@ -58,6 +58,9 @@ type Job struct {
 	// no member is left to fail over to. False keeps it closed until the first
 	// frame, so a failure can still be answered elsewhere.
 	OpenWhenQuiet bool
+	// Peek holds the answer until it carries content, so a failure before that
+	// point can still be answered by another member. Zero holds nothing.
+	Peek time.Duration
 	// ReasoningAliasFields copies a string `reasoning` into `reasoning_content`
 	// on each passed-through OpenAI delta that carries none of its own.
 	ReasoningAliasFields bool
@@ -88,6 +91,11 @@ func Run(ctx context.Context, j Job) Result {
 		r.keep = time.NewTimer(j.Keepalive)
 		defer r.keep.Stop()
 	}
+	if j.Peek > 0 {
+		r.holding = true
+		r.peek = time.NewTimer(j.Peek)
+		defer r.peek.Stop()
+	}
 	if j.UpstreamFormat == j.ClientFormat {
 		r.passthrough(ctx)
 	} else {
@@ -114,6 +122,13 @@ type runner struct {
 	ended bool
 	// keep is the quiet-stream timer; nil when the job asked for none.
 	keep *time.Timer
+	// holding, held and heldBytes are the answer kept back until it carries
+	// content. sawContent is set by the path that knows what the frames mean.
+	holding    bool
+	held       []translate.Frame
+	heldBytes  int
+	sawContent bool
+	peek       *time.Timer
 }
 
 // KeepaliveFrame is a comment line every SSE reader ignores. It carries no
@@ -193,8 +208,54 @@ func (r *runner) sawEvent() {
 	}
 }
 
-// send writes frames, adding the client buffer to usage objects on the way.
+// peekHoldMax bounds the answer kept back before content arrives, so a member
+// that thinks for a long time cannot grow the hold without limit.
+const peekHoldMax = 256 << 10
+
+// peekC is the hold timer's channel, or nil when the job holds nothing.
+func (r *runner) peekC() <-chan time.Time {
+	if r.peek == nil {
+		return nil
+	}
+	return r.peek.C
+}
+
+// release hands the held answer to the client and ends the hold. It reports
+// false when the client is gone.
+func (r *runner) release() bool {
+	r.holding = false
+	if r.peek != nil {
+		r.peek.Stop()
+		r.peek = nil
+	}
+	held := r.held
+	r.held, r.heldBytes = nil, 0
+	return r.write(held)
+}
+
+// send writes frames, adding the client buffer to usage objects on the way. An
+// answer held for a failover stays in memory until a frame carries content.
 func (r *runner) send(frames []translate.Frame) bool {
+	if r.holding {
+		if !r.sawContent && r.finish != translate.FinishFilter {
+			for _, f := range frames {
+				r.held = append(r.held, f)
+				r.heldBytes += len(f.Data) + len(f.Event)
+			}
+			if r.heldBytes > peekHoldMax && !r.release() {
+				return false
+			}
+			return true
+		}
+		if !r.release() {
+			return false
+		}
+	}
+	return r.write(frames)
+}
+
+// write hands frames to the client and records that a byte reached it.
+func (r *runner) write(frames []translate.Frame) bool {
 	for _, f := range frames {
 		if r.j.Buffer && !f.Done {
 			f.Data = AddClientBuffer(r.j.ClientFormat, f.Data)
@@ -300,7 +361,13 @@ func (r *runner) translate(ctx context.Context) {
 		}
 	}()
 	for {
-		ev, err := r.pull.next(ctx, usageDeadline, r.keepC())
+		ev, err := r.pull.next(ctx, usageDeadline, r.keepC(), r.peekC())
+		if errors.Is(err, errPeek) {
+			if !r.release() {
+				return
+			}
+			continue
+		}
 		if errors.Is(err, errKeepalive) {
 			if !r.quiet() {
 				return
@@ -353,6 +420,10 @@ func (r *runner) translate(ctx context.Context) {
 
 // chunk counts one hub chunk and writes what the writer makes of it.
 func (r *runner) chunk(w translate.StreamWriter, ch translate.Chunk) bool {
+	if ch.Text != "" || len(ch.ToolCalls) > 0 {
+		// The client can read this, so the answer is no longer held.
+		r.sawContent = true
+	}
 	r.streamed += len(ch.Text) + len(ch.Reasoning) + len(ch.Signature)
 	for _, d := range ch.ToolCalls {
 		r.streamed += len(d.Arguments)

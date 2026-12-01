@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"rllmx/app/llm/routing"
 )
 
 // ErrNoChoice means the router could not name a member: the declared order
@@ -22,10 +24,23 @@ type Router interface {
 
 // Choice is what the router answered.
 type Choice struct {
-	// Model is the member it named; it must be one of the models asked about.
+	// Model is the member it named, as MemberKey spells it.
 	Model string
-	// Confidence is 0 to 1; below the policy's threshold the order stands.
-	Confidence float64
+	// Confidence is 0 to 1, nil when the router named a member without one.
+	// Below the policy's threshold the order stands.
+	Confidence *float64
+	// Probabilities is the router's per-member score, when it gave one: the
+	// members it did not choose follow in that order.
+	Probabilities map[string]float64
+}
+
+// MemberKey is how a router names a member: provider and model, or the bare
+// model when the member carries no provider.
+func MemberKey(m routing.Member) string {
+	if m.Provider == "" {
+		return m.Model
+	}
+	return m.Provider + "/" + m.Model
 }
 
 // stickyLife is how long a session's choice is remembered, and the most
@@ -71,6 +86,10 @@ func (s *Sticky) Get(combo, session string, now time.Time) string {
 	if now.Sub(e.at) > stickyLife {
 		return ""
 	}
+	// A session that is in use keeps its choice: the reference slides the life
+	// on every read.
+	e.at = now
+	s.order.MoveToBack(el)
 	return e.model
 }
 
@@ -94,6 +113,20 @@ func (s *Sticky) Put(combo, session, model string, now time.Time) {
 		oldest := s.order.Front()
 		s.order.Remove(oldest)
 		delete(s.items, oldest.Value.(*stickyEntry).key)
+	}
+}
+
+// Forget drops one session's choice, for the member it named failing.
+func (s *Sticky) Forget(combo, session string) {
+	if s == nil || session == "" {
+		return
+	}
+	key := combo + ":" + session
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if el, ok := s.items[key]; ok {
+		s.order.Remove(el)
+		delete(s.items, key)
 	}
 }
 
@@ -121,4 +154,16 @@ func (s *Sticky) Drop(combo string) {
 			delete(s.items, k)
 		}
 	}
+}
+
+// DropAll forgets every session's choice, for a settings write that changes how
+// a smart combo chooses.
+func (s *Sticky) DropAll() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.items = map[string]*list.Element{}
+	s.order.Init()
 }

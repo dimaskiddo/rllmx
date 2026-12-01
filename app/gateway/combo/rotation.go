@@ -54,3 +54,14 @@ func (r *Rotation) Reset(name string) {
 	delete(r.state, name)
 	r.mu.Unlock()
 }
+
+// ResetAll forgets every combo's rotation, for a settings write that changes how
+// the strategy rotates.
+func (r *Rotation) ResetAll() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clear(r.state)
+}

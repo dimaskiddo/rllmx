@@ -931,3 +931,25 @@ func TestTheCacheKeepsItsStoredFieldsWhileItIsOff(t *testing.T) {
 		t.Fatalf("a write that turned the cache on lost its fields: %s", raw)
 	}
 }
+
+// A write that changes how combos rotate clears every remembered rotation and
+// session choice; an unrelated write leaves them alone.
+func TestAComboStrategyChangeClearsRotationAndSticky(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	resets := 0
+	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth, Reset: func() { resets++ }})
+
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"comboStrategy":"round-robin"}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if resets != 1 {
+		t.Fatalf("the reset ran %d times", resets)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"requireLogin":false}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if resets != 1 {
+		t.Fatalf("a write that changes no combo order reset them: %d", resets)
+	}
+}

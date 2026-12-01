@@ -27,6 +27,17 @@ import (
 	"rllmx/app/store/repository"
 )
 
+// rewritesComboOrder reports a write that changes how a combo rotates or
+// chooses, after which a remembered rotation or session choice is stale.
+func rewritesComboOrder(patch map[string]string) bool {
+	for _, key := range []string{"comboStrategy", "comboStickyRoundRobinLimit", "comboStrategies"} {
+		if _, ok := patch[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // maxSettingsBody bounds one settings write; the whole row is smaller.
 const maxSettingsBody = 256 << 10
 
@@ -42,6 +53,9 @@ type SettingsController struct {
 	// Secure reports whether this request arrived over TLS, so the locale
 	// cookie carries Secure where it can.
 	Secure func(*nethttp.Request) bool
+	// Reset forgets every combo's rotation and session choice, for a write that
+	// changes how combos rotate.
+	Reset func()
 }
 
 // settingsView is the allow list the dashboard reads.
@@ -193,6 +207,9 @@ func (c *SettingsController) Update(ctx contractshttp.Context) contractshttp.Res
 	if len(patch) > 0 {
 		if err := st.Settings().Patch(r.Context(), patch); err != nil {
 			return storageDown(ctx)
+		}
+		if c.Reset != nil && rewritesComboOrder(patch) {
+			c.Reset()
 		}
 	}
 	d, err := st.Settings().Effective(r.Context())

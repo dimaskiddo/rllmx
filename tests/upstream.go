@@ -36,6 +36,9 @@ type Reply struct {
 	ThenSilent bool
 	// Header adds response headers.
 	Header map[string]string
+	// Match, when set, picks this reply for a request: steps are tried in
+	// order and only the first one whose Match accepts the call is used.
+	Match func(Call) bool
 }
 
 // Upstream is an httptest server that answers from a script, one Reply per
@@ -47,6 +50,7 @@ type Upstream struct {
 	calls []Call
 	next  int
 	steps []Reply
+	used  []bool
 	done  chan struct{}
 }
 
@@ -73,17 +77,34 @@ func (u *Upstream) Calls() []Call {
 func (u *Upstream) Reset(steps ...Reply) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.steps, u.next, u.calls = steps, 0, nil
+	u.steps, u.used, u.next, u.calls = steps, nil, 0, nil
 }
 
 func (u *Upstream) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	call := Call{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body}
 	u.mu.Lock()
-	u.calls = append(u.calls, Call{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body})
+	u.calls = append(u.calls, call)
 	var rep Reply
 	if len(u.steps) > 0 {
-		i := min(u.next, len(u.steps)-1)
-		rep = u.steps[i]
+		if len(u.used) != len(u.steps) {
+			u.used = make([]bool, len(u.steps))
+		}
+		picked := -1
+		for i := range u.steps {
+			if u.used[i] || u.steps[i].Match != nil && !u.steps[i].Match(call) {
+				continue
+			}
+			picked = i
+			break
+		}
+		if picked < 0 {
+			// Nothing left for this call: the last step answers it.
+			picked = len(u.steps) - 1
+		} else {
+			u.used[picked] = true
+		}
+		rep = u.steps[picked]
 		u.next++
 	}
 	u.mu.Unlock()

@@ -41,10 +41,14 @@ func (r *Resolver) ComboList(ctx context.Context) ([]repository.Combo, error) {
 	return out, nil
 }
 
-// Member is one target a combo may reach: what a member string resolves to.
+// Member is one target a combo may reach: what a member string resolves to, or
+// the name of a combo it names.
 type Member struct {
 	Provider string
 	Model    string
+	// Combo is set when the entry names another combo, which runs with its own
+	// strategy and its own failover.
+	Combo string
 }
 
 // Expand resolves a combo into its members in declared order, flattening a
@@ -58,7 +62,7 @@ func (r *Resolver) Expand(ctx context.Context, name string) ([]Member, error) {
 	}
 	seen := map[string]bool{}
 	var out []Member
-	if err := r.expand(ctx, combos, name, 1, seen, &out); err != nil {
+	if err := r.expand(ctx, combos, name, 1, true, seen, &out); err != nil {
 		return nil, err
 	}
 	if len(out) == 0 {
@@ -67,8 +71,28 @@ func (r *Resolver) Expand(ctx context.Context, name string) ([]Member, error) {
 	return out, nil
 }
 
-// expand appends one combo's members, following a nested combo in place.
-func (r *Resolver) expand(ctx context.Context, combos map[string]repository.Combo, name string, depth int, seen map[string]bool, out *[]Member) error {
+// ExpandNested resolves a combo into its entries in declared order, keeping a
+// nested combo as one member. The cycle and depth guard runs over the whole
+// tree, so a nested combo is refused before any account is tried.
+func (r *Resolver) ExpandNested(ctx context.Context, name string) ([]Member, error) {
+	combos, err := r.Snapshot.Combos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []Member
+	if err := r.expand(ctx, combos, name, 1, false, seen, &out); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, ErrComboEmpty
+	}
+	return out, nil
+}
+
+// expand appends one combo's entries. A nested combo is followed in place when
+// flatten is set; otherwise its tree is only validated, and it stays one entry.
+func (r *Resolver) expand(ctx context.Context, combos map[string]repository.Combo, name string, depth int, flatten bool, seen map[string]bool, out *[]Member) error {
 	if seen[name] {
 		return ErrComboCycle
 	}
@@ -91,8 +115,15 @@ func (r *Resolver) expand(ctx context.Context, combos map[string]repository.Comb
 			return err
 		}
 		if t.Combo != "" {
-			if err := r.expand(ctx, combos, t.Combo, depth+1, seen, out); err != nil {
+			into := out
+			if !flatten {
+				into = new([]Member)
+			}
+			if err := r.expand(ctx, combos, t.Combo, depth+1, flatten, seen, into); err != nil {
 				return err
+			}
+			if !flatten {
+				*out = append(*out, Member{Combo: t.Combo})
 			}
 			continue
 		}

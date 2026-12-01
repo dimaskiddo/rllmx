@@ -163,6 +163,20 @@ type call struct {
 	// moreAccounts is true while another account of the provider can still
 	// answer this attempt's failure.
 	moreAccounts bool
+	// spent is what an attempt reported before it failed, added to the one row
+	// the request writes.
+	spent attemptSpend
+	// comboPath is the combos this request is inside, so a nested combo cannot
+	// name itself.
+	comboPath []string
+	// outerFailover is true while an outer combo still has a member to answer,
+	// so a nested combo's last member keeps the client's stream closed.
+	outerFailover bool
+	// adapters are the members the capacity adapter added, whose request is
+	// trimmed to fit the window the declared members could not meet.
+	adapters map[routing.Member]bool
+	// shape is the rewrite a fusion panel gives every member of a combo it names.
+	shape func(*translate.Request)
 	// budgetPassed records a budget check the key passed, so the planner's check
 	// and the target's are one read.
 	budgetPassed bool

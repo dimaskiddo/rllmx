@@ -33,6 +33,12 @@ func (r smartRouter) Choose(ctx context.Context, routerModel, state string, mode
 	if !ok {
 		return combo.Choice{}, combo.ErrNoChoice
 	}
+	if choice, asked := r.chooseSystemOne(ctx, dest, state, models); asked {
+		if choice.Model == "" {
+			return combo.Choice{}, combo.ErrNoChoice
+		}
+		return choice, nil
+	}
 	codec, ok := translate.Lookup(r.call.format)
 	if !ok {
 		return combo.Choice{}, combo.ErrNoChoice
@@ -78,7 +84,7 @@ func choiceQuestion(state string, models []string) string {
 		quoted[i] = `"` + m + `"`
 	}
 	var b strings.Builder
-	b.WriteString("Which of these configured models is the most appropriate for this request? Answer with JSON only: {\"model\":\"<one of the models>\",\"confidence\":<0..1>}. Models: ")
+	b.WriteString("Which of these configured models is the most appropriate for this request? Answer with JSON only: {\"model\":\"<one of the models>\",\"confidence\":<0..1>,\"probabilities\":{\"<model>\":<0..1>}}. Models: ")
 	b.WriteString(strings.Join(quoted, ", "))
 	if state != "" {
 		b.WriteString(". Request: ")
@@ -90,8 +96,9 @@ func choiceQuestion(state string, models []string) string {
 // parseChoice reads the router's answer; anything else is no choice.
 func parseChoice(text string) (combo.Choice, error) {
 	var body struct {
-		Model      string  `json:"model"`
-		Confidence float64 `json:"confidence"`
+		Model         string             `json:"model"`
+		Confidence    *float64           `json:"confidence"`
+		Probabilities map[string]float64 `json:"probabilities"`
 	}
 	if err := json.Unmarshal([]byte(text), &body); err != nil {
 		// The router may wrap its answer in prose: the first JSON object wins.
@@ -104,13 +111,15 @@ func parseChoice(text string) (combo.Choice, error) {
 	if body.Model == "" {
 		return combo.Choice{}, combo.ErrNoChoice
 	}
-	if body.Confidence < 0 {
-		body.Confidence = 0
+	if body.Confidence != nil {
+		if *body.Confidence < 0 {
+			*body.Confidence = 0
+		}
+		if *body.Confidence > 1 {
+			*body.Confidence = 1
+		}
 	}
-	if body.Confidence > 1 {
-		body.Confidence = 1
-	}
-	return combo.Choice{Model: body.Model, Confidence: body.Confidence}, nil
+	return combo.Choice{Model: body.Model, Confidence: body.Confidence, Probabilities: body.Probabilities}, nil
 }
 
 // smartRouterTimeout bounds the router call.

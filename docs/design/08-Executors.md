@@ -43,7 +43,7 @@ The base behavior covers per-status retry (a rule without a delay waits 2 s), he
 
 `upstream.Load` refuses anything else. One generic prober reads the block, and the providers with one carry it (vertex, ollama-local, opencode-go, qoder); a provider with no probe answers `test not supported`.
 
-**Default executor.** Used by any provider without a dedicated one. Everything comes from the registry entry: base URL(s), format, URL suffix, auth descriptor (bearer, raw `x-api-key`, or split apiKey/oauth), static headers, quirks, retry table, forced streaming, refresh grant. It strips parameters a provider rejects, and injects reasoning content where required.
+**Default executor.** Used by any provider without a dedicated one. Everything comes from the registry entry: base URL(s), format, URL suffix, auth descriptor (bearer, raw `x-api-key`, or split apiKey/oauth), static headers, quirks, retry table, forced streaming, refresh grant. It strips parameters a provider rejects, and injects reasoning content where required. A provider may also name a `systemoneConfig` (`baseUrl`, `headers`): the smart router's choice call, sent through the default transport and the same guard as a chat call, so a provider's own executor never rewrites it as a chat request (doc 4, D489).
 
 ### Specialized Executors
 

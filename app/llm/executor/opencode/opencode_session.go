@@ -17,6 +17,10 @@ const (
 	opencodeRandomPart = 14
 )
 
+// SessionID is the session id a call outside the chat lanes carries, derived
+// from a seed the caller owns.
+func SessionID(seed string) string { return opencodeSessionID("opencode\x00" + seed) }
+
 // opencodeSessionID derives a session id from the keyed conversation. The time
 // field comes from the digest rather than the clock, so one conversation keeps
 // one id across restarts; the counter is the one the client itself sends.

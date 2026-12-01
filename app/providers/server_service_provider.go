@@ -161,6 +161,13 @@ func (h *HTTP) ResetCombo(names ...string) {
 	}
 }
 
+// ResetComboState forgets every combo's rotation and every session's choice, for
+// a settings write that changes how combos rotate or choose.
+func (h *HTTP) ResetComboState() {
+	h.Rotation.ResetAll()
+	h.Sticky.DropAll()
+}
+
 // ServerServiceProvider owns the HTTP server. Register binds, Boot does
 // nothing, and the work (checking the route table, opening the socket, serving,
 // stopping) is in the runner, so an Artisan command that boots this provider

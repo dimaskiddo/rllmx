@@ -226,7 +226,16 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 	cmd := `{"id":"cmd","category":"apikey","display":{"name":"CC"},"executor":"commandcode","forceStream":true,` +
 		`"transport":{"baseUrl":"` + up.URL + `/chat/completions","format":"commandcode"},` +
 		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"ccm"}]}`
+	oc := `{"id":"oc","category":"apikey","display":{"name":"O"},"transport":{"baseUrl":"` + up.URL + `/inference/v1/chat/completions","format":"openai"},` +
+		`"auth":{"scheme":"bearer","header":"Authorization"},` +
+		`"systemoneConfig":{"baseUrl":"` + up.URL + `/zen/v1/systemone","headers":{"x-opencode-client":"desktop"}},` +
+		`"models":[{"id":"jev"}]}`
+	ocn := `{"id":"ocn","category":"free","noAuth":true,"executor":"opencode","display":{"name":"ON"},` +
+		`"transport":{"baseUrl":"` + up.URL + `/inference/v1/chat/completions","format":"openai"},` +
+		`"systemoneConfig":{"baseUrl":"` + up.URL + `/zen/v1/systemone","headers":{"x-opencode-client":"desktop"}},` +
+		`"models":[{"id":"jev"}]}`
 	reg, err := upstream.Load(fstest.MapFS{
+		"data/oc.json": {Data: []byte(oc)}, "data/ocn.json": {Data: []byte(ocn)},
 		"data/zed.json": {Data: []byte(zex)}, "data/kir.json": {Data: []byte(kir)}, "data/cmd.json": {Data: []byte(cmd)},
 		"data/cur.json": {Data: []byte(cur)},
 		"data/kim.json": {Data: []byte(kim)}, "data/mus.json": {Data: []byte(mus)}, "data/kc.json": {Data: []byte(kc)}, "data/lane.json": {Data: []byte(lane)}, "data/qwn.json": {Data: []byte(qwn)},
@@ -266,6 +275,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 		Targets:  targets{},
 		Nodes:    st.Nodes(), Registry: reg, Caps: caps, Prices: table, Usage: rows, Health: hlt, Inflight: flg,
 		Timers: stream.Timers{FirstChunk: 300 * time.Millisecond, Stall: 300 * time.Millisecond, UsageWait: 50 * time.Millisecond},
+		Peek:   time.Minute,
 		Log:    log,
 	})
 	if err != nil {

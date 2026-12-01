@@ -112,3 +112,23 @@ func TestABareMemberResolvesThroughTheSameRulesAsARequest(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// ExpandNested keeps a nested combo as one member and still refuses a cycle or
+// a chain past the limit.
+func TestExpandNestedKeepsANestedComboAsOneMember(t *testing.T) {
+	r := combos(t, map[string][]string{
+		"outer": {"openai/gpt-4o", "inner", "claude/claude-opus-5"},
+		"inner": {"openai/o3", "openai/o4"},
+	})
+	got, err := r.ExpandNested(context.Background(), "outer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[1].Combo != "inner" || got[1].Provider != "" || got[2].Provider != "claude" {
+		t.Fatalf("%+v", got)
+	}
+	cyc := combos(t, map[string][]string{"a": {"b"}, "b": {"a"}})
+	if _, err := cyc.ExpandNested(context.Background(), "a"); !errors.Is(err, ErrComboCycle) {
+		t.Fatalf("err = %v", err)
+	}
+}

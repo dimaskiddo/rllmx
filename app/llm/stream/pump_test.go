@@ -926,3 +926,149 @@ func TestAPassthroughStreamKeepsTheFilterAnUpstreamEndedItWith(t *testing.T) {
 		}
 	}
 }
+
+// openingClient is the pipeline's lazy client: it takes no raw bytes until a
+// frame has opened the stream.
+type openingClient struct {
+	fakeClient
+	opened bool
+}
+
+func (o *openingClient) Frame(f translate.Frame) error {
+	o.opened = true
+	return o.fakeClient.Frame(f)
+}
+
+func (o *openingClient) Raw(b []byte) error {
+	if !o.opened {
+		return errors.New("not open")
+	}
+	return o.fakeClient.Raw(b)
+}
+
+// A held answer that fails before any content never reaches the client, so the
+// caller can still serve it elsewhere.
+func TestAnAnswerWithNoContentIsHeldAndNeverOpens(t *testing.T) {
+	c := &openingClient{}
+	body := sseBody("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n" +
+		"event: error\ndata: {\"error\":{\"message\":\"boom\"}}\n\n")
+	j := job(body, "openai", "openai", c)
+	j.Peek = time.Minute
+	res := Run(context.Background(), j)
+	if res.Wrote || len(c.frames) != 0 || !errors.Is(res.Err, ErrUpstream) {
+		t.Fatalf("%+v frames=%d raw=%d", res, len(c.frames), len(c.raw))
+	}
+}
+
+// The held frames are released in order as soon as one carries content.
+func TestAHeldAnswerIsReleasedAtTheFirstContent(t *testing.T) {
+	c := &fakeClient{}
+	body := sseBody("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n" +
+		"data: [DONE]\n\n")
+	j := job(body, "openai", "openai", c)
+	j.Peek = time.Minute
+	res := Run(context.Background(), j)
+	got := c.text()
+	role, text := strings.Index(got, `"role":"assistant"`), strings.Index(got, `"content":"hello"`)
+	if !res.Wrote || role < 0 || text < 0 || role > text {
+		t.Fatalf("%+v\n%s", res, got)
+	}
+}
+
+// A content-filtered answer is the answer: it opens even with no content.
+func TestAFinishedFilteredStreamOpens(t *testing.T) {
+	c := &fakeClient{}
+	body := sseBody("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n" +
+		"data: [DONE]\n\n")
+	j := job(body, "openai", "openai", c)
+	j.Peek = time.Minute
+	res := Run(context.Background(), j)
+	if !res.Wrote || !strings.Contains(c.text(), "content_filter") {
+		t.Fatalf("%+v\n%s", res, c.text())
+	}
+}
+
+// The hold is bounded: a member that reasons for longer than the cap opens the
+// stream rather than growing the buffer.
+func TestHeldFramesAreBounded(t *testing.T) {
+	c := &fakeClient{}
+	chunk := "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"" + strings.Repeat("x", 8<<10) + "\"}}]}\n\n"
+	body := sseBody(strings.Repeat(chunk, 40) + "data: [DONE]\n\n")
+	j := job(body, "openai", "openai", c)
+	j.Peek = time.Minute
+	res := Run(context.Background(), j)
+	if !res.Wrote || len(c.frames) == 0 {
+		t.Fatalf("%+v frames=%d", res, len(c.frames))
+	}
+}
+
+// When the deadline passes, the held answer opens rather than waiting forever.
+func TestAPeekDeadlineOpensTheStream(t *testing.T) {
+	body, pw := newSlowBody()
+	c := &fakeClient{}
+	j := job(body, "openai", "openai", c)
+	j.Source = NewReader(body)
+	j.Peek = 40 * time.Millisecond
+	j.Timers = Timers{FirstChunk: time.Second, Stall: 2 * time.Second}
+	done := make(chan Result, 1)
+	go func() { done <- Run(context.Background(), j) }()
+	if _, err := pw.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	_ = pw.Close()
+	res := <-done
+	if !res.Wrote || !strings.Contains(c.text(), "think") {
+		t.Fatalf("%+v\n%s", res, c.text())
+	}
+}
+
+// Reasoning is not content: an answer that fails after it never opened.
+func TestReasoningDoesNotCountAsContent(t *testing.T) {
+	c := &openingClient{}
+	body := sseBody("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n" +
+		"event: error\ndata: {\"error\":{\"message\":\"boom\"}}\n\n")
+	j := job(body, "openai", "openai", c)
+	j.Peek = time.Minute
+	res := Run(context.Background(), j)
+	if res.Wrote || len(c.frames) != 0 || !errors.Is(res.Err, ErrUpstream) {
+		t.Fatalf("%+v frames=%d", res, len(c.frames))
+	}
+}
+
+// A role frame that carries empty or null content fields is not content, in
+// any format, and the real thing still is.
+func TestContentEventIgnoresEmptyAndNullFields(t *testing.T) {
+	cases := []struct {
+		format, data string
+		want         bool
+	}{
+		{"openai", `{"choices":[{"delta":{"role":"assistant","content":"","tool_calls":null}}]}`, false},
+		{"openai", `{"choices":[{"delta":{"role":"assistant","tool_calls":[]}}]}`, false},
+		{"openai", `{"choices":[{"delta":{"content":"hi"}}]}`, true},
+		{"openai", `{"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}`, true},
+		{"ollama", `{"message":{"role":"assistant","content":"","tool_calls":null}}`, false},
+		{"ollama", `{"message":{"role":"assistant","tool_calls":[]}}`, false},
+		{"ollama", `{"message":{"content":"hi"}}`, true},
+		{"ollama", `{"message":{"tool_calls":[{"function":{"name":"f"}}]}}`, true},
+		{"gemini", `{"candidates":[{"content":{"parts":[{"text":""}]}}]}`, false},
+		{"gemini", `{"candidates":[{"content":{"parts":[{"functionCall":{"name":"f"}}]}}]}`, true},
+		{"claude", `{"type":"message_start","message":{"usage":{"input_tokens":3}}}`, false},
+		{"claude", `{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"x"}}`, false},
+		{"claude", `{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}`, true},
+		{"claude", `{"type":"content_block_start","content_block":{"type":"tool_use","id":"t","name":"f","input":{}}}`, true},
+		{"claude", `{"type":"content_block_start","content_block":{"type":"text","text":""}}`, false},
+		{"claude", `{"type":"content_block_start","content_block":{"type":"thinking","thinking":""}}`, false},
+		{"openai-responses", `{"type":"response.output_text.delta","delta":"x"}`, true},
+		{"openai-responses", `{"type":"response.reasoning_summary_text.delta","delta":"x"}`, false},
+		{"openai-responses", `{"type":"response.output_item.added","item":{"type":"function_call","name":"f"}}`, true},
+		{"openai-responses", `{"type":"response.output_item.added","item":{"type":"reasoning"}}`, false},
+		{"openai-responses", `{"type":"response.output_text.done","text":"x"}`, true},
+	}
+	for _, tc := range cases {
+		if got := contentEvent(tc.format, []byte(tc.data)); got != tc.want {
+			t.Errorf("%s %s: got %v, want %v", tc.format, tc.data, got, tc.want)
+		}
+	}
+}

@@ -39,7 +39,7 @@ Status words: **built** (implemented and tested; a design document marked `unver
 | Account selection, per-model locks, cooldown and backoff | built |
 | Format translation, streaming, usage and finish reasons | built |
 | Executors for the shipped providers | built |
-| Combos and routing strategies (fallback, round-robin, smart, fusion), with member capability badges and capability-filtered adapter pickers | built |
+| Combos and routing strategies (fallback, round-robin, smart, fusion), with member capability badges and capability-filtered adapter pickers. A member that fails before any content moves the walk on, usage reported or not; a nested combo runs its own strategy; the smart router asks the provider's own choice endpoint when it has one; a failed attempt's tokens reach the one usage row | built |
 | Vision and audio adapter: a per-capability fallback pool tried when no target model can read the turn | built |
 | Response cache | built |
 | Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover with an invisible-character strip) | built |
