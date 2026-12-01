@@ -135,6 +135,13 @@ func TestLinesReadObjectsOnly(t *testing.T) {
 	}
 }
 
+func TestLinesTakeAnObjectWrittenWithADataPrefix(t *testing.T) {
+	got := collect(t, NewLines(strings.NewReader("data: {\"a\":1}\n{\"b\":2}\ndata:{\"c\":3}\ndata: [DONE]\n")))
+	if len(got) != 3 || string(got[0].Data) != `{"a":1}` || string(got[1].Data) != `{"b":2}` || string(got[2].Data) != `{"c":3}` {
+		t.Fatalf("%q", got)
+	}
+}
+
 func TestNDJSONWriterHeadersAndLines(t *testing.T) {
 	rec := httptest.NewRecorder()
 	n, err := NewNDJSON(rec, Options{})

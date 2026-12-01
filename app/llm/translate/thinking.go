@@ -21,21 +21,39 @@ type ModelThinking struct {
 // fixed setting, then the name suffix, then the provider's override, then the
 // client's own field, then the model's default. A model that does not reason
 // gets none.
-func ResolveThinking(suffix routing.Thinking, override, client Thinking, model ModelThinking, c upstream.Capability) Thinking {
+//
+// Auto names no level, so it never decides by itself: in the model's setting or
+// the name it lets the search go on, and the client's level is then moved into
+// the levels the model serves. Only when nothing else named a level does the
+// request stay auto, which each writer turns into its own automatic choice.
+func ResolveThinking(suffix routing.Thinking, override, client Thinking, model ModelThinking, c upstream.Capability, served []string) Thinking {
 	if !c.Reasoning {
 		return Thinking{}
 	}
+	auto := false
 	if t := fromSuffix(model.Fixed); t.Set() {
-		return t
+		if t.Mode != "auto" {
+			return t
+		}
+		auto = true
 	}
 	if suffix.Set() {
-		return Thinking{Mode: suffix.Mode, Level: suffix.Level, Budget: suffix.Budget}
+		if suffix.Mode != "auto" {
+			return Thinking{Mode: suffix.Mode, Level: suffix.Level, Budget: suffix.Budget}
+		}
+		auto = true
 	}
 	if override.Set() {
 		return override
 	}
-	if client.Set() {
+	if client.Set() && client.Mode != "auto" {
+		if auto && client.Mode == "level" {
+			client.Level = ClampLevel(client.Level, served)
+		}
 		return client
+	}
+	if auto || client.Mode == "auto" {
+		return Thinking{Mode: "auto", Display: client.Display}
 	}
 	return fromSuffix(model.Default)
 }

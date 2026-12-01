@@ -140,3 +140,62 @@ func TestAnOverrideChangesTheCachedAnswerKey(t *testing.T) {
 		t.Fatal("two levels shared a key")
 	}
 }
+
+// An auto in the name or in the client's own field names no level, so the
+// client's effort beside it is followed.
+func TestAnAutoSuffixFollowsTheEffortTheClientNamed(t *testing.T) {
+	r := overrideRig(t, `{}`)
+	if out, _ := r.do("/v1/chat/completions", `{"model":"cbn/gpt-5-cb(auto)","reasoning_effort":"low","messages":[{"role":"user","content":"hi"}]}`); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if got := gjson.GetBytes(sentBody(t, r), "reasoning_effort").String(); got != "low" {
+		t.Errorf("reasoning_effort %q, want the client's low", got)
+	}
+}
+
+func TestAnAutoSuffixMovesTheClientsLevelIntoWhatTheModelServes(t *testing.T) {
+	r := overrideRig(t, `{}`)
+	if out, _ := r.do("/v1/chat/completions", `{"model":"cbn/gpt-5-cb(auto)","reasoning_effort":"max","messages":[{"role":"user","content":"hi"}]}`); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if got := gjson.GetBytes(sentBody(t, r), "reasoning_effort").String(); got != "xhigh" {
+		t.Errorf("reasoning_effort %q, want xhigh, the highest the model serves", got)
+	}
+}
+
+func TestAnAutoSuffixFollowsAClientBudget(t *testing.T) {
+	r := overrideRig(t, `{}`)
+	c := &call{p: r.p, req: &translate.Request{Thinking: translate.Thinking{Mode: "budget", Budget: 1500}}}
+	caps := r.p.d.Caps.For("cbn", "gpt-5-cb")
+	levels := r.p.d.Caps.Levels("cbn", "gpt-5-cb", nil)
+	got := c.resolveThinking(t.Context(), destination{provider: "cbn", model: "gpt-5-cb"}, routing.Thinking{Mode: routing.ThinkingAuto}, caps, levels)
+	if got.Mode != "budget" || got.Budget != 1500 {
+		t.Errorf("thinking %+v, want the client's budget", got)
+	}
+}
+
+func TestAnAutoSuffixStillTakesTheProvidersLevel(t *testing.T) {
+	r := overrideRig(t, highForCodeBuddy)
+	if out, _ := r.do("/v1/chat/completions", `{"model":"cbn/gpt-5-cb(auto)","reasoning_effort":"low","messages":[{"role":"user","content":"hi"}]}`); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if got := gjson.GetBytes(sentBody(t, r), "reasoning_effort").String(); got != "high" {
+		t.Errorf("reasoning_effort %q, want the provider's high", got)
+	}
+}
+
+func TestAnAutoSuffixWithNothingFromTheClientKeepsTheWritersChoice(t *testing.T) {
+	r := overrideRig(t, `{}`)
+	c := &call{p: r.p, req: &translate.Request{}}
+	caps := r.p.d.Caps.For("cbn", "gpt-5-cb")
+	levels := r.p.d.Caps.Levels("cbn", "gpt-5-cb", nil)
+	got := c.resolveThinking(t.Context(), destination{provider: "cbn", model: "gpt-5-cb"}, routing.Thinking{Mode: routing.ThinkingAuto}, caps, levels)
+	if got.Mode != "auto" {
+		t.Errorf("thinking %+v, want auto", got)
+	}
+	// A client that sends auto itself and nothing else gets the same.
+	c.req.Thinking = translate.Thinking{Mode: "auto"}
+	if got := c.resolveThinking(t.Context(), destination{provider: "cbn", model: "gpt-5-cb"}, routing.Thinking{}, caps, levels); got.Mode != "auto" {
+		t.Errorf("thinking %+v, want auto", got)
+	}
+}

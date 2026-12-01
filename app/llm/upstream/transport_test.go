@@ -212,6 +212,23 @@ func TestTheShippedCodexAndGrokFilesDeclareWhatTheirExecutorsNeed(t *testing.T) 
 	}
 }
 
+func TestTheProvidersThatOnlyStreamSaySo(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"codex", "grok-cli", "commandcode", "kiro", "kiro-social", "qoder", "qoder-cn", "zed", "cursor"} {
+		e, ok := reg.ByID(id)
+		if !ok {
+			t.Errorf("%s is missing", id)
+			continue
+		}
+		if !e.ForceStream {
+			t.Errorf("%s does not declare the stream it always answers with", id)
+		}
+	}
+}
+
 func TestA429IsRetriedInPlaceOnceAfterAWaitAndOnlyWhereTheDataSaysSo(t *testing.T) {
 	reg, err := Default()
 	if err != nil {

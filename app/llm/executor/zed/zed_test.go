@@ -3,6 +3,7 @@ package zed
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -41,6 +42,24 @@ func zedReq(up *tests.Upstream, format string) executor.Request {
 		Session: "conv-1", Entry: upstream.Entry{Transport: upstream.Transport{Format: format},
 			Executor: upstream.ExecutorZed},
 		Account: tests.Account(map[string]string{"userId": "U1", "organizationId": "org"}),
+	}
+}
+
+func TestZedUnwrapsTheAnswerBeforeThePipelineReadsIt(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{ContentType: "text/event-stream",
+		Body: `{"event":{"delta":{"text":"hi"}}}` + "\n"})
+	z := &Executor{Default: &executor.Default{Client: up.Server.Client()}, Tokens: &zedTokens{tokens: []string{"LLM-1"}}}
+	resp, err := z.Execute(context.Background(), zedReq(up, upstream.FormatClaude))
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(raw), `data: {"delta":{"text":"hi"}}`) {
+		t.Fatalf("the envelope reached the pipeline: %s", raw)
+	}
+	if resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("Content-Type = %q", resp.Header.Get("Content-Type"))
 	}
 }
 
@@ -125,6 +144,34 @@ func TestZedARefusedTokenIsReplacedOnce(t *testing.T) {
 	}
 	if got := up.Calls()[1].Header.Get("Authorization"); got != "Bearer NEW" {
 		t.Errorf("second call carried %q", got)
+	}
+}
+
+func TestZedARefusedTokenThatCannotBeReplacedKeepsTheRefusal(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{Status: 401, Body: `{"error":"token expired"}`})
+	z := &Executor{Default: &executor.Default{Client: up.Server.Client()}, Tokens: &zedTokens{tokens: []string{"OLD"}}}
+	resp, err := z.Execute(context.Background(), zedReq(up, upstream.FormatClaude))
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.Status != 401 || !strings.Contains(string(raw), "token expired") {
+		t.Fatalf("%d %q", resp.Status, raw)
+	}
+}
+
+func TestZedAPageInPlaceOfAnAnswerIsNotWrapped(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{ContentType: "text/html", Body: "<html><title>Bad gateway</title></html>"})
+	z := &Executor{Default: &executor.Default{Client: up.Server.Client()}, Tokens: &zedTokens{tokens: []string{"L"}}}
+	resp, err := z.Execute(context.Background(), zedReq(up, upstream.FormatClaude))
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.Header.Get("Content-Type") != "text/html" || !strings.Contains(string(raw), "Bad gateway") {
+		t.Fatalf("%q %q", resp.Header.Get("Content-Type"), raw)
 	}
 }
 

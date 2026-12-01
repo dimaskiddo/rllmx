@@ -13,9 +13,10 @@ const MaxEventBytes = 1 << 20
 const bom = "\ufeff"
 
 var (
-	bomBytes = []byte(bom)
-	colon    = []byte(":")
-	space    = []byte(" ")
+	bomBytes  = []byte(bom)
+	colon     = []byte(":")
+	dataField = []byte("data:")
+	space     = []byte(" ")
 )
 
 // ErrEventTooLarge means one upstream event passed MaxEventBytes.
@@ -137,8 +138,10 @@ func (s *Reader) Next() (Event, error) {
 	}
 }
 
-// Lines reads newline-delimited JSON. A blank line is skipped, and a line that
-// does not start a JSON object is not an event.
+// Lines reads newline-delimited JSON. A blank line is skipped, a line that
+// does not start a JSON object is not an event, and a "data:" field name before
+// the object is dropped, because an upstream that sends lines may still frame
+// them like events.
 type Lines struct {
 	r    *bufio.Reader
 	err  error
@@ -161,6 +164,9 @@ func (l *Lines) Next() (Event, error) {
 			return Event{}, err
 		}
 		line = bytes.TrimSpace(bytes.TrimPrefix(line, bomBytes))
+		if rest, ok := bytes.CutPrefix(line, dataField); ok {
+			line = bytes.TrimSpace(rest)
+		}
 		if len(line) > 0 && line[0] == '{' {
 			return Event{Data: bytes.Clone(line)}, nil
 		}

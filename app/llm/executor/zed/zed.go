@@ -8,6 +8,7 @@ import (
 	"github.com/tidwall/sjson"
 
 	"rllmx/app/llm/executor"
+	"rllmx/app/llm/stream"
 	"rllmx/app/llm/upstream"
 	"rllmx/app/llm/zed"
 	"rllmx/app/store/document"
@@ -73,19 +74,38 @@ func (z *Executor) Execute(ctx context.Context, req executor.Request) (executor.
 	req.Auth.Headers["Authorization"] = "Bearer " + token
 	req.Stream = true
 	resp, err := z.Default.Execute(ctx, req)
-	if err != nil || resp.Status != http.StatusUnauthorized {
+	if err != nil {
 		return resp, err
 	}
-	// A hosted token can end before its hour is up. One fresh token is tried
-	// before the account is called unfit: the login's own token is not the one
-	// that was refused.
-	executor.Drain(resp.Body)
-	fresh, terr := z.Tokens.Token(ctx, acct, true)
-	if terr != nil {
+	if resp.Status == http.StatusUnauthorized {
+		// A hosted token can end before its hour is up. One fresh token is tried
+		// before the account is called unfit: the login's own token is not the one
+		// that was refused.
+		raw := executor.FailedBody(resp)
+		fresh, terr := z.Tokens.Token(ctx, acct, true)
+		if terr != nil {
+			return executor.ReplyWith(resp, resp.Status, raw, ""), nil
+		}
+		req.Auth.Headers["Authorization"] = "Bearer " + fresh
+		if resp, err = z.Default.Execute(ctx, req); err != nil {
+			return resp, err
+		}
+	}
+	if resp.Status < 200 || resp.Status > 299 {
 		return resp, nil
 	}
-	req.Auth.Headers["Authorization"] = "Bearer " + fresh
-	return z.Default.Execute(ctx, req)
+	// Only a stream arrives wrapped one chunk per line; a plain JSON answer keeps
+	// the buffered path and a page is left for the pipeline to name.
+	if kind := stream.KindOf(resp.Header.Get("Content-Type")); kind != stream.KindSSE && kind != stream.KindNDJSON {
+		return resp, nil
+	}
+	// The service wraps each provider chunk in an envelope line; the codec
+	// reads the inner chunk.
+	resp.Body = newEnvelope(resp.Body)
+	resp.Header = executor.StreamHeader(resp.Header)
+	resp.Header.Del("Content-Length")
+	resp.Header.Del("Content-Encoding")
+	return resp, nil
 }
 
 // zedProvider maps the entry's format to the wire value the service expects.

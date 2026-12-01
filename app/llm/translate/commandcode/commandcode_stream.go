@@ -72,7 +72,7 @@ func (r *commandCodeRead) Read(_ string, data []byte) []translate.Chunk {
 			r.finish = commandCodeFinish(reason)
 		}
 		if u := g.Get("usage"); u.IsObject() {
-			us := readCommandCodeUsage(u)
+			us := translate.ReadCommandCodeUsage(u)
 			r.usage = &us
 		}
 		return nil
@@ -84,7 +84,7 @@ func (r *commandCodeRead) Read(_ string, data []byte) []translate.Chunk {
 		r.finish = reason
 		ch := translate.Chunk{FinishReason: translate.FinishWithCalls(reason, r.calls)}
 		if u := g.Get("totalUsage"); u.IsObject() {
-			us := readCommandCodeUsage(u)
+			us := translate.ReadCommandCodeUsage(u)
 			ch.Usage = &us
 		} else if r.usage != nil {
 			us := *r.usage
@@ -186,16 +186,6 @@ func argumentsJSON(in gjson.Result) string {
 		return "{}"
 	}
 	return in.Raw
-}
-
-// readCommandCodeUsage maps the counts the AI SDK reports.
-func readCommandCodeUsage(u gjson.Result) translate.Usage {
-	return translate.Usage{
-		Prompt:     u.Get("inputTokens").Int(),
-		Completion: u.Get("outputTokens").Int(),
-		Cached:     u.Get("cachedInputTokens").Int(),
-		Reasoning:  u.Get("reasoningTokens").Int(),
-	}
 }
 
 // commandCodeFinish maps the AI SDK's reason to the hub's.

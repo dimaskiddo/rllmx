@@ -80,7 +80,11 @@ func (c *CommandCode) Execute(ctx context.Context, req executor.Request) (execut
 			return executor.Response{Status: status, Header: resp.Header, Body: http.NoBody}, nil
 		}
 		resp.Body = body
-		resp.Header = executor.StreamHeader(resp.Header)
+		// The upstream answers one JSON event per line under an event-stream
+		// header, so the answer is labelled as what it carries.
+		header := resp.Header.Clone()
+		header.Set("Content-Type", "application/x-ndjson")
+		resp.Header = header
 		return resp, nil
 	}
 }

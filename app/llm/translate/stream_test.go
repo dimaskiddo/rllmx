@@ -363,6 +363,9 @@ func TestReadUsageEventPerFormat(t *testing.T) {
 		{FormatResponses, `{"type":"response.completed","response":{"usage":{"input_tokens":9,"output_tokens":1}}}`, 9},
 		{FormatGemini, `{"usageMetadata":{"promptTokenCount":11,"candidatesTokenCount":2}}`, 11},
 		{FormatOllama, `{"done":true,"prompt_eval_count":13,"eval_count":2}`, 13},
+		{FormatCommandCode, `{"type":"finish-step","usage":{"inputTokens":9,"outputTokens":2,"cachedInputTokens":3}}`, 9},
+		{FormatCommandCode, `{"type":"finish","totalUsage":{"inputTokens":11,"outputTokens":2}}`, 11},
+		{FormatKiro, `{"inputTokens":13,"outputTokens":2,"cacheReadInputTokens":3}`, 13},
 	}
 	for _, c := range cases {
 		u, ok := ReadUsageEvent(c.format, []byte(c.ev))
@@ -377,6 +380,11 @@ func TestReadUsageEventPerFormat(t *testing.T) {
 	u, ok := ReadUsageEvent(FormatOpenAI, []byte(`{"usage":{"prompt_tokens":20,"completion_tokens":2,"inputTokenDetails":{"cacheReadTokens":6,"cacheWriteTokens":3}}}`))
 	if !ok || u.Cached != 6 || u.CacheWrite != 3 {
 		t.Fatalf("inputTokenDetails = %+v %v", u, ok)
+	}
+	// The AI SDK reports the cache and reasoning counts beside the two totals.
+	u, ok = ReadUsageEvent(FormatCommandCode, []byte(`{"type":"finish-step","usage":{"inputTokens":9,"outputTokens":2,"cachedInputTokens":3,"reasoningTokens":1}}`))
+	if !ok || u.Cached != 3 || u.Reasoning != 1 {
+		t.Fatalf("command code usage = %+v %v", u, ok)
 	}
 }
 

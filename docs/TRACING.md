@@ -1,4 +1,4 @@
-# Tracing
+# Router-LLM - Tracing
 
 Router-LLM can send each request to an OpenTelemetry collector as a **trace**: a tree of timed stages, so a slow or failing request shows where the time went and which route it took. It is **off by default**. With `TRACE_ENABLED` unset nothing is built, nothing is exported and no setting below is read.
 

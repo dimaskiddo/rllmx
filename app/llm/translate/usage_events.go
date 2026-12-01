@@ -48,6 +48,18 @@ func ReadUsageEvent(format string, data []byte) (Usage, bool) {
 				Cached: get("prompt_eval_cached_count").Int(),
 			}), true
 		}
+	case FormatCommandCode:
+		// The AI SDK reports the step's counts under usage and the turn's under
+		// totalUsage.
+		for _, p := range []string{"totalUsage", "usage"} {
+			if u := get(p); u.IsObject() && (u.Get("inputTokens").Exists() || u.Get("outputTokens").Exists()) {
+				return ReadCommandCodeUsage(u), true
+			}
+		}
+	case FormatKiro:
+		if get("inputTokens").Exists() {
+			return ReadKiroUsage(gjson.ParseBytes(data)), true
+		}
 	}
 	return Usage{}, false
 }
@@ -124,6 +136,24 @@ func ReadOpenAIUsage(u gjson.Result) Usage {
 			u.Get("inputTokenDetails.cacheWriteTokens").Int()),
 	}
 	return NormalizeUsage(out)
+}
+
+// ReadCommandCodeUsage reads the counts the AI SDK reports.
+func ReadCommandCodeUsage(u gjson.Result) Usage {
+	return NormalizeUsage(Usage{
+		Prompt: u.Get("inputTokens").Int(), Completion: u.Get("outputTokens").Int(),
+		Cached: u.Get("cachedInputTokens").Int(), Reasoning: u.Get("reasoningTokens").Int(),
+	})
+}
+
+// ReadKiroUsage reads a metrics event, which names the cache counts in either
+// spelling.
+func ReadKiroUsage(g gjson.Result) Usage {
+	return NormalizeUsage(Usage{
+		Prompt: g.Get("inputTokens").Int(), Completion: g.Get("outputTokens").Int(),
+		Cached:     FirstPositive(g.Get("cacheReadInputTokens").Int(), g.Get("cache_read_input_tokens").Int()),
+		CacheWrite: FirstPositive(g.Get("cacheCreationInputTokens").Int(), g.Get("cache_creation_input_tokens").Int()),
+	})
 }
 
 func FirstPositive(vals ...int64) int64 {

@@ -100,7 +100,7 @@ func TestCommandCodeACleanAnswerIsReplayedWhole(t *testing.T) {
 	if string(body) != payload {
 		t.Errorf("replayed %q, want %q", body, payload)
 	}
-	if got := resp.Header.Get("Content-Type"); got != "text/event-stream" {
+	if got := resp.Header.Get("Content-Type"); got != "application/x-ndjson" {
 		t.Errorf("content type %q", got)
 	}
 }

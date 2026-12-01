@@ -330,6 +330,10 @@ func WriteOpenAIThinking(o translate.Obj, th translate.Thinking, c *translate.Ct
 	// and its effort is clamped to the levels it reads.
 	if isCompatNode(c) {
 		switch th.Mode {
+		case "none":
+			// The node's own off word; it refuses "none".
+			o["reasoning_effort"] = "off"
+			return
 		case "budget":
 			if th.Budget > 0 {
 				o["thinking"] = translate.Obj{"type": "enabled", "budget_tokens": th.Budget}

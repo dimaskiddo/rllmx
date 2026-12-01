@@ -4,6 +4,7 @@
   "alias": "kr",
   "category": "free",
   "executor": "kiro",
+  "forceStream": true,
   "display": {
     "name": "Kiro AI"
   },

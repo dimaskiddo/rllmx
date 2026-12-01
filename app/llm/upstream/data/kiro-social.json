@@ -4,6 +4,7 @@
   "alias": "krs",
   "category": "free",
   "executor": "kiro",
+  "forceStream": true,
   "display": {
     "name": "Kiro AI (Social)"
   },

@@ -16,7 +16,7 @@ The stream half of each format lives in `app/llm/translate` (`StreamReader`, `St
 
 | Item | Behavior |
 |---|---|
-| Parse | Upstream SSE is parsed by our own reader in `app/llm/stream` (event limit 1 MiB, also over a single unterminated line; strips a BOM, accepts `\n`, `\r`, `\r\n`; joins multi-line `data`; drops comments, `id`, `retry`; a last event with no blank line still counts). Bare JSON lines (Ollama, commandcode) are not SSE events and go through `Lines`, which takes JSON objects only. The `event:` line is kept for Claude and Responses framing. `tmaxmax/go-sse` is not a dependency here |
+| Parse | Upstream SSE is parsed by our own reader in `app/llm/stream` (event limit 1 MiB, also over a single unterminated line; strips a BOM, accepts `\n`, `\r`, `\r\n`; joins multi-line `data`; drops comments, `id`, `retry`; a last event with no blank line still counts). Bare JSON lines (Ollama, commandcode) are not SSE events and go through `Lines`, which takes JSON objects only, with or without a leading `data:` field name. The executor labels the answer as what it carries — CommandCode's upstream sends lines under an event-stream header, so its answer is marked NDJSON. The `event:` line is kept for Claude and Responses framing. `tmaxmax/go-sse` is not a dependency here |
 | Modes | *Translate* when source and target formats differ; *passthrough* otherwise (fix ids, add `object` and `created`, drop empty `tool_calls`, drop non-JSON lines, and, for a provider whose data sets `reasoningAliasFields`, copy a string `reasoning` into `reasoning_content` without overwriting one that is there) |
 | Emit | Claude: `event: <type>` + `data:`. Responses: `event: <name>` + `data:`. Ollama clients: one JSON line each through `NewNDJSON` (divergence 219). Everything else: `data:`. `[DONE]` closes OpenAI-style streams and Responses passthrough; Claude, Gemini and Ollama clients never get one |
 | Hold for usage | Every writer holds the closing event of a turn (OpenAI finish chunk, Claude `message_delta` + `message_stop`, Responses `response.completed`, Gemini closing chunk, the Ollama `done` line) until the usage report arrives or `STREAM_USAGE_WAIT` (3 s) passes, then closes without it (divergence 217) |
@@ -48,6 +48,8 @@ This is the only place a stream is buffered. The upstream stall timer bounds the
 | Gemini | `usageMetadata`; prompt includes cached; completion = candidates + thoughts, thoughts also reported as reasoning; candidates derived from the total when missing |
 | Responses | `response.usage` or `usage` |
 | Ollama | The `done:true` line |
+| Kiro | `inputTokens`, `outputTokens` and the cache read and creation counts of a `metricsEvent` |
+| Command Code | `usage` on `finish-step`, `totalUsage` on `finish`: `inputTokens`, `outputTokens`, `cachedInputTokens`, `reasoningTokens` |
 
 Usage is read in one place: `translate.ReadUsageEvent(format, data)` finds the object per event and calls the same per-format readers the non-stream answers use. `Tracker` only merges what it returns.
 

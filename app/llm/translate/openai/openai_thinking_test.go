@@ -244,6 +244,22 @@ func TestACompatibleNodeKeepsItsThinkingBudgetAndClampsAnEffort(t *testing.T) {
 	}
 }
 
+// A compatible node reads "off" as its thinking-off value where the hub says
+// "none"; the node answers "none" with a 400.
+func TestACompatibleNodeIsSentItsOwnOffWord(t *testing.T) {
+	node := translate.NewCtx(translate.FormatOpenAI, translate.FormatOpenAI)
+	node.Provider = upstream.NodeTypeOpenAI + "-t1"
+	node.Caps = upstream.Capability{Reasoning: true, ThinkingCanOff: true}
+	o := translate.Obj{}
+	WriteOpenAIThinking(o, translate.Thinking{Mode: "none"}, node)
+	if o["reasoning_effort"] != "off" {
+		t.Fatalf("none = %v", o["reasoning_effort"])
+	}
+	if _, set := o["thinking"]; set {
+		t.Fatalf("a thinking object was written: %v", o)
+	}
+}
+
 func TestAToolResultTurnKeepsItsThinkingRequest(t *testing.T) {
 	// The client asked for thinking and answered a tool call; the config must
 	// still go out on that turn.

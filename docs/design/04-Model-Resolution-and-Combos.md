@@ -8,7 +8,7 @@ Built: `app/llm/routing` (the resolver, the 5 s snapshot and the suffix grammar 
 
 The input is at most 256 bytes with no control characters (`ErrTooLong`, `ErrBadInput`); an empty result is `ErrEmpty`. Two suffixes are removed first and reported on the `Target` (`ContextMarker`, `Thinking`), never left in the model name, so `claude-opus-5[1m](high)` and `claude-opus-5(high)[1m]` reach the same place:
 - A trailing `[1m]` context marker (any case, stacked ones too).
-- A trailing thinking suffix `name(value)`. Values: `none` or `off`, `auto`, a level (`minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) or a token budget up to 1,000,000. An unknown value is dropped without an override.
+- A trailing thinking suffix `name(value)`. Values: `none` or `off`, `auto`, a level (`minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) or a token budget up to 1,000,000. An unknown value is dropped without an override. `auto` names no level: the request falls through to the provider's fixed level and then to the client's own field, so an effort the client sends beside it is kept, moved into the levels the model serves.
 
 Then:
 

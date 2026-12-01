@@ -58,5 +58,5 @@ func (c *call) thinkingOverride(ctx context.Context, dest destination, levels []
 // resolveThinking is the one place a destination's thinking is decided, so a
 // single request and a combo member cannot drift apart.
 func (c *call) resolveThinking(ctx context.Context, dest destination, t routing.Thinking, caps upstream.Capability, levels []string) translate.Thinking {
-	return translate.ResolveThinking(t, c.thinkingOverride(ctx, dest, levels), c.req.Thinking, translate.ModelThinking{}, caps)
+	return translate.ResolveThinking(t, c.thinkingOverride(ctx, dest, levels), c.req.Thinking, translate.ModelThinking{}, caps, levels)
 }

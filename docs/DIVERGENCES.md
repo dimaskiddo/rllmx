@@ -14,7 +14,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 4 | Model Resolution & Combos | 32 | [04-…](design/04-Model-Resolution-and-Combos.md) |
 | 5 | Account Selection, Error Rules & Backoff | 5 | [05-…](design/05-Account-Selection-and-Backoff.md) |
 | 6 | OAuth & Token Refresh | 33 | [06-…](design/06-OAuth-and-Token-Refresh.md) |
-| 7 | Format Translation | 34 | [07-…](design/07-Format-Translation.md) |
+| 7 | Format Translation | 36 | [07-…](design/07-Format-Translation.md) |
 | 8 | Executors | 60 | [08-…](design/08-Executors.md) |
 | 9 | Streaming | 11 | [09-…](design/09-Streaming.md) |
 | 10 | Token Savers | 9 | [10-…](design/10-Token-Savers.md) |
@@ -31,7 +31,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 21 | API Key Limits | 4 | [21-…](design/21-API-Key-Limits.md) |
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
-| **Total** | | **436** | |
+| **Total** | | **438** | |
 
 ## Kinds
 
@@ -39,7 +39,7 @@ Each row is counted once, by the marker in its Why column.
 
 | Kind | Meaning | Rows |
 |---|---|---|
-| Improvement | Differs from the reference for a stated reason | 386 |
+| Improvement | Differs from the reference for a stated reason | 388 |
 | New Feature | Something the reference does not have | 6 |
 | Trade-Off | A deliberate cost | 18 |
 | Scope Cut | A reference feature not adopted | 22 |
@@ -47,7 +47,7 @@ Each row is counted once, by the marker in its Why column.
 | Temporary | Stopgap until a named later change | 1 |
 | Retired | A framework choice or a rule that no longer applies, or a behavior now the reference's own; the identifier stays citable | 0 |
 | Built As Planned | Was only a schedule change and is now done | 0 |
-| **Total** | | **432** |
+| **Total** | | **434** |
 
 Each row names its own identifier; the design doc's `Divergences` table is the list.
 

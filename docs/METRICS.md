@@ -1,4 +1,4 @@
-# Metrics
+# Router-LLM - Metrics
 
 Router-LLM serves its counters at `GET /metrics` in [OpenMetrics 1.0](https://github.com/OpenObservability/OpenMetrics/blob/main/specification/OpenMetrics.md) text, so Prometheus can scrape them and Grafana can chart them. The counters use no OpenTelemetry pipeline and make no outbound call (request tracing is a separate, optional export described in [`TRACING.md`](TRACING.md)): the process answers, the scraper asks.
 

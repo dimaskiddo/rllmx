@@ -17,6 +17,7 @@ import (
 func TestAFramedAnswerIsCollectedAsThoughItWereSSE(t *testing.T) {
 	var body bytes.Buffer
 	body.Write(eventstream.Encode(map[string]string{":event-type": "assistantResponseEvent", ":message-type": "event"}, []byte(`{"content":"hi"}`)))
+	body.Write(eventstream.Encode(map[string]string{":event-type": "metricsEvent", ":message-type": "event"}, []byte(`{"inputTokens":10,"outputTokens":4,"cacheReadInputTokens":2}`)))
 	body.Write(eventstream.Encode(map[string]string{":event-type": "messageStopEvent", ":message-type": "event"}, []byte(`{"stopReason":"end_turn"}`)))
 
 	if got := stream.KindOf("application/vnd.amazon.eventstream"); got != stream.KindEvents {
@@ -33,5 +34,8 @@ func TestAFramedAnswerIsCollectedAsThoughItWereSSE(t *testing.T) {
 	}
 	if got.Finish != translate.FinishStop {
 		t.Errorf("finish %q", got.Finish)
+	}
+	if got.Usage.Prompt != 10 || got.Usage.Completion != 4 || got.Usage.Cached != 2 || got.Usage.Estimated {
+		t.Errorf("usage %+v", got.Usage)
 	}
 }

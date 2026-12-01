@@ -223,7 +223,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 	kir := `{"id":"kir","category":"apikey","display":{"name":"K"},` +
 		`"transport":{"baseUrl":"` + up.URL + `/chat/completions","format":"kiro"},` +
 		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"km"}]}`
-	cmd := `{"id":"cmd","category":"apikey","display":{"name":"CC"},"executor":"commandcode",` +
+	cmd := `{"id":"cmd","category":"apikey","display":{"name":"CC"},"executor":"commandcode","forceStream":true,` +
 		`"transport":{"baseUrl":"` + up.URL + `/chat/completions","format":"commandcode"},` +
 		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"ccm"}]}`
 	reg, err := upstream.Load(fstest.MapFS{
@@ -308,6 +308,54 @@ func (r *rig) last() analytics.Record {
 }
 
 func auth(c tests.Call) string { return c.Header.Get("Authorization") }
+
+// commandCodeLines is the AI SDK event stream the native provider answers with:
+// one JSON object per line, under a text/event-stream header.
+const commandCodeLines = `{"type":"start"}
+{"type":"text-delta","text":"hi"}
+{"type":"finish","finishReason":"stop","totalUsage":{"inputTokens":9,"outputTokens":2}}
+`
+
+// The upstream's header says events; its body is lines. The answer is read as
+// lines, so the text and the counts reach the client and the row.
+func TestACommandCodeAnswerFramedByLinesReachesTheClient(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Body: commandCodeLines})
+	r.conn("cmd", "k1")
+	out, rec := r.do("/v1/chat/completions", `{"model":"cmd/ccm","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if out.Status != 200 || !out.Streamed {
+		t.Fatalf("%+v", out)
+	}
+	if !strings.Contains(rec.Body.String(), `"content":"hi"`) {
+		t.Fatalf("%s", rec.Body.String())
+	}
+	if row := r.last(); row.Estimated || row.PromptTokens != 9 || row.CompletionTokens != 2 {
+		t.Fatalf("%+v", row)
+	}
+}
+
+// The same lines framed like events are still read.
+func TestACommandCodeAnswerWithDataLinesReachesTheClient(t *testing.T) {
+	framed := strings.ReplaceAll(commandCodeLines, "{", "data: {")
+	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Body: framed})
+	r.conn("cmd", "k1")
+	_, rec := r.do("/v1/chat/completions", `{"model":"cmd/ccm","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if !strings.Contains(rec.Body.String(), `"content":"hi"`) {
+		t.Fatalf("%s", rec.Body.String())
+	}
+}
+
+// A client that asked for JSON gets the stream collected into one answer.
+func TestACommandCodeJSONClientGetsOneAnswer(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Body: commandCodeLines})
+	r.conn("cmd", "k1")
+	out, _ := r.do("/v1/chat/completions", `{"model":"cmd/ccm","messages":[{"role":"user","content":"hi"}]}`)
+	if out.Status != 200 || out.Streamed {
+		t.Fatalf("%+v", out)
+	}
+	if got := gjson.GetBytes(out.Body, "choices.0.message.content").String(); got != "hi" {
+		t.Fatalf("%s", out.Body)
+	}
+}
 
 // A provider that needs no credential is served through a virtual account, so
 // a request reaches it with nothing stored and no account locked.

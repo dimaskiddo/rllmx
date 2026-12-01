@@ -211,9 +211,7 @@ func (r *kiroStreamRead) release() []translate.Chunk {
 
 // metrics reads the turn's token counts.
 func (r *kiroStreamRead) metrics(g gjson.Result) []translate.Chunk {
-	u := translate.Usage{Prompt: g.Get("inputTokens").Int(), Completion: g.Get("outputTokens").Int()}
-	u.Cached = max(g.Get("cacheReadInputTokens").Int(), g.Get("cache_read_input_tokens").Int())
-	u.CacheWrite = max(g.Get("cacheCreationInputTokens").Int(), g.Get("cache_creation_input_tokens").Int())
+	u := translate.ReadKiroUsage(g)
 	if u.Prompt == 0 && u.Completion == 0 {
 		return nil
 	}
