@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -88,4 +89,26 @@ func switchOf(cfg config.Config, key, env string, def bool, n *Notices) bool {
 		return def
 	}
 	return b
+}
+
+// strictBool reads a true or false setting. An empty one is false, and one that
+// is neither stops the start: a typo must never turn a safety switch off, or a
+// switch that sends a secret on.
+func strictBool(cfg config.Config, key, env string) (bool, error) {
+	v := cfg.Get(key)
+	if b, ok := v.(bool); ok {
+		return b, nil
+	}
+	raw := ""
+	if v != nil {
+		raw = strings.TrimSpace(fmt.Sprint(v))
+	}
+	if raw == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, errors.New("settings: " + env + ": must be true or false")
+	}
+	return b, nil
 }

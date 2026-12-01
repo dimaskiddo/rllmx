@@ -33,9 +33,9 @@ func TestLocalizeValueMovesAStoredTimeToTheServerZone(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, hit := LocalizeValue(tt.in)
+			got, hit := localizeValue(tt.in)
 			if got != tt.want || hit != tt.hit {
-				t.Fatalf("LocalizeValue(%q) = %q, %v; want %q, %v", tt.in, got, hit, tt.want, tt.hit)
+				t.Fatalf("localizeValue(%q) = %q, %v; want %q, %v", tt.in, got, hit, tt.want, tt.hit)
 			}
 		})
 	}
@@ -49,9 +49,9 @@ func TestLocalizeConnectionDocConvertsEveryStoredTime(t *testing.T) {
 		`"lastRefreshAt":"2026-10-29T11:00:00.000Z","rateLimitedUntil":"2026-10-29T12:00:00.000Z",` +
 		`"lastPingAt":"2026-10-29T13:00:00.000Z","lastPingedResetAt":"2026-10-29T14:00:00.000Z",` +
 		`"token":"enc:v1:key.wrap","providerSpecificData":{"agentKeyExpiresAt":"2026-10-29T15:00:00.000Z","tree":"keep"}}`
-	out, changed, err := LocalizeConnectionDoc(doc)
+	out, changed, err := localizeConnectionDoc(doc)
 	if err != nil || !changed {
-		t.Fatalf("LocalizeConnectionDoc: %v, changed=%v", err, changed)
+		t.Fatalf("localizeConnectionDoc: %v, changed=%v", err, changed)
 	}
 	for _, want := range []string{
 		`"modelLock_x":"2026-10-29T14:19:30.200+07:00"`,
@@ -69,7 +69,7 @@ func TestLocalizeConnectionDocConvertsEveryStoredTime(t *testing.T) {
 			t.Fatalf("%s was not kept in %s", keep, out)
 		}
 	}
-	if _, again, err := LocalizeConnectionDoc(out); err != nil || again {
+	if _, again, err := localizeConnectionDoc(out); err != nil || again {
 		t.Fatal("a converted document was reported as changed again")
 	}
 }
@@ -128,4 +128,26 @@ func (s *testStore) column(t testing.TB, query string) string {
 		return ""
 	}
 	return out[0]
+}
+
+// A value already in the server's offset is the same instant in the same zone,
+// whatever its precision, so it is left byte for byte: an older row written
+// without milliseconds is not rewritten, or backed up for, on a UTC host.
+func TestAValueAlreadyInTheServerOffsetIsLeftAsItIs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		zone int
+		in   string
+	}{
+		"utc without milliseconds":    {0, "2026-11-24T08:48:09Z"},
+		"utc with nanoseconds":        {0, "2026-11-24T08:48:09.123456789Z"},
+		"local without milliseconds":  {7 * 3600, "2026-11-24T15:48:09+07:00"},
+		"negative offset, local form": {-5 * 3600, "2026-11-24T03:48:09.000-05:00"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inZone(t, tc.zone)
+			if got, hit := localizeValue(tc.in); hit || got != tc.in {
+				t.Fatalf("localizeValue(%q) = %q, %v; want it untouched", tc.in, got, hit)
+			}
+		})
+	}
 }

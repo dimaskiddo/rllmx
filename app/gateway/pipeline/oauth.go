@@ -115,7 +115,6 @@ func (c *call) prepare(conn repository.Connection) sent {
 	}
 	maps.Copy(headers, o.Headers)
 	maps.Copy(headers, o.Identity)
-	c.p.d.Agents.Rewrite(headers)
 	if o.Beta != nil {
 		headers["anthropic-beta"] = betaList(o.Beta, c.dest.model, c.body, clientFlags(c.in.Header))
 	}

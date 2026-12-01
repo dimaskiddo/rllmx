@@ -62,8 +62,10 @@ func NewJob(j Job, ctx context.Context, l log.Log, now func() time.Time) *Runnin
 // kept, never raised: upkeep never blocks the start or a request.
 func (r *RunningJob) Run() {
 	if r.Job.Offset > 0 {
+		t := time.NewTimer(r.Job.Offset)
+		defer t.Stop()
 		select {
-		case <-time.After(r.Job.Offset):
+		case <-t.C:
 		case <-r.ctx.Done():
 			return
 		}

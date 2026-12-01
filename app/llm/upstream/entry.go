@@ -2,7 +2,13 @@
 // provider is called, where it lives, which models it serves and what they cost.
 package upstream
 
-import "time"
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"rllmx/app/platform/network"
+)
 
 // Provider categories. The dashboard groups by them; selection ignores them.
 const (
@@ -149,11 +155,8 @@ type Entry struct {
 // header is left out rather than filled with the browser identity or Go's own.
 const UserAgentNone = "none"
 
-// UserAgentOf is the header value a call to this provider carries when nothing
-// else named it. omit is true, with no value, when its CLI sends none.
-func UserAgentOf(e Entry) (value string, omit bool) { return UserAgentValue(e.UserAgent) }
-
-// UserAgentValue is UserAgentOf for a value read out of an entry elsewhere.
+// UserAgentValue reads a declared user agent: the value, or omit when the
+// provider's CLI sends none. An empty declaration is neither.
 func UserAgentValue(declared string) (value string, omit bool) {
 	switch declared {
 	case "":
@@ -162,6 +165,42 @@ func UserAgentValue(declared string) (value string, omit bool) {
 		return "", true
 	}
 	return declared, false
+}
+
+// userAgentToSet is what a call with no user agent of its own should carry: the
+// declared value, an empty one for a CLI that sends none, else the fallback.
+// ok is false when there is nothing to write.
+func userAgentToSet(declared, fallback string) (value string, ok bool) {
+	if v, omit := UserAgentValue(declared); omit {
+		return "", true
+	} else if v != "" {
+		return v, true
+	}
+	return fallback, fallback != ""
+}
+
+// ApplyUserAgent writes the user agent a call to a provider carries into h,
+// unless h already names one, in any case, or a client. An empty value is how
+// a CLI that sends none is written: the request leaves the header out.
+func ApplyUserAgent(h map[string]string, declared, fallback string) {
+	for name := range h {
+		if strings.EqualFold(name, "User-Agent") || network.ClientIdentity(name) {
+			return
+		}
+	}
+	if v, ok := userAgentToSet(declared, fallback); ok {
+		h["User-Agent"] = v
+	}
+}
+
+// ApplyUserAgentHeader is ApplyUserAgent for an http.Header.
+func ApplyUserAgentHeader(h http.Header, declared, fallback string) {
+	if _, named := h["User-Agent"]; named || network.HasClientIdentity(h) {
+		return
+	}
+	if v, ok := userAgentToSet(declared, fallback); ok {
+		h.Set("User-Agent", v)
+	}
 }
 
 // Display is what the dashboard shows.

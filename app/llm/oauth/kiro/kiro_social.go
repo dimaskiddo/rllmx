@@ -58,7 +58,7 @@ func SocialAuthorize(f oauth.Flow, state, challenge string) string {
 // sent, so neither is read from the pasted text.
 func SocialExchange(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, in oauth.CodeExchange) (oauth.Tokens, error) {
 	status, raw, err := c.PostJSON(ctx, f.TokenURL,
-		oauth.JSONObject(map[string]string{"code": in.Code, "code_verifier": in.Verifier, "redirect_uri": kiroSocialRedirect}), nil)
+		oauth.JSONObject(map[string]string{"code": in.Code, "code_verifier": in.Verifier, "redirect_uri": kiroSocialRedirect}), f.UserAgentHeaders())
 	if err != nil {
 		return oauth.Tokens{}, err
 	}

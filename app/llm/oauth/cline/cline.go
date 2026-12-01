@@ -29,7 +29,7 @@ func Exchange(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, in oauth.
 	}
 	status, raw, err := c.PostJSON(ctx, f.TokenURL, oauth.JSONObject(map[string]string{
 		"grant_type": "authorization_code", "code": in.Code, "client_type": clineClient, "redirect_uri": in.Redirect,
-	}), nil)
+	}), f.UserAgentHeaders())
 	if err != nil {
 		return oauth.Tokens{}, err
 	}

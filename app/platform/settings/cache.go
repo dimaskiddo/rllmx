@@ -4,7 +4,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -77,7 +76,7 @@ const maxTLSFile = 1 << 20
 // checked, against the system roots or the configured CA file, and nothing here
 // can switch that off. A problem names the variable and never its value.
 func redisTLS(cfg config.Config, host string) (*tls.Config, error) {
-	on, err := tlsSwitch(cfg)
+	on, err := strictBool(cfg, "database.redis.default.tls_enabled", "REDIS_TLS")
 	if err != nil {
 		return nil, err
 	}
@@ -149,24 +148,3 @@ func readTLSFile(path string) ([]byte, error) {
 }
 
 func text(cfg config.Config, key string) string { return strings.TrimSpace(cfg.GetString(key)) }
-
-// tlsSwitch reads REDIS_TLS. An unreadable value stops the start instead of
-// meaning "off": a typo must never send the password in clear text.
-func tlsSwitch(cfg config.Config) (bool, error) {
-	v := cfg.Get("database.redis.default.tls_enabled")
-	if b, ok := v.(bool); ok {
-		return b, nil
-	}
-	raw := ""
-	if v != nil {
-		raw = strings.TrimSpace(fmt.Sprint(v))
-	}
-	if raw == "" {
-		return false, nil
-	}
-	b, err := strconv.ParseBool(raw)
-	if err != nil {
-		return false, errors.New("settings: REDIS_TLS: must be true or false")
-	}
-	return b, nil
-}

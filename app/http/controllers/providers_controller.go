@@ -16,6 +16,7 @@ import (
 	"rllmx/app/gateway/probe"
 	catalogguard "rllmx/app/llm/catalog"
 	"rllmx/app/llm/oauth"
+	"rllmx/app/llm/translate"
 	"rllmx/app/llm/upstream"
 	"rllmx/app/platform/text"
 	"rllmx/app/store/document"
@@ -686,11 +687,6 @@ func (c *ProvidersController) SetOverrides(ctx contractshttp.Context) contractsh
 	return ctx.Response().Json(nethttp.StatusOK, contractshttp.Json{"headers": clean})
 }
 
-// canonical turns an id or alias into the registry id; a node id is its own.
-// thinkingLevels are the modes the provider page offers. Anything else is
-// refused, so a stored value always means one an upstream writer can send.
-var thinkingLevels = map[string]bool{"none": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
-
 // SetThinking answers PUT /api/providers/{id}/thinking: it fixes one provider's
 // thinking level, or clears it with an empty level. The entry is written alone,
 // so two providers saved back to back keep both.
@@ -709,7 +705,7 @@ func (c *ProvidersController) SetThinking(ctx contractshttp.Context) contractsht
 	if err := bindJSON(ctx, &body); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	if body.Level != "" && !thinkingLevels[body.Level] {
+	if body.Level != "" && !translate.ValidOverrideLevel(body.Level) {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid thinking level")
 	}
 	value := "null"
@@ -723,6 +719,7 @@ func (c *ProvidersController) SetThinking(ctx contractshttp.Context) contractsht
 	return ctx.Response().Json(nethttp.StatusOK, contractshttp.Json{"level": body.Level})
 }
 
+// canonical turns an id or alias into the registry id; a node id is its own.
 func (c *ProvidersController) canonical(id string) (string, bool) {
 	if upstream.NodeKind(id) != "" {
 		return id, true

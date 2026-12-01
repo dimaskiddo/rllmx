@@ -142,7 +142,7 @@ func lost(l Loss, client, dest string, c upstream.Capability) bool {
 	case LossFile:
 		return !c.PDF || slices.Contains(writerDrops[dest], l)
 	case LossVideo:
-		return !c.VideoInput
+		return !c.VideoInput || slices.Contains(writerDrops[dest], LossFile)
 	case LossHostedTool:
 		return !SameToolWire(client, dest) || slices.Contains(writerDrops[dest], l)
 	}

@@ -642,7 +642,6 @@
   "skills.planManual": "Fixed combos",
   "skills.planMaxTokens": "Plan token budget",
   "skills.planMode": "Mode",
-  "skills.planOn": "Plan before answering",
   "skills.planShow": "Show the plan in the answer",
   "skills.planSmart": "Classify first, so an easy request skips the plan",
   "skills.planThreshold": "Complexity threshold",

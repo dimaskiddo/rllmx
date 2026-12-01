@@ -896,13 +896,8 @@ func responseCacheRule(raw json.RawMessage) (string, string) {
 		if !pol.IsArray() || len(pol.Array()) > pipeline.MaxCachePolicies {
 			return "", "has policies that are not a short list"
 		}
-		for _, e := range pol.Array() {
-			var p pipeline.CachePolicy
-			dec := json.NewDecoder(strings.NewReader(e.Raw))
-			dec.DisallowUnknownFields()
-			if !e.IsObject() || dec.Decode(&p) != nil || !pipeline.ValidCachePolicy(p) {
-				return "", "has a policy that is unknown, out of range, or names an unsupported mode, route or exclusion"
-			}
+		if _, bad := pipeline.ReadPolicies(v); bad {
+			return "", "has a policy that is unknown, out of range, or names an unsupported mode, route or exclusion"
 		}
 	}
 	if sem := v.Get("semantic"); sem.Exists() {

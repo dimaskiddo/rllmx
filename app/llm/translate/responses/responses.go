@@ -286,36 +286,7 @@ func readResponsesTool(t gjson.Result, c *translate.Ctx) (translate.Tool, bool) 
 // reasoning item so a store:false conversation keeps its continuity.
 func (ResponsesCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte, error) {
 	o := translate.Obj{"model": r.Model, "store": false}
-	var system []string
-	var items []any
-	for _, m := range r.Messages {
-		switch {
-		case m.Role == translate.RoleSystem:
-			if t := m.Text(); strings.TrimSpace(t) != "" {
-				system = append(system, t)
-			}
-		case m.Role == translate.RoleTool:
-			items = append(items, translate.Obj{"type": "function_call_output", "call_id": clampID(m.ToolCallID), "output": m.Text()})
-		case m.Role == translate.RoleAssistant:
-			if m.Reasoning != "" || m.ReasoningSignature != "" {
-				items = append(items, reasoningItem(m))
-			}
-			if t := m.Text(); t != "" {
-				items = append(items, translate.Obj{"type": "message", "role": "assistant", "content": []any{translate.Obj{"type": "output_text", "text": t}}})
-			}
-			for _, tc := range m.ToolCalls {
-				if tc.Custom || c.CustomTools[tc.Name] {
-					items = append(items, translate.Obj{"type": "custom_tool_call", "call_id": clampID(tc.ID), "name": tc.Name, "input": customInput(tc.Arguments)})
-				} else {
-					items = append(items, translate.Obj{"type": "function_call", "call_id": clampID(tc.ID), "name": tc.Name, "arguments": tc.Arguments})
-				}
-			}
-		default:
-			if content := responsesContent(m.Content); len(content) > 0 {
-				items = append(items, translate.Obj{"type": "message", "role": string(m.Role), "content": content})
-			}
-		}
-	}
+	system, items := responsesInput(r.Messages, c)
 	if len(system) > 0 {
 		o["instructions"] = strings.Join(system, "\n")
 	}
@@ -365,6 +336,40 @@ func (ResponsesCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]by
 		}
 	}
 	return json.Marshal(translate.WithExtra(o, r.Extra))
+}
+
+// responsesInput turns the conversation into the system text and the input
+// items of a Responses body, in order.
+func responsesInput(messages []translate.Message, c *translate.Ctx) (system []string, items []any) {
+	for _, m := range messages {
+		switch {
+		case m.Role == translate.RoleSystem:
+			if t := m.Text(); strings.TrimSpace(t) != "" {
+				system = append(system, t)
+			}
+		case m.Role == translate.RoleTool:
+			items = append(items, translate.Obj{"type": "function_call_output", "call_id": clampID(m.ToolCallID), "output": m.Text()})
+		case m.Role == translate.RoleAssistant:
+			if m.Reasoning != "" || m.ReasoningSignature != "" {
+				items = append(items, reasoningItem(m))
+			}
+			if t := m.Text(); t != "" {
+				items = append(items, translate.Obj{"type": "message", "role": "assistant", "content": []any{translate.Obj{"type": "output_text", "text": t}}})
+			}
+			for _, tc := range m.ToolCalls {
+				if tc.Custom || c.CustomTools[tc.Name] {
+					items = append(items, translate.Obj{"type": "custom_tool_call", "call_id": clampID(tc.ID), "name": tc.Name, "input": customInput(tc.Arguments)})
+				} else {
+					items = append(items, translate.Obj{"type": "function_call", "call_id": clampID(tc.ID), "name": tc.Name, "arguments": tc.Arguments})
+				}
+			}
+		default:
+			if content := responsesContent(m.Content); len(content) > 0 {
+				items = append(items, translate.Obj{"type": "message", "role": string(m.Role), "content": content})
+			}
+		}
+	}
+	return system, items
 }
 
 func clampID(id string) string {

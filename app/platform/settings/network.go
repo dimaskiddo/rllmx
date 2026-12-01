@@ -2,6 +2,7 @@ package settings
 
 import (
 	"crypto/tls"
+	"regexp"
 	"strings"
 	"time"
 
@@ -80,6 +81,10 @@ func LoadUpstream(cfg config.Config) (*Upstream, error) {
 	return u, nil
 }
 
+// pinnedVersion is what a pinned CLI version looks like: three dot-separated
+// numbers of at most six digits.
+var pinnedVersion = regexp.MustCompile(`^\d{1,6}\.\d{1,6}\.\d{1,6}$`)
+
 // cliVersion reads the pinned Claude Code version: empty, or three dot-separated
 // numbers. The floor is applied where the version is used.
 func cliVersion(raw string, n *Notices) string {
@@ -87,22 +92,9 @@ func cliVersion(raw string, n *Notices) string {
 	if raw == "" {
 		return ""
 	}
-	parts := strings.Split(raw, ".")
-	if len(parts) != 3 {
+	if !pinnedVersion.MatchString(raw) {
 		n.warn("UPSTREAM_CLAUDE_CLI_VERSION", "must be x.y.z", "the published version")
 		return ""
-	}
-	for _, p := range parts {
-		if p == "" || len(p) > 6 {
-			n.warn("UPSTREAM_CLAUDE_CLI_VERSION", "must be x.y.z", "the published version")
-			return ""
-		}
-		for _, r := range p {
-			if r < '0' || r > '9' {
-				n.warn("UPSTREAM_CLAUDE_CLI_VERSION", "must be x.y.z", "the published version")
-				return ""
-			}
-		}
 	}
 	return raw
 }

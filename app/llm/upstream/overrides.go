@@ -18,7 +18,7 @@ func (e Entry) BuiltinHeaders() map[string]string {
 	out := map[string]string{}
 	add := func(m map[string]string) {
 		for name, value := range m {
-			if strings.HasPrefix(name, cliAgentHeaderPrefix) || ReservedHeader(name) {
+			if InternalHeader(name) || ReservedHeader(name) {
 				continue
 			}
 			out[name] = value

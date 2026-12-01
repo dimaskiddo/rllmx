@@ -642,7 +642,6 @@
   "skills.planManual": "Combo tetap",
   "skills.planMaxTokens": "Anggaran token rencana",
   "skills.planMode": "Mode",
-  "skills.planOn": "Rencanakan sebelum menjawab",
   "skills.planShow": "Tampilkan rencana di jawaban",
   "skills.planSmart": "Klasifikasi dulu, agar permintaan mudah melewati rencana",
   "skills.planThreshold": "Ambang kompleksitas",

@@ -83,3 +83,14 @@ func DropThinkingForPrefill(r *Request) {
 		r.Thinking = Thinking{}
 	}
 }
+
+// ValidOverrideLevel reports a mode an operator may fix for a provider: the
+// ones the provider page writes, and the only ones a stored override is read
+// back as.
+func ValidOverrideLevel(level string) bool {
+	switch level {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		return true
+	}
+	return false
+}

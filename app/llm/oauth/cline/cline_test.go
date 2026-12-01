@@ -1,8 +1,13 @@
 package cline
 
 import (
+	"context"
 	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"rllmx/app/llm/oauth"
+	"rllmx/app/llm/upstream"
 	"strings"
 	"testing"
 	"time"
@@ -59,4 +64,23 @@ func FuzzClineTokens(f *testing.F) {
 			t.Fatalf("accepted %q as %+v", code, tok)
 		}
 	})
+}
+
+// The token call a pasted code falls through to leaves as the runtime Cline's
+// CLI runs on, like its refresh does, never as a browser.
+func TestAClineCodeExchangeCarriesTheDeclaredUserAgent(t *testing.T) {
+	var seen []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("User-Agent"))
+		_, _ = io.WriteString(w, `{"data":{"accessToken":"AT","refreshToken":"RT","expiresAt":"2030-01-01T00:00:00Z"}}`)
+	}))
+	t.Cleanup(srv.Close)
+	f := oauth.Flow{Provider: "cline", UserAgent: "Bun/1.4.2", OAuth: upstream.OAuth{TokenURL: srv.URL}}
+	c := &oauth.TokenClient{HTTP: srv.Client(), Now: func() time.Time { return time.Unix(1_700_000_000, 0) }}
+	if _, err := Exchange(context.Background(), c, f, oauth.CodeExchange{Code: "plain-code", Redirect: "http://localhost/cb"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] != "Bun/1.4.2" {
+		t.Fatalf("the exchange carried %q", seen)
+	}
 }

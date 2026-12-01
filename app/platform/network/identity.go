@@ -14,12 +14,28 @@ var clientIdentity = [...]string{"Originator", "X-App", "X-Client", "X-Grok-Clie
 // ClientIdentity reports whether a header name is one a client uses to name
 // itself.
 func ClientIdentity(name string) bool {
+	name = nethttp.CanonicalHeaderKey(name)
 	for _, known := range clientIdentity {
-		if nethttp.CanonicalHeaderKey(name) == known {
+		if name == known {
 			return true
 		}
 	}
 	return false
+}
+
+// HeaderName reports a valid header name: one to 128 letters, digits and dashes.
+// A name from a data file, a rule or an operator is checked with this before it
+// is written to a request.
+func HeaderName(n string) bool {
+	if n == "" || len(n) > 128 {
+		return false
+	}
+	for _, r := range n {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // HasClientIdentity reports whether h carries any of them.

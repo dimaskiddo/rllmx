@@ -37,10 +37,9 @@ func DetectNeeds(r *Request) Needs {
 			case PartAudio:
 				n.Audio = true
 			case PartFile:
-				switch p.MediaType {
-				case "video/mp4", "video/webm", "video/quicktime", "video/mpeg":
+				if isVideo(p.MediaType) {
 					n.Video = true
-				default:
+				} else {
 					n.PDF = true
 				}
 			}

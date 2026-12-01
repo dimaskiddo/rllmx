@@ -252,18 +252,7 @@ func (c *Checker) CheckRegistry(ctx context.Context, e upstream.Entry, key strin
 // rather than like a browser. A declared `none` is written as an empty value,
 // which the request leaves out.
 func withEntryUserAgent(h map[string]string, e upstream.Entry) map[string]string {
-	for name := range h {
-		if strings.EqualFold(name, "User-Agent") || network.ClientIdentity(name) {
-			return h
-		}
-	}
-	value, omit := upstream.UserAgentOf(e)
-	switch {
-	case omit:
-		h["User-Agent"] = ""
-	case value != "":
-		h["User-Agent"] = value
-	}
+	upstream.ApplyUserAgent(h, e.UserAgent, "")
 	return h
 }
 

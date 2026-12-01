@@ -70,8 +70,7 @@ func readable(p Part, c upstream.Capability) bool {
 	case PartAudio:
 		return c.AudioInput
 	case PartFile:
-		switch p.MediaType {
-		case "video/mp4", "video/webm", "video/quicktime", "video/mpeg":
+		if isVideo(p.MediaType) {
 			return c.VideoInput
 		}
 		return c.PDF

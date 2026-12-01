@@ -14,7 +14,8 @@ import (
 type Crons struct {
 	Housekeeping string
 	Retention    string
-	// Vacuum is empty when the full vacuum is off.
+	// Vacuum schedules the full vacuum. The settings layer always supplies one;
+	// an empty value would leave it to the start-up pass.
 	Vacuum string
 }
 

@@ -260,7 +260,7 @@ func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 		// The router could not write this request for the chosen model. The
 		// request is the client's, so it is a 400, and it names the model and the
 		// format so the client can pick another route; the cause stays out of it.
-		return c.fail(http.StatusBadRequest, "invalid_request", "This request cannot be written for "+text.CutBytes(text.StripControl(d.provider+"/"+d.model), 96)+" ("+text.CutBytes(text.StripControl(d.format), 32)+" format)"), false
+		return c.fail(http.StatusBadRequest, "invalid_request", "This request cannot be written for "+logName(d.provider+"/"+d.model)+" ("+text.CutBytes(text.StripControl(d.format), 32)+" format)"), false
 	}
 	c.body = body
 	return Output{}, true

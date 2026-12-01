@@ -118,6 +118,10 @@ func TestLossesReportsOnlyWhatTheClientSentAndTheDestinationCannotCarry(t *testi
 			translate.FormatClaude, translate.FormatOpenAI, full, []translate.Loss{translate.LossHostedTool}},
 		{"a video the model cannot read", &translate.Request{Messages: []translate.Message{{Role: translate.RoleUser, Content: []translate.Part{{Type: translate.PartFile, MediaType: "video/mp4", Data: "AA=="}}}}},
 			translate.FormatGemini, translate.FormatGemini, full, []translate.Loss{translate.LossVideo}},
+		{"a video the model reads still vanishes in a writer that drops files", &translate.Request{Messages: []translate.Message{{Role: translate.RoleUser, Content: []translate.Part{{Type: translate.PartFile, MediaType: "video/mp4", Data: "AA=="}}}}},
+			translate.FormatOpenAI, translate.FormatOllama, upstream.Capability{VideoInput: true}, []translate.Loss{translate.LossVideo}},
+		{"a video the model reads is kept by a writer that carries files", &translate.Request{Messages: []translate.Message{{Role: translate.RoleUser, Content: []translate.Part{{Type: translate.PartFile, MediaType: "video/mp4", Data: "AA=="}}}}},
+			translate.FormatOpenAI, translate.FormatGemini, upstream.Capability{VideoInput: true}, nil},
 		{"an image to cursor is refused by the writer", &translate.Request{Messages: []translate.Message{{Role: translate.RoleUser, Content: []translate.Part{{Type: translate.PartImage, URL: "https://x/y.png"}}}}},
 			translate.FormatOpenAI, translate.FormatCursor, full, []translate.Loss{translate.LossImage}},
 	}
@@ -202,5 +206,43 @@ func TestOpenAIHostedToolsStayOnTheOpenAIWires(t *testing.T) {
 	}
 	if translate.SameToolWire(translate.FormatOpenAI, translate.FormatClaude) || translate.SameToolWire(translate.FormatGemini, translate.FormatOpenAI) {
 		t.Error("two different wires were treated as one")
+	}
+}
+
+// Dropping a hosted tool must not leave the request choosing it by name: the
+// upstream would be told to call a function it was never sent.
+func TestADroppedHostedToolIsNotLeftAsTheNamedToolChoice(t *testing.T) {
+	body := []byte(`{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"}],` +
+		`"tools":[{"type":"web_search_20250305","name":"web_search"},{"name":"f","description":"d","input_schema":{"type":"object","properties":{}}}],` +
+		`"tool_choice":{"type":"tool","name":"web_search"}}`)
+	for _, to := range []string{translate.FormatOpenAI, translate.FormatResponses, translate.FormatGemini} {
+		src, _ := translate.Lookup(translate.FormatClaude)
+		codec, _ := translate.Lookup(to)
+		ctx := translate.NewCtx(translate.FormatClaude, to)
+		req, err := src.ReadRequest(body, ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		translate.Prepare(req, ctx)
+		out, err := codec.WriteRequest(req, ctx)
+		if err != nil {
+			t.Fatalf("%s: %v", to, err)
+		}
+		if strings.Contains(string(out), "web_search") {
+			t.Errorf("%s: the dropped tool is still named: %s", to, out)
+		}
+	}
+
+	// A named choice of a tool the request still carries is left alone.
+	keep := []byte(`{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"}],` +
+		`"tools":[{"name":"f","description":"d","input_schema":{"type":"object","properties":{}}}],"tool_choice":{"type":"tool","name":"f"}}`)
+	src, _ := translate.Lookup(translate.FormatClaude)
+	codec, _ := translate.Lookup(translate.FormatOpenAI)
+	ctx := translate.NewCtx(translate.FormatClaude, translate.FormatOpenAI)
+	req, _ := src.ReadRequest(keep, ctx)
+	translate.Prepare(req, ctx)
+	out, _ := codec.WriteRequest(req, ctx)
+	if !strings.Contains(string(out), `"name":"f"`) {
+		t.Errorf("a kept tool lost its named choice: %s", out)
 	}
 }

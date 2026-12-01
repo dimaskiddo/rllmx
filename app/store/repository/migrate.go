@@ -250,15 +250,7 @@ func (s *Store) Migrate(ctx context.Context) ([]string, error) {
 		return warns, nil
 	}
 	if changesData {
-		label := strings.TrimSuffix(schemaChangePrefix, "-")
-		if sp.values() > 0 {
-			label = preEncryptionLabel
-		} else if proxyRows > 0 {
-			label = proxyCleanupLabel
-		} else if timeRows > 0 {
-			label = timestampsLabel
-		}
-		w, err := s.backupBeforeChange(ctx, label)
+		w, err := s.backupBeforeChange(ctx, backupLabel(sp.values(), proxyRows, timeRows))
 		if err != nil {
 			return nil, err
 		}
@@ -274,6 +266,21 @@ func (s *Store) Migrate(ctx context.Context) ([]string, error) {
 	}
 
 	return s.sealAfter(ctx, seedMeta, proxyRows, timeRows, warns)
+}
+
+// backupLabel names the copy taken before a start's changes: for the most
+// sensitive kind among them, so an operator reading the folder knows what the
+// copy guards.
+func backupLabel(secrets, proxyRows, timeRows int) string {
+	switch {
+	case secrets > 0:
+		return preEncryptionLabel
+	case proxyRows > 0:
+		return proxyCleanupLabel
+	case timeRows > 0:
+		return timestampsLabel
+	}
+	return strings.TrimSuffix(schemaChangePrefix, "-")
 }
 
 // newerSchemaWarning says so when the database was written by a newer schema.

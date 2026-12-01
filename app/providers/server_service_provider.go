@@ -198,31 +198,12 @@ func buildHTTP(app foundation.Application) (*HTTP, error) {
 	if cfg == nil {
 		return nil, errors.New("providers: the config facade is not set")
 	}
-	s, err := settings.LoadServer(cfg)
+	in, err := loadServerInputs(app, cfg)
 	if err != nil {
 		return nil, err
 	}
-	var logf func(string, ...any)
-	if l := app.MakeLog(); l != nil {
-		logf = l.Warningf
-	}
-	secret, err := sessionSecretSource(cfg, logf)
-	if err != nil {
-		return nil, err
-	}
+	s, secret, upstreamCfg, registry, capabilities, rest := in.server, in.secret, in.upstream, in.registry, in.capabilities, in.rest
 	db := func() *repository.Store { return DataOf(app).Runner.Store() }
-	upstreamCfg, err := settings.LoadUpstream(cfg)
-	if err != nil {
-		return nil, err
-	}
-	registry, capabilities, err := loadUpstreamData()
-	if err != nil {
-		return nil, err
-	}
-	rest, err := loadRest(cfg)
-	if err != nil {
-		return nil, err
-	}
 	trust := apphttp.NewTrust(s.TrustedProxies)
 	adminName := auth.AdminName(cfg.GetString("auth.admin_username"))
 	if _, _, err := auth.CleanUser(adminName, ""); err != nil {
@@ -274,6 +255,44 @@ func buildHTTP(app foundation.Application) (*HTTP, error) {
 		return nil, err
 	}
 	return h, nil
+}
+
+// serverInputs is everything buildHTTP reads from configuration and the data
+// files before it wires a piece, each already validated.
+type serverInputs struct {
+	server       *settings.Server
+	secret       func() []byte
+	upstream     *settings.Upstream
+	registry     *upstream.Registry
+	capabilities *upstream.Capabilities
+	rest         serverSettings
+}
+
+// loadServerInputs reads and checks every setting the server needs, refusing the
+// start on the first bad one.
+func loadServerInputs(app foundation.Application, cfg config.Config) (serverInputs, error) {
+	var in serverInputs
+	var err error
+	if in.server, err = settings.LoadServer(cfg); err != nil {
+		return in, err
+	}
+	var logf func(string, ...any)
+	if l := app.MakeLog(); l != nil {
+		logf = l.Warningf
+	}
+	if in.secret, err = sessionSecretSource(cfg, logf); err != nil {
+		return in, err
+	}
+	if in.upstream, err = settings.LoadUpstream(cfg); err != nil {
+		return in, err
+	}
+	if in.registry, in.capabilities, err = loadUpstreamData(); err != nil {
+		return in, err
+	}
+	if in.rest, err = loadRest(cfg); err != nil {
+		return in, err
+	}
+	return in, nil
 }
 
 // loadUpstreamData reads the provider registry and the capability tables built

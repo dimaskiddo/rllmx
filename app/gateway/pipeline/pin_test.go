@@ -13,11 +13,16 @@ import (
 
 // pinned sends one request with a connection pin, the way a probe does.
 func (r *rig) pinned(connID, path, body string) Output {
+	return r.pinnedWith(connID, path, body, nil)
+}
+
+// pinnedWith is pinned with the client's request headers.
+func (r *rig) pinnedWith(connID, path, body string, header http.Header) Output {
 	r.t.Helper()
 	rec := httptest.NewRecorder()
 	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	return r.p.Handle(context.Background(), Input{
-		Path: path, Body: []byte(body), Caller: identity.Probe(), RequestID: "probe-1", Connection: connID, Cache: "bypass",
+		Path: path, Body: []byte(body), Caller: identity.Probe(), RequestID: "probe-1", Connection: connID, Cache: "bypass", Header: header,
 	}, open)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -13,7 +14,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	appfile "rllmx/app/platform/file"
 	"rllmx/app/platform/network"
+	"rllmx/app/platform/text"
 )
 
 // ClaudeCLIFloor is the oldest Claude Code version this build advertises. A
@@ -29,6 +32,9 @@ const (
 	agentMaxBytes  = 256 << 10
 	agentParallel  = 4
 	agentVersionRe = `\d+\.\d+\.\d+`
+	// agentVersionMax bounds a fetched version: no release has a longer one, and
+	// the value goes into every header the program sends for the product.
+	agentVersionMax = 32
 )
 
 var (
@@ -131,8 +137,10 @@ func (a *Agents) Rewrite(headers map[string]string) {
 		v := ag.version()
 		if ag.re != nil {
 			for k, val := range headers {
-				out := ag.re.ReplaceAllString(val, "${1}"+v)
-				if out != val {
+				if !ag.re.MatchString(val) {
+					continue
+				}
+				if out := ag.re.ReplaceAllString(val, "${1}"+v); out != val {
 					headers[k] = out
 				}
 			}
@@ -198,24 +206,24 @@ func (a *Agents) read(ctx context.Context, client *http.Client, pkg string) (str
 	req.Header.Set("User-Agent", network.EdgeUserAgent())
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("upstream: ask the registry for %s: %w", pkg, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, agentMaxBytes))
-		return "", errNoVersion
+		return "", fmt.Errorf("upstream: %s answered %d: %w", pkg, resp.StatusCode, errNoVersion)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, agentMaxBytes+1))
-	if err != nil {
-		return "", err
-	}
-	if len(raw) > agentMaxBytes {
+	raw, err := appfile.ReadCapped(resp.Body, agentMaxBytes)
+	if errors.Is(err, appfile.ErrTooLarge) {
 		return "", errOversized
+	}
+	if err != nil {
+		return "", fmt.Errorf("upstream: read %s: %w", pkg, err)
 	}
 	var body struct {
 		Version string `json:"version"`
 	}
-	if json.Unmarshal(raw, &body) != nil || !versionRe.MatchString(body.Version) {
+	if json.Unmarshal(raw, &body) != nil || len(body.Version) > agentVersionMax || !versionRe.MatchString(body.Version) {
 		return "", errNoVersion
 	}
 	return body.Version, nil
@@ -231,7 +239,7 @@ func (ag *Agent) version() string {
 		}
 	}
 	best := ag.spec.floor
-	if v := ag.live.Load(); v != nil && *v != "" && compareVersions(*v, best) > 0 {
+	if v := ag.live.Load(); v != nil && *v != "" && text.CompareVersions(*v, best) > 0 {
 		best = *v
 	}
 	return best
@@ -241,10 +249,18 @@ func (ag *Agent) version() string {
 // what is already stored, so a registry that answers an older release, or two
 // reads that finish out of order, never lower the fingerprint.
 func (ag *Agent) observe(v string) {
-	if !versionRe.MatchString(v) || compareVersions(v, ag.version()) <= 0 {
+	if !versionRe.MatchString(v) {
 		return
 	}
-	ag.live.Store(&v)
+	for {
+		cur := ag.live.Load()
+		if text.CompareVersions(v, ag.version()) <= 0 {
+			return
+		}
+		if ag.live.CompareAndSwap(cur, &v) {
+			return
+		}
+	}
 }
 
 // floorOf is the build's floor for a product, without a store.
@@ -266,33 +282,4 @@ func carries(headers map[string]string, token string) bool {
 		}
 	}
 	return false
-}
-
-// compareVersions orders two x.y.z strings; a part that is not a number reads as
-// zero, which can only happen on a value this package did not read itself.
-func compareVersions(a, b string) int {
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < 3; i++ {
-		if d := partValue(pa, i) - partValue(pb, i); d != 0 {
-			return d
-		}
-	}
-	return 0
-}
-
-func partValue(parts []string, i int) int {
-	if i >= len(parts) {
-		return 0
-	}
-	n := 0
-	for _, r := range parts[i] {
-		if r < '0' || r > '9' {
-			return 0
-		}
-		n = n*10 + int(r-'0')
-		if n > 1<<30 {
-			return 0
-		}
-	}
-	return n
 }

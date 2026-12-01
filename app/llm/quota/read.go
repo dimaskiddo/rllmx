@@ -290,13 +290,7 @@ func identity(e upstream.Entry) map[string]string {
 		}
 		putHeader(h, k, v)
 	}
-	if _, named := h["User-Agent"]; !named {
-		if value, omit := upstream.UserAgentOf(e); omit {
-			h["User-Agent"] = ""
-		} else if value != "" {
-			h["User-Agent"] = value
-		}
-	}
+	upstream.ApplyUserAgent(h, e.UserAgent, "")
 	return h
 }
 

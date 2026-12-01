@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	appfile "rllmx/app/platform/file"
+	"rllmx/app/platform/text"
 )
 
 // edgeFloor is the Edge release this build claims until the first refresh, so a
@@ -80,8 +80,11 @@ func readEdge(ctx context.Context, client *http.Client, address string) (string,
 		return from, from, fmt.Errorf("network: the Edge feed answered %d", resp.StatusCode)
 	}
 	raw, err := appfile.ReadCapped(resp.Body, edgeMaxBytes)
-	if err != nil {
+	if errors.Is(err, appfile.ErrTooLarge) {
 		return from, from, errors.New("network: the Edge feed is too large")
+	}
+	if err != nil {
+		return from, from, fmt.Errorf("network: read the Edge feed: %w", err)
 	}
 	v := newestStableEdge(raw)
 	if v == "" {
@@ -120,19 +123,7 @@ func edgeNewer(a, b string) bool {
 	if !edgeVersionRe.MatchString(a) {
 		return false
 	}
-	return b == "" || !edgeVersionRe.MatchString(b) || compareEdge(a, b) > 0
-}
-
-func compareEdge(a, b string) int {
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < len(pa) && i < len(pb); i++ {
-		x, _ := strconv.Atoi(pa[i])
-		y, _ := strconv.Atoi(pb[i])
-		if x != y {
-			return x - y
-		}
-	}
-	return 0
+	return b == "" || !edgeVersionRe.MatchString(b) || text.CompareVersions(a, b) > 0
 }
 
 func majorOf(v string) string {

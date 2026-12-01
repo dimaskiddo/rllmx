@@ -25,6 +25,7 @@ window.Alpine.data("combosPage", () => Object.assign({
   loading: true,
   error: "",
   combos: [],
+  byName: {},
   choices: [],
   visionChoices: [],
   audioChoices: [],
@@ -61,6 +62,7 @@ window.Alpine.data("combosPage", () => Object.assign({
       this.visionChoices = choices.filter((name) => caps[name] && caps[name].vision === true);
       this.audioChoices = choices.filter((name) => caps[name] && caps[name].audio === true);
       this.combos = combos.combos || [];
+      this.byName = Object.fromEntries(this.combos.map((c) => [c.name, c]));
       this.choices = choices;
       this.adapter = this.adapterFrom(settings.capacityAdapter);
       this.strategies = settings.comboStrategies || {};
@@ -169,10 +171,6 @@ window.Alpine.data("combosPage", () => Object.assign({
   // nested combo to the router's depth. A cycle is cut, and a name the model
   // list does not know is kept as a leaf so the caller can still look it up.
   leaves(models) {
-    const byName = {};
-    for (const c of this.combos) {
-      byName[c.name] = c;
-    }
     const out = [];
     const seen = {};
     const reach = (members, depth) => {
@@ -180,7 +178,7 @@ window.Alpine.data("combosPage", () => Object.assign({
         return;
       }
       for (const member of members || []) {
-        const nested = member.indexOf("/") < 0 ? byName[member] : null;
+        const nested = member.indexOf("/") < 0 ? this.byName[member] : null;
         if (nested) {
           if (seen[member]) {
             continue;
@@ -200,7 +198,7 @@ window.Alpine.data("combosPage", () => Object.assign({
   // its own members, and a name the model list does not know is plain text
   // until it does.
   capsOf(member) {
-    const combo = member.indexOf("/") < 0 ? this.combos.find((c) => c.name === member) : null;
+    const combo = member.indexOf("/") < 0 ? this.byName[member] : null;
     if (combo) {
       const caps = this.comboCaps(combo);
       return caps.vision || caps.reasoning || caps.audio ? caps : null;

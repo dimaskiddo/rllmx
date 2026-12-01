@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -176,5 +178,24 @@ func TestPrepareNamesThePathAndTheRefusalForAnUnwritableDirectory(t *testing.T) 
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q does not say %q", err, want)
 		}
+	}
+}
+
+// A refusal keeps its cause for errors.Is, and the path is named once, beside
+// the quoted one, not again inside the system's own message.
+func TestPrepareKeepsTheCauseAndNamesThePathOnce(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := prepare(f, filepath.Join(f, "db", "data.sqlite"))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if !errors.Is(err, syscall.ENOTDIR) {
+		t.Fatalf("the cause is lost: %v", err)
+	}
+	if n := strings.Count(err.Error(), filepath.Join(f, "db")); n != 1 {
+		t.Fatalf("the path appears %d times: %v", n, err)
 	}
 }

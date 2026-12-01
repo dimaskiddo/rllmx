@@ -9,7 +9,9 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"rllmx/app/llm/routing"
 	"rllmx/app/llm/translate"
+	"rllmx/app/store/repository"
 	"rllmx/tests"
 )
 
@@ -428,4 +430,26 @@ func TestThePolicyCodePathNeverReadsTheRequestText(t *testing.T) {
 	var _ = gjson.Result{}
 	var _ = errors.New
 	var _ = context.Background
+}
+
+// A combo member that misses leaves its key behind; the next member, whose rule
+// says off, must not store its answer under that key.
+func TestAnOffRuleOnALaterComboMemberStoresNothingUnderTheEarlierMembersKey(t *testing.T) {
+	r, _ := policyRig(t, `[{"model":"forced/fm","mode":"off"}]`,
+		tests.Reply{Status: 400, Body: `{"error":{"message":"bad"}}`},
+		tests.Reply{ContentType: "application/json", Body: okJSON},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.p.d.Resolver = &routing.Resolver{Registry: r.p.d.Registry, Snapshot: routing.NewSnapshot(source{
+		combos:       []string{"chain"},
+		comboMembers: []repository.Combo{{Name: "chain", Models: []string{"wire/short", "forced/fm"}}},
+	}, nil)}
+	r.conn("wire", "k3")
+	r.conn("forced", "k1")
+
+	if out, _ := r.send(r.use(comboAsk)); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if out, _ := r.send(r.use(comboAsk)); out.Header.Get(CacheHeader) == "hit" {
+		t.Fatalf("an answer from a member whose rule says off was served from the cache: %v", out.Header)
+	}
 }

@@ -178,3 +178,34 @@ func escapedInvisible(b []byte) (int, bool) {
 	}
 	return 6, IsInvisible(r)
 }
+
+// CompareVersions orders two dot-separated numeric versions of any length: a
+// negative result when a is older, positive when newer, zero when equal. A
+// missing part reads as zero, as does a part that is not a plain number, so a
+// value this program did not validate itself can never panic or reorder others.
+func CompareVersions(a, b string) int {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < max(len(pa), len(pb)); i++ {
+		if d := versionPart(pa, i) - versionPart(pb, i); d != 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+func versionPart(parts []string, i int) int {
+	if i >= len(parts) {
+		return 0
+	}
+	n := 0
+	for _, r := range parts[i] {
+		if r < '0' || r > '9' {
+			return 0
+		}
+		n = n*10 + int(r-'0')
+		if n > 1<<30 {
+			return 0
+		}
+	}
+	return n
+}

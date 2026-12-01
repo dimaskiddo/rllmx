@@ -2,11 +2,13 @@ package providers
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/goravel/framework/contracts/foundation"
 	"github.com/goravel/framework/contracts/log"
 
+	"rllmx/app/llm/upstream"
 	"rllmx/app/platform/network"
 	"rllmx/app/store/data"
 )
@@ -39,8 +41,9 @@ func agentVersionJob(app foundation.Application, l log.Log, cron string) data.Jo
 			})
 			// The browser identity goes first, so the probes below carry the
 			// release this run just claimed.
-			if from, to, err := network.RefreshEdge(ctx, client); err != nil {
-				l.Warningf("edge user agent refresh failed: %v", err)
+			from, to, edgeErr := network.RefreshEdge(ctx, client)
+			if edgeErr != nil {
+				l.Warningf("edge user agent refresh failed: %v", edgeErr)
 			} else if to != from {
 				l.Infof("edge user agent from=%s to=%s", from, to)
 			}
@@ -57,7 +60,25 @@ func agentVersionJob(app foundation.Application, l log.Log, cron string) data.Jo
 				}
 			}
 			l.Infof("agent version refreshed products=%d changed=%d failed=%d", len(changes), changed, failed)
-			return nil
+			return agentRunError(edgeErr, changes)
 		},
 	}
+}
+
+// agentRunError is the run's outcome for the job's status: it fails when the
+// Edge read failed or no product got an answer. One product failing among
+// others is logged, and the next run tries it again.
+func agentRunError(edge error, changes []upstream.Change) error {
+	if edge != nil {
+		return fmt.Errorf("agent-version: refresh the browser release: %w", edge)
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	for _, c := range changes {
+		if c.Err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("agent-version: no product answered: %w", changes[0].Err)
 }

@@ -211,3 +211,50 @@ func FuzzStripInvisible(f *testing.F) {
 		}
 	})
 }
+
+func TestCompareVersionsOrdersDottedNumbersOfAnyLength(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"2.1.322", "2.1.322", 0},
+		{"2.1.323", "2.1.322", 1},
+		{"2.1.9", "2.1.10", -1},
+		{"1.0.0", "0.999.999", 1},
+		{"161.0.3660.1", "161.0.3660.0", 1},
+		{"161.0.3660.9", "162.0.0.0", -1},
+		{"1.2", "1.2.0", 0},
+		{"1.2.1", "1.2", 1},
+		{"x.1.0", "0.1.0", 0},
+		{"", "0.0.1", -1},
+	} {
+		if got := CompareVersions(tc.a, tc.b); sign(got) != tc.want {
+			t.Errorf("CompareVersions(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+		if got := CompareVersions(tc.b, tc.a); sign(got) != -tc.want {
+			t.Errorf("CompareVersions(%q, %q) = %d, want %d", tc.b, tc.a, got, -tc.want)
+		}
+	}
+}
+
+func sign(n int) int {
+	switch {
+	case n < 0:
+		return -1
+	case n > 0:
+		return 1
+	}
+	return 0
+}
+
+// A comparison never panics and is antisymmetric, whatever text it is given.
+func FuzzCompareVersions(f *testing.F) {
+	for _, s := range []string{"", "1.2.3", "1..3", "9999999999.1", "a.b.c", "1.2.3.4.5.6", "-1.0"} {
+		f.Add(s, "1.2.3")
+	}
+	f.Fuzz(func(t *testing.T, a, b string) {
+		if sign(CompareVersions(a, b)) != -sign(CompareVersions(b, a)) {
+			t.Fatalf("not antisymmetric for %q and %q", a, b)
+		}
+	})
+}

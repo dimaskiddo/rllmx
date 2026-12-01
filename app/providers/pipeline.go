@@ -71,16 +71,7 @@ func buildPipeline(ctx context.Context, app foundation.Application) (*pipeline.P
 	// on the next pick rather than at its TTL.
 	store.OnSettingsChange(selector.Changed)
 
-	client := network.NewClient(network.Options{
-		ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: -1, Allow: h.Upstream.Allow, BodyCap: -1,
-		Curves: h.Upstream.Curves, HTTP3: h.Upstream.HTTP3,
-	})
-	// The free lane's gate reads the TLS offer itself, so that one lane goes
-	// through a client that lists the suites the tool's own client lists.
-	freeLane := network.NewClient(network.Options{
-		ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: -1, Allow: h.Upstream.Allow, BodyCap: -1,
-		CipherSuites: opencode.OpenCodeCipherSuites, Curves: h.Upstream.Curves,
-	})
+	client, freeLane := upstreamClients(h.Upstream)
 	return pipeline.New(pipeline.Deps{
 		Resolver: &routing.Resolver{Registry: h.Registry, Snapshot: snap},
 		Selector: selector,
@@ -128,6 +119,21 @@ func buildPipeline(ctx context.Context, app foundation.Application) (*pipeline.P
 		Tracer:         tracerFor(h),
 		TracePropagate: h.Trace != nil && h.Trace.PropagateUpstream,
 	})
+}
+
+// upstreamClients builds the client every provider call leaves through and the
+// free lane's own. The lane's gate reads the TLS offer itself, so that one goes
+// through a client that lists the suites the tool's own client lists.
+func upstreamClients(u *settings.Upstream) (client, freeLane *http.Client) {
+	client = network.NewClient(network.Options{
+		ConnectTimeout: u.ConnectTimeout, MaxRedirects: -1, Allow: u.Allow, BodyCap: -1,
+		Curves: u.Curves, HTTP3: u.HTTP3,
+	})
+	freeLane = network.NewClient(network.Options{
+		ConnectTimeout: u.ConnectTimeout, MaxRedirects: -1, Allow: u.Allow, BodyCap: -1,
+		CipherSuites: opencode.OpenCodeCipherSuites, Curves: u.Curves,
+	})
+	return client, freeLane
 }
 
 // tracerFor is the pipeline's tracer, or nil, which is not the same as a

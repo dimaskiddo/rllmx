@@ -470,19 +470,17 @@ func (s *Store) finishImport(ctx context.Context, src contractsdb.DB, minTS, max
 	}
 	return s.Tx(ctx, func(tx contractsdb.Tx) error {
 		if maxTS > 0 {
-			for _, t := range []struct {
-				table string
-				size  int64
-			}{{"rollupHourly", int64(time.Hour / time.Millisecond)}, {"rollupDaily", int64(24 * time.Hour / time.Millisecond)}} {
-				lo := minTS - minTS%t.size
-				hi := maxTS - maxTS%t.size + t.size
-				del, ins := s.rebuildRollupSQL(t.table, t.size)
-				if err := tx.Statement(s.q(del), lo, hi); err != nil {
-					return err
-				}
-				if err := tx.Statement(s.q(ins), lo, hi); err != nil {
-					return err
-				}
+			size := int64(time.Hour / time.Millisecond)
+			lo, hi := minTS-minTS%size, maxTS-maxTS%size+size
+			del, ins := s.rebuildRollupSQL("rollupHourly", size)
+			if err := tx.Statement(s.q(del), lo, hi); err != nil {
+				return err
+			}
+			if err := tx.Statement(s.q(ins), lo, hi); err != nil {
+				return err
+			}
+			if err := s.rebuildDailyFrom(tx, minTS); err != nil {
+				return err
 			}
 		}
 		var done []int64

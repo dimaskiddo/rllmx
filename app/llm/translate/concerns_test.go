@@ -434,3 +434,18 @@ func TestAContinuationFinishIsATruncationIfOneEverLeaks(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// The provider page offers these modes and the pipeline reads these modes, from
+// one list: nothing the page cannot write is read back as an override.
+func TestOnlyTheOfferedModesAreOverrideLevels(t *testing.T) {
+	for _, level := range []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"} {
+		if !ValidOverrideLevel(level) {
+			t.Errorf("%q is refused", level)
+		}
+	}
+	for _, level := range []string{"", "thinking", "on", "ultra", "High", " low", "auto", "budget"} {
+		if ValidOverrideLevel(level) {
+			t.Errorf("%q is accepted", level)
+		}
+	}
+}

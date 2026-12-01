@@ -5,6 +5,7 @@ import (
 	"io"
 	nethttp "net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -103,6 +104,21 @@ func TestTheWrappedTransportIsReachable(t *testing.T) {
 	}
 }
 
+func TestTheNamedTransportKeepsTheProvidersHeaderBound(t *testing.T) {
+	c := loopbackClient(t)
+	named, ok := c.Transport.(namedTransport)
+	if !ok {
+		t.Fatalf("the transport is %T", c.Transport)
+	}
+	bounded, ok := named.WithResponseHeaderTimeout(time.Second).(namedTransport)
+	if !ok {
+		t.Fatal("a bounded copy lost the naming transport")
+	}
+	if inner, ok := bounded.next.(*nethttp.Transport); !ok || inner.ResponseHeaderTimeout != time.Second {
+		t.Fatalf("the guarded transport is %T", bounded.next)
+	}
+}
+
 // The wrapper hands a provider's own header bound through without mutating the
 // shared transport, which is what executor.Default asks of every client.
 func TestAHeaderBoundReachesTheTransportUnderneath(t *testing.T) {
@@ -117,5 +133,18 @@ func TestAHeaderBoundReachesTheTransportUnderneath(t *testing.T) {
 	}
 	if shared.ResponseHeaderTimeout != 0 {
 		t.Fatal("the shared transport was mutated")
+	}
+}
+
+func TestHeaderNameAcceptsLettersDigitsAndDashesOnly(t *testing.T) {
+	for _, ok := range []string{"X-Api-Key", "x", "A1-b2", strings.Repeat("a", 128)} {
+		if !HeaderName(ok) {
+			t.Errorf("%q was refused", ok)
+		}
+	}
+	for _, bad := range []string{"", "a b", "a:b", "a_b", "é", "a\nb", "a\x00", strings.Repeat("a", 129)} {
+		if HeaderName(bad) {
+			t.Errorf("%q was accepted", bad)
+		}
 	}
 }

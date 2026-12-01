@@ -103,3 +103,24 @@ func TestAnUnusableEdgeFeedKeepsTheLastClaim(t *testing.T) {
 		})
 	}
 }
+
+// A feed that is cut off mid-body is a read failure, and says so; only a body
+// past the cap is called too large.
+func TestAnEdgeFeedCutOffMidBodyIsNotCalledTooLarge(t *testing.T) {
+	resetEdge(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "4096")
+		_, _ = w.Write([]byte(`[{"Product":`))
+	}))
+	t.Cleanup(srv.Close)
+	_, _, err := readEdge(context.Background(), srv.Client(), srv.URL)
+	if err == nil || strings.Contains(err.Error(), "too large") {
+		t.Fatalf("error %v, want a read failure", err)
+	}
+
+	big := feedOf(t, strings.Repeat("x", edgeMaxBytes+10), http.StatusOK)
+	_, _, err = readEdge(context.Background(), big.Client(), big.URL)
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("error %v, want too large", err)
+	}
+}

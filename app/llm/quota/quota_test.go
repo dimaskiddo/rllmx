@@ -474,6 +474,12 @@ func TestAQuotaReadCarriesTheProvidersRuntimeAndNoTemplate(t *testing.T) {
 		t.Fatalf("an explicit user agent lost: %q", got)
 	}
 
+	// A call that names its client already is not given a user agent beside it.
+	e2 := upstream.Entry{UserAgent: "node", Transport: upstream.Transport{Headers: map[string]string{"Originator": "codex_cli_rs"}}}
+	if _, set := identity(e2)["User-Agent"]; set {
+		t.Fatal("a user agent was added beside a client identity")
+	}
+
 	h = identity(upstream.Entry{UserAgent: upstream.UserAgentNone})
 	if v, ok := h["User-Agent"]; !ok || v != "" {
 		t.Fatalf("a provider that sends none got %q", h)

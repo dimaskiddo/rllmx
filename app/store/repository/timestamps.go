@@ -2,6 +2,7 @@ package repository
 
 import (
 	"strings"
+	"time"
 
 	contractsdb "github.com/goravel/framework/contracts/database/db"
 
@@ -38,22 +39,26 @@ var timeColumns = []struct {
 	{"_meta", `"key"`, []string{"value"}},
 }
 
-// LocalizeValue renders a stored timestamp in the server's zone, and reports
+// localizeValue renders a stored timestamp in the server's zone, and reports
 // whether it changed. A value that is not a timestamp, including a sealed one,
-// comes back as it was.
-func LocalizeValue(s string) (string, bool) {
+// comes back as it was, and so does one already at the server's offset: it names
+// the same clock reading whatever its precision.
+func localizeValue(s string) (string, bool) {
 	t, err := dialect.ParseTimestamp(s)
 	if err != nil {
 		return s, false
 	}
-	out := dialect.FormatTimestamp(t)
-	return out, out != s
+	_, have := t.Zone()
+	if _, want := t.In(time.Local).Zone(); have == want {
+		return s, false
+	}
+	return dialect.FormatTimestamp(t), true
 }
 
-// LocalizeConnectionDoc converts every stored timestamp in a connection's data
+// localizeConnectionDoc converts every stored timestamp in a connection's data
 // to the server's zone. A non-string value, encrypted or numeric, is skipped,
 // and every other key keeps its bytes and its position.
-func LocalizeConnectionDoc(doc string) (string, bool, error) {
+func localizeConnectionDoc(doc string) (string, bool, error) {
 	d, err := document.ParseDoc(doc)
 	if err != nil {
 		return doc, false, err
@@ -67,7 +72,7 @@ func LocalizeConnectionDoc(doc string) (string, bool, error) {
 		if !ok {
 			continue
 		}
-		out, hit := LocalizeValue(s)
+		out, hit := localizeValue(s)
 		if !hit {
 			continue
 		}
@@ -83,7 +88,7 @@ func LocalizeConnectionDoc(doc string) (string, bool, error) {
 			return d.String(), changed, nil
 		}
 		if s, ok := psd.GetString("agentKeyExpiresAt"); ok {
-			if out, hit := LocalizeValue(s); hit {
+			if out, hit := localizeValue(s); hit {
 				if err := psd.SetString("agentKeyExpiresAt", out); err != nil {
 					return doc, false, err
 				}
@@ -139,7 +144,7 @@ func (s *Store) localizeTimestamps(x contractsdb.Tx, apply bool) (int, error) {
 			values := []string{row.A, row.B}
 			hit := false
 			for i, col := range tc.cols {
-				out, changed := LocalizeValue(values[i])
+				out, changed := localizeValue(values[i])
 				if !changed {
 					continue
 				}
@@ -162,7 +167,7 @@ func (s *Store) localizeTimestamps(x contractsdb.Tx, apply bool) (int, error) {
 			return 0, err
 		}
 		for _, row := range rows {
-			out, changed, err := LocalizeConnectionDoc(row.V)
+			out, changed, err := localizeConnectionDoc(row.V)
 			if err != nil || !changed {
 				continue
 			}

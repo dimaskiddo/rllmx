@@ -52,14 +52,13 @@ const (
 	attrSwitched     = "rllmx.switched"
 	attrDropped      = "rllmx.dropped"
 	attrLatencyMs    = "rllmx.latency_ms"
-	attrErrorClass   = "rllmx.error_class"
 )
 
 // AttrKeys lists every key a span may carry, for the test that scans a span for
 // anything else.
 func AttrKeys() []string {
 	return []string{attrProvider, attrModel, attrCombo, attrAttempt, attrStatusClass, attrClientFormat,
-		attrUpstreamFmt, attrStream, attrCached, attrSwitched, attrDropped, attrLatencyMs, attrErrorClass}
+		attrUpstreamFmt, attrStream, attrCached, attrSwitched, attrDropped, attrLatencyMs}
 }
 
 // noSpan is what a stage holds when tracing is off.

@@ -1,10 +1,16 @@
 package pipeline
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/tidwall/gjson"
 
+	"rllmx/app/access/identity"
+	"rllmx/app/llm/translate"
 	"rllmx/tests"
 )
 
@@ -62,5 +68,55 @@ func TestCommandCodeCarriesTheAccountThread(t *testing.T) {
 			t.Fatalf("accounts %s and %s sent the same thread id", other, conn)
 		}
 		seen[id] = conn
+	}
+}
+
+// A client names a session with a header; the id a Kiro or CommandCode body
+// carries is derived from it per account, never the client's own string.
+func TestAClientSessionIDIsBoundToTheAccountInKiroAndCommandCodeBodies(t *testing.T) {
+	const raw = "client-chosen-session"
+	cases := []struct{ provider, model, path string }{
+		{"kir", "km", "conversationState.conversationId"},
+		{"cmd", "ccm", "threadId"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.provider, func(t *testing.T) {
+			r := newRig(t,
+				tests.Reply{ContentType: "application/json", Body: okJSON},
+				tests.Reply{ContentType: "application/json", Body: okJSON},
+				tests.Reply{ContentType: "application/json", Body: okJSON})
+			first := r.conn(tc.provider, "k1")
+			second := r.conn(tc.provider, "k2")
+			ask := `{"model":"` + tc.provider + `/` + tc.model + `","messages":[{"role":"user","content":"hi"}]}`
+			header := http.Header{"X-Session-Id": []string{raw}}
+
+			send := func(conn string) string {
+				r.pinnedWith(conn, "/v1/chat/completions", ask, header)
+				calls := r.up.Calls()
+				return gjson.GetBytes(calls[len(calls)-1].Body, tc.path).String()
+			}
+			a1, a2, b := send(first.ID), send(first.ID), send(second.ID)
+			if a1 == "" || a1 == raw || bytes.Contains(r.up.Calls()[0].Body, []byte(raw)) {
+				t.Fatalf("the body carries the client's own id: %q", a1)
+			}
+			if a1 != a2 {
+				t.Fatalf("one account and one session gave two ids: %q %q", a1, a2)
+			}
+			if a1 == b {
+				t.Fatalf("two accounts sent the same id %q", a1)
+			}
+		})
+	}
+}
+
+// A body the router cannot write for the account is its own failure: the client
+// gets a 500 and no account is blamed or locked for it.
+func TestAFailedPerAccountBodyWriteIsALocalFailureNotTheAccounts(t *testing.T) {
+	r := newRig(t)
+	c := &call{p: r.p, in: Input{Caller: identity.Probe()}}
+	err := fmt.Errorf("pipeline: write the body for the account: %w", translate.ErrBadBody)
+	out, fail := c.executeFailed(context.Background(), err)
+	if fail != nil || out.Status != http.StatusInternalServerError {
+		t.Fatalf("a local write failure was handed to the account: %d %+v", out.Status, fail)
 	}
 }

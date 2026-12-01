@@ -173,7 +173,7 @@ func init() {
 		// Example: UTC, Asia/Shanghai
 		// More: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
 		// Local: the maintenance crons and every log line follow the host zone
-		// (or TZ). Stored timestamps stay UTC.
+		// (or TZ). Stored timestamps carry that zone's offset.
 		"timezone": carbon.Local,
 
 		// Application Locale Configuration

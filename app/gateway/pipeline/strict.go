@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"rllmx/app/llm/translate"
-	"rllmx/app/platform/text"
 )
 
 // strictHeader asks for strict translation on one request. It can only tighten:
@@ -44,11 +43,7 @@ func (c *call) checkLosses(ctx context.Context, d destination) (Output, bool) {
 	if len(refused) == 0 {
 		return Output{}, true
 	}
-	names := make([]string, len(refused))
-	for i, l := range refused {
-		names[i] = string(l)
-	}
-	msg := text.CutBytes(text.StripControl(d.provider+"/"+d.model), 96) + " cannot carry " + strings.Join(names, ", ") +
+	msg := logName(d.provider+"/"+d.model) + " cannot carry " + lossNames(refused) +
 		"; resend without it, or use a model that supports it"
 	return c.fail(http.StatusBadRequest, "invalid_request", msg), false
 }
@@ -59,9 +54,14 @@ func (c *call) droppedNote() string {
 	if len(c.dropped) == 0 {
 		return ""
 	}
-	names := make([]string, len(c.dropped))
-	for i, l := range c.dropped {
+	return " · DROPPED " + lossNames(c.dropped)
+}
+
+// lossNames lists the kinds of content a destination left out, by kind only.
+func lossNames(losses []translate.Loss) string {
+	names := make([]string, len(losses))
+	for i, l := range losses {
 		names[i] = string(l)
 	}
-	return " · DROPPED " + strings.Join(names, ", ")
+	return strings.Join(names, ", ")
 }

@@ -324,3 +324,15 @@ func TestCommandCodeJSONFollowsTheUpstreamShapes(t *testing.T) {
 		}
 	}
 }
+
+// A served list that starts with "none" still gives a required effort its first
+// real level: "none" is the off switch, and this model has none.
+func TestARequiredEffortNeverFallsOnTheNoneLevel(t *testing.T) {
+	c := commandCodeCtx()
+	c.Caps = upstream.Capability{Reasoning: true, ThinkingRequired: true}
+	c.Levels = []string{"none", "low", "high"}
+	r := &translate.Request{Model: "m", Messages: []translate.Message{user("hi")}}
+	if got := commandCodeBody(t, r, c).Get("params.reasoning_effort").String(); got != "low" {
+		t.Fatalf("effort %q, want low", got)
+	}
+}

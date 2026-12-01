@@ -94,6 +94,7 @@ func buildMedia(_ context.Context, app foundation.Application) (*gatewaymedia.Pi
 		Usage:       metrics.Sink{Next: writer, Reg: h.Meter},
 		Budget:      Budget(h.Limits, runner),
 		Log:         log,
+		Agents:      h.Agents,
 		Now:         time.Now,
 		Network:     network.Options{ConnectTimeout: h.Upstream.ConnectTimeout, Allow: h.Upstream.Allow, Curves: h.Upstream.Curves},
 	}

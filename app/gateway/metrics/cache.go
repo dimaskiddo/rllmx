@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"slices"
 	"strconv"
 	"sync"
 )
@@ -29,7 +30,7 @@ type cacheCounts struct {
 }
 
 func (c *cacheCounts) lookup(layer, result string) {
-	if !known(cacheLayers[:], layer) || !known(cacheResults[:], result) {
+	if !slices.Contains(cacheLayers[:], layer) || !slices.Contains(cacheResults[:], result) {
 		return
 	}
 	c.mu.Lock()
@@ -53,15 +54,6 @@ func (c *cacheCounts) similarity(score float64) {
 	c.sim.counts[i]++
 	c.sim.sum += score
 	c.sim.count++
-}
-
-func known(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 // Lookup counts one cache decision. Nil-safe: a process with no registry counts

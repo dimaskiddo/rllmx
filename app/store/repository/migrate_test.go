@@ -848,3 +848,24 @@ func TestADatabaseWithoutTheUserTablesGainsThem(t *testing.T) {
 		})
 	}
 }
+
+// When several kinds of change share one start, the copy is named for the most
+// sensitive one: sealed secrets, then removed proxy settings, then moved
+// timestamps, and a plain schema change last.
+func TestTheBackupLabelNamesTheMostSensitiveChange(t *testing.T) {
+	for name, tc := range map[string]struct {
+		secrets, proxy, times int
+		want                  string
+	}{
+		"schema only":            {0, 0, 0, strings.TrimSuffix(schemaChangePrefix, "-")},
+		"timestamps":             {0, 0, 4, timestampsLabel},
+		"proxy beats timestamps": {0, 2, 4, proxyCleanupLabel},
+		"secrets beat the rest":  {1, 2, 4, preEncryptionLabel},
+		"secrets alone":          {3, 0, 0, preEncryptionLabel},
+		"proxy alone":            {0, 1, 0, proxyCleanupLabel},
+	} {
+		if got := backupLabel(tc.secrets, tc.proxy, tc.times); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

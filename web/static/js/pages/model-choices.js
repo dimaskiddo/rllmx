@@ -30,8 +30,7 @@ function nodePrefix(nodes, connections) {
 // provider that has an active connection, spelled the way a client types them.
 // A registry list already holds its custom models; a node's come from the custom
 // list, under the node's prefix.
-export function liveModels(models, custom, catalog, connections) {
-  const prefixOf = nodePrefix([], connections);
+export function liveModels(models, custom, catalog, connections, prefixOf) {
   const live = new Set(connections.filter((c) => c.isActive !== false).map((c) => c.provider));
   const owners = new Set();
   const known = new Set();
@@ -145,7 +144,7 @@ export async function loadModelChoices(known) {
           names.push(withNodePrefix(target, prefixOf));
         }
       }
-      const live = liveModels(models.models || [], custom.models || [], catalog.providers || [], providers.connections || []);
+      const live = liveModels(models.models || [], custom.models || [], catalog.providers || [], providers.connections || [], prefixOf);
       // A stored name is trimmed where it is suggested, so a padded one cannot
       // show up padded even though it still resolves as stored.
       return {

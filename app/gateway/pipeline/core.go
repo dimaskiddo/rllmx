@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -194,13 +195,13 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 	// the account, so that body is written per attempt; every other format keeps
 	// the one body written before the account was known.
 	if c.dest.format == translate.FormatKiro || c.dest.format == translate.FormatCommandCode {
-		c.tctx.Session = c.session(conn)
+		c.tctx.Session = c.p.d.Sessions.Bound(c.session(conn), conn.ID)
 		if codec, ok := translate.Lookup(c.dest.format); ok {
-			// A failed rewrite leaves the body the first write produced, which is
-			// the same request with another conversation id.
-			if rebuild, err := c.writeBody(c.dest, codec); err == nil {
-				c.body = rebuild
+			rebuild, err := c.writeBody(c.dest, codec)
+			if err != nil {
+				return executor.Response{}, fmt.Errorf("pipeline: write the body for the account: %w", err)
 			}
+			c.body = rebuild
 		}
 	}
 	p := c.prepare(conn)
@@ -246,7 +247,7 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 	}
 	resp, err := c.p.d.Executor.Execute(ctx, req)
 	if err != nil {
-		sp.Fail("network")
+		sp.Fail(executeClass(ctx, err))
 	} else {
 		sp.Set(Attr{attrStatusClass, statusClass(resp.Status)})
 		if resp.Status >= http.StatusInternalServerError {
@@ -257,11 +258,27 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 	return resp, err
 }
 
+// executeClass names why an upstream call returned an error, for the span and
+// the usage row alike.
+func executeClass(ctx context.Context, err error) string {
+	switch {
+	case errors.Is(err, executor.ErrBadAccount), errors.Is(err, executor.ErrNoCredential):
+		return "auth"
+	case errors.Is(err, mux.ErrUnknownExecutor), errors.Is(err, translate.ErrBadBody):
+		return "unknown"
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
+		return "timeout"
+	case ctx.Err() != nil:
+		return "client_closed"
+	}
+	return "network"
+}
+
 func (c *call) executeFailed(ctx context.Context, err error) (Output, *accountFail) {
 	switch {
 	case errors.Is(err, executor.ErrBadAccount):
 		return Output{}, &accountFail{status: http.StatusUnauthorized, class: "auth", text: "the account's data is missing or invalid"}
-	case errors.Is(err, mux.ErrUnknownExecutor):
+	case errors.Is(err, mux.ErrUnknownExecutor), errors.Is(err, translate.ErrBadBody):
 		return c.internal(ctx, err), nil
 	case errors.Is(err, executor.ErrNoCredential):
 		return Output{}, &accountFail{status: http.StatusUnauthorized, class: "auth", text: "no credentials"}

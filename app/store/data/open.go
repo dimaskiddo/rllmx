@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"rllmx/app/store/dialect"
 
@@ -120,7 +121,18 @@ func OpenAnalytics(ctx context.Context, s *settings.Store, d AnalyticsDeps) (*an
 	}
 	conn := AnalyticsConnection(s.Engine)
 	opts.DB, opts.Schema = d.Connect(conn)
-	return analytics.Open(ctx, opts)
+	st, err := analytics.Open(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	rebuilt, err := st.RebuildDailyForZone(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("data: cut the daily usage at local midnight: %w", err)
+	}
+	if rebuilt && d.Log != nil {
+		d.Log.Infof("analytics: the daily usage was cut again at local midnight")
+	}
+	return st, nil
 }
 
 // NewStore builds a configuration store over deps. The secret is optional: a

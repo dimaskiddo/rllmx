@@ -22,6 +22,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+
+	"rllmx/app/platform/text"
 )
 
 const (
@@ -182,15 +184,12 @@ func keyValue(a Attr) (attribute.KeyValue, bool) {
 
 // clean bounds a string and removes control characters.
 func clean(s string) string {
-	if len(s) > maxValueLen {
-		s = s[:maxValueLen]
-	}
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return -1
 		}
 		return r
-	}, s)
+	}, text.CutBytes(s, maxValueLen))
 }
 
 // Fail marks the span as an error with a class. The description is the class

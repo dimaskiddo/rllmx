@@ -1,6 +1,10 @@
 package translate
 
-import "rllmx/app/llm/upstream"
+import (
+	"slices"
+
+	"rllmx/app/llm/upstream"
+)
 
 // Prepare applies the concerns that hold for every upstream, in the order the
 // rest depends on: thinking first (it decides token headroom), then what the
@@ -40,6 +44,11 @@ func DropForeignHostedTools(r *Request, client, target string) {
 		}
 	}
 	r.Tools = kept
+	// A choice that names a tool this request no longer carries would tell the
+	// upstream to call a function it was never sent.
+	if tc := r.ToolChoice; tc != nil && tc.Mode == "tool" && !slices.ContainsFunc(kept, func(t Tool) bool { return t.Name == tc.Name }) {
+		r.ToolChoice = &ToolChoice{Mode: "auto"}
+	}
 }
 
 // SameToolWire reports whether two formats declare hosted tools the same way.

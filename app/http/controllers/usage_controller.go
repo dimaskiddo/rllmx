@@ -582,14 +582,11 @@ func (c *UsageController) chart(ctx context.Context, w usageWindow, keys []strin
 		return out, nil
 	}
 
-	// A day taken from the daily rollup keeps its UTC date; an hour is folded
-	// into the local date it fell on.
+	// A daily rollup row starts at its local midnight and an hour is folded into
+	// the local date it fell on, so both read the date in the server's zone.
 	days := map[string]*usageChartPoint{}
 	for _, b := range buckets {
-		key := b.Start.UTC().Format(usageDayLayout)
-		if !b.Daily {
-			key = b.Start.In(loc).Format(usageDayLayout)
-		}
+		key := b.Start.In(loc).Format(usageDayLayout)
 		p := days[key]
 		if p == nil {
 			p = &usageChartPoint{Label: usageDayLabel(key, loc)}

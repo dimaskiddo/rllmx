@@ -109,7 +109,7 @@ func projectSettings(raw string, present bool) cacheSettings {
 	if k := v.Get("maxEntryKb"); k.Type == gjson.Number && k.Int() >= 1 && k.Int() <= maxCacheEntryKB {
 		s.MaxKB = int(k.Int())
 	}
-	s.Policies, s.PoliciesBad = readPolicies(v)
+	s.Policies, s.PoliciesBad = ReadPolicies(v)
 	if sem := v.Get("semantic"); sem.IsObject() {
 		if e := sem.Get("enabled"); e.Type == gjson.True || e.Type == gjson.False {
 			s.Semantic.Enabled = e.Type == gjson.True
@@ -183,6 +183,8 @@ func (c *call) wantsCache() bool {
 // the answer is stored on its way out. It runs after the model is resolved and
 // before anything is fetched, translated or sent, so a hit touches no account.
 func (c *call) cached(ctx context.Context) (Output, bool) {
+	// An earlier combo member's key, vector and bucket name its own request.
+	c.cacheKey, c.cacheVec, c.cacheBucket = "", nil, ""
 	rc := c.p.d.ResponseCache
 	if rc == nil || rc.Cache == nil || rc.Flags == nil || !c.wantsCache() {
 		return Output{}, false

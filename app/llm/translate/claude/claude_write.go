@@ -2,8 +2,11 @@ package claude
 
 import (
 	"encoding/json"
+	"maps"
 	"rllmx/app/llm/translate"
 	"strings"
+
+	"github.com/tidwall/gjson"
 )
 
 // cacheMarker is a prompt-cache marker on a block. TTL is empty for the
@@ -281,26 +284,23 @@ func mergeOutputConfig(o translate.Obj, extra map[string]json.RawMessage) {
 		return
 	}
 	delete(extra, "output_config")
-	var kept map[string]json.RawMessage
-	if json.Unmarshal(raw, &kept) != nil {
-		return
-	}
-	delete(kept, "effort")
-	if len(kept) == 0 {
+	cfg := gjson.ParseBytes(raw)
+	if !cfg.IsObject() {
 		return
 	}
 	merged := translate.Obj{}
 	if own, ok := o["output_config"].(translate.Obj); ok {
-		for k, v := range own {
-			merged[k] = v
-		}
+		maps.Copy(merged, own)
 	}
-	for k, v := range kept {
-		if _, taken := merged[k]; !taken {
-			merged[k] = v
+	cfg.ForEach(func(k, v gjson.Result) bool {
+		if _, taken := merged[k.String()]; !taken && k.String() != "effort" {
+			merged[k.String()] = json.RawMessage(v.Raw)
 		}
+		return true
+	})
+	if len(merged) > 0 {
+		o["output_config"] = merged
 	}
-	o["output_config"] = merged
 }
 
 func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx) {

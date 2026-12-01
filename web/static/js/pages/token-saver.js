@@ -62,8 +62,10 @@ window.Alpine.data("tokenSaverPage", () => Object.assign({
       this.rules = (this.settings.autoSwitchRules || []).map(ruleRow);
       this.plan = planForm(this.settings);
       this.combos = (await api("/api/combos").catch(() => ({ combos: [] }))).combos || [];
-      this.choices = await loadModelChoices();
-      await this.loadSkill();
+      await Promise.all([
+        loadModelChoices({ combos: this.combos }).then((choices) => { this.choices = choices; }),
+        this.loadSkill(),
+      ]);
     } catch (err) {
       this.error = err.message;
     } finally {

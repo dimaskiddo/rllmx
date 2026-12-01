@@ -54,7 +54,9 @@ func (d *Default) bounded(timeout time.Duration) *Default {
 	}:
 		strict.Transport = t.WithResponseHeaderTimeout(timeout)
 	}
-	return &Default{Client: &strict, Retry: d.Retry, Sleep: d.Sleep}
+	out := *d
+	out.Client = &strict
+	return &out
 }
 
 // Execute sends req. A status in the retry table is tried again in place, with
@@ -245,17 +247,7 @@ func Headers(h http.Header, req Request, auth *upstream.Auth) {
 	// that declares neither reads as a browser rather than as this router's
 	// transport. A request that already names a user agent or a client, and an
 	// operator override, keeps what it has.
-	if len(h.Values("User-Agent")) == 0 && !network.HasClientIdentity(h) {
-		value, omit := upstream.UserAgentOf(req.Entry)
-		switch {
-		case omit:
-			h.Set("User-Agent", "")
-		case value != "":
-			h.Set("User-Agent", value)
-		default:
-			h.Set("User-Agent", network.EdgeUserAgent())
-		}
-	}
+	upstream.ApplyUserAgentHeader(h, req.Entry.UserAgent, network.EdgeUserAgent())
 	for k, v := range req.Overrides {
 		if upstream.ReservedHeader(k) || !upstream.HeaderName(k) || text.HasASCIIControl(v) {
 			continue

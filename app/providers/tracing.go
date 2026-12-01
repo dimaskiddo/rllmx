@@ -17,11 +17,7 @@ import (
 type pipelineTracer struct{ t *trace.Tracer }
 
 func (p pipelineTracer) Start(ctx context.Context, name string, attrs ...pipeline.Attr) (context.Context, pipeline.Span) {
-	out := make([]trace.Attr, len(attrs))
-	for i, a := range attrs {
-		out[i] = trace.Attr{Key: a.Key, Value: a.Value}
-	}
-	ctx, sp := p.t.Start(ctx, name, out...)
+	ctx, sp := p.t.Start(ctx, name, toTrace(attrs)...)
 	return ctx, pipelineSpan{sp}
 }
 
@@ -33,12 +29,16 @@ func (p pipelineTracer) Inject(ctx context.Context, h http.Header) { p.t.Inject(
 
 type pipelineSpan struct{ s *trace.Span }
 
-func (p pipelineSpan) Set(attrs ...pipeline.Attr) {
+func toTrace(attrs []pipeline.Attr) []trace.Attr {
 	out := make([]trace.Attr, len(attrs))
 	for i, a := range attrs {
 		out[i] = trace.Attr{Key: a.Key, Value: a.Value}
 	}
-	p.s.Set(out...)
+	return out
+}
+
+func (p pipelineSpan) Set(attrs ...pipeline.Attr) {
+	p.s.Set(toTrace(attrs)...)
 }
 func (p pipelineSpan) Fail(class string) { p.s.Fail(class) }
 func (p pipelineSpan) End()              { p.s.End() }

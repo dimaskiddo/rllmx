@@ -3776,7 +3776,7 @@ func TestANestedComboShowsItsMembersCapabilities(t *testing.T) {
 		t.Fatal("capsOf does not close")
 	}
 	body = body[:end]
-	combo, index := strings.Index(body, "this.combos"), strings.Index(body, "this.capsBy")
+	combo, index := strings.Index(body, "this.byName"), strings.Index(body, "this.capsBy")
 	if combo < 0 || index < 0 || combo > index {
 		t.Error("capsOf does not read a combo before the model index")
 	}
@@ -3841,6 +3841,69 @@ func TestANodeWithoutAConnectionKeepsItsPrefix(t *testing.T) {
 	at := strings.Index(body, "nodes")
 	if at < 0 || at > strings.Index(body, "connections") {
 		t.Error("nodePrefix reads the connection copy before the node row")
+	}
+}
+
+// A node's custom models are spelled with the prefix from the node's own row, so
+// the picker takes that map from its caller instead of building a connection-only
+// one that a node without a connection, or a stale copy, would get wrong.
+func TestLiveModelsTakesTheCallersNodePrefix(t *testing.T) {
+	js := readWeb(t, "static/js/pages/model-choices.js")
+	if !strings.Contains(js, "export function liveModels(models, custom, catalog, connections, prefixOf)") {
+		t.Error("liveModels does not take the node prefix map from its caller")
+	}
+	if strings.Contains(js, "const prefixOf = nodePrefix([], connections);") {
+		t.Error("liveModels still builds a connection-only prefix map")
+	}
+	if !strings.Contains(js, "= liveModels(models.models || [], custom.models || [], catalog.providers || [], providers.connections || [], prefixOf)") {
+		t.Error("loadModelChoices does not hand liveModels its own prefix map")
+	}
+}
+
+// The combos page reads a combo by name for every chip it draws, so the lookup
+// is one map built where the list is loaded, not a scan of the list per chip.
+func TestTheCombosPageLooksACombotUpByNameInOneMap(t *testing.T) {
+	js := readWeb(t, "static/js/pages/combos.js")
+	for _, want := range []string{
+		"byName: {},",
+		"this.byName = Object.fromEntries(this.combos.map((c) => [c.name, c]));",
+		"const nested = member.indexOf(\"/\") < 0 ? this.byName[member] : null;",
+		"const combo = member.indexOf(\"/\") < 0 ? this.byName[member] : null;",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("combos.js lacks %q", want)
+		}
+	}
+	if strings.Contains(js, "this.combos.find((c) => c.name === member)") {
+		t.Error("capsOf still scans the combo list for every chip")
+	}
+}
+
+// The token-saver page needs the combo list for its own table and for the model
+// picker; it reads it once, hands it to the picker, and loads the skill state
+// beside the picker instead of after it.
+func TestTheTokenSaverPageReadsTheComboListOnce(t *testing.T) {
+	js := readWeb(t, "static/js/pages/token-saver.js")
+	for _, want := range []string{
+		"loadModelChoices({ combos: this.combos })",
+		"await Promise.all([",
+		"this.loadSkill()",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("token-saver.js lacks %q", want)
+		}
+	}
+	if strings.Contains(js, "this.choices = await loadModelChoices();") {
+		t.Error("the picker fetches the combo list a second time")
+	}
+}
+
+// The plan card moved off the skills page, and its label went with it.
+func TestNoLocaleKeepsTheLabelOfThePlanCardThatLeftTheSkillsPage(t *testing.T) {
+	for _, locale := range []string{"en", "id"} {
+		if _, kept := loadTranslations(t, locale)["skills.planOn"]; kept {
+			t.Errorf("%s.json still holds skills.planOn", locale)
+		}
 	}
 }
 

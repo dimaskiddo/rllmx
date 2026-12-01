@@ -2,6 +2,7 @@ package executor
 
 import (
 	"testing"
+	"time"
 
 	"rllmx/app/llm/upstream"
 	"rllmx/tests"
@@ -60,5 +61,37 @@ func TestAnInternalTemplateHeaderNeverLeaves(t *testing.T) {
 	}
 	if got := h.Get("X-Title"); got != "t" {
 		t.Fatalf("X-Title = %q", got)
+	}
+}
+
+// A provider with its own wait bound runs on a copy of the executor, and the
+// copy keeps the live versions: the bound never turns the rewrite off.
+func TestABoundedExecutorStillRewritesAgentVersions(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{Body: `{}`})
+	e := upstream.Entry{Transport: upstream.Transport{Headers: map[string]string{"User-Agent": "codex_cli_rs/0.100.0"}}}
+	req := Request{URL: up.URL, Key: llm.Secret, Auth: llm.Bearer(), Entry: e, Timeout: 5 * time.Second}
+	resp, err := run(t, &Default{Agents: upstream.NewAgents("")}, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := up.Calls()[0].Header.Get("User-Agent"); got != "codex_cli_rs/0.167.1" {
+		t.Fatalf("User-Agent = %q", got)
+	}
+}
+
+// A login's identity headers ride on the auth block and carry the version its
+// data file names; they leave at the live one without the pipeline touching them.
+func TestALoginAuthHeaderLeavesAtTheLiveAgentVersion(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{Body: `{}`})
+	auth := llm.Bearer()
+	auth.Headers = map[string]string{"User-Agent": "claude-cli/2.1.000 (external, cli)"}
+	resp, err := run(t, &Default{Agents: upstream.NewAgents("2.1.500")}, Request{URL: up.URL, Key: llm.Secret, Auth: auth})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := up.Calls()[0].Header.Get("User-Agent"); got != "claude-cli/2.1.500 (external, cli)" {
+		t.Fatalf("User-Agent = %q", got)
 	}
 }

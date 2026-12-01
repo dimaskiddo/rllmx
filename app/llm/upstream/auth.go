@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"rllmx/app/platform/network"
 	"rllmx/app/platform/text"
 )
 
@@ -73,17 +74,7 @@ func ReservedHeader(name string) bool {
 }
 
 // HeaderName reports a valid header name: letters, digits and dashes.
-func HeaderName(n string) bool {
-	if n == "" || len(n) > 128 {
-		return false
-	}
-	for _, r := range n {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-			return false
-		}
-	}
-	return true
-}
+func HeaderName(n string) bool { return network.HeaderName(n) }
 
 // RequestHeaders returns the headers a request to the provider carries under
 // this block: the static ones, then the key as the scheme says. The query scheme

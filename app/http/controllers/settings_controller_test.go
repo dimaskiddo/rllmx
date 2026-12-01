@@ -805,19 +805,22 @@ func TestTheCachePoliciesAreCheckedWholeAndRoundTrip(t *testing.T) {
 		thirtyThree = append(thirtyThree, `{"mode":"off"}`)
 	}
 	for name, body := range map[string]string{
-		"not a list":        `{"responseCache":{"enabled":true,"policies":{}}}`,
-		"33 rules":          `{"responseCache":{"enabled":true,"policies":[` + strings.Join(thirtyThree, ",") + `]}}`,
-		"no mode":           `{"responseCache":{"policies":[{"route":"chat"}]}}`,
-		"unknown mode":      `{"responseCache":{"policies":[{"mode":"all"}]}}`,
-		"unknown route":     `{"responseCache":{"policies":[{"route":"soap","mode":"off"}]}}`,
-		"unknown field":     `{"responseCache":{"policies":[{"mode":"off","scope":"x"}]}}`,
-		"unknown exclusion": `{"responseCache":{"policies":[{"mode":"exact","exclude":["everything"]}]}}`,
-		"low threshold":     `{"responseCache":{"policies":[{"mode":"semantic","threshold":0.5}]}}`,
-		"threshold as text": `{"responseCache":{"policies":[{"mode":"semantic","threshold":"0.9"}]}}`,
-		"negative ttl":      `{"responseCache":{"policies":[{"mode":"exact","ttlSeconds":-5}]}}`,
-		"a bad glob":        `{"responseCache":{"policies":[{"mode":"off","model":"["}]}}`,
-		"one bad of two":    `{"responseCache":{"policies":[` + good + `,{"mode":"mystery"}]}}`,
-		"a string entry":    `{"responseCache":{"policies":["off"]}}`,
+		"not a list":            `{"responseCache":{"enabled":true,"policies":{}}}`,
+		"33 rules":              `{"responseCache":{"enabled":true,"policies":[` + strings.Join(thirtyThree, ",") + `]}}`,
+		"no mode":               `{"responseCache":{"policies":[{"route":"chat"}]}}`,
+		"unknown mode":          `{"responseCache":{"policies":[{"mode":"all"}]}}`,
+		"unknown route":         `{"responseCache":{"policies":[{"route":"soap","mode":"off"}]}}`,
+		"unknown field":         `{"responseCache":{"policies":[{"mode":"off","scope":"x"}]}}`,
+		"unknown exclusion":     `{"responseCache":{"policies":[{"mode":"exact","exclude":["everything"]}]}}`,
+		"low threshold":         `{"responseCache":{"policies":[{"mode":"semantic","threshold":0.5}]}}`,
+		"threshold as text":     `{"responseCache":{"policies":[{"mode":"semantic","threshold":"0.9"}]}}`,
+		"negative ttl":          `{"responseCache":{"policies":[{"mode":"exact","ttlSeconds":-5}]}}`,
+		"a bad glob":            `{"responseCache":{"policies":[{"mode":"off","model":"["}]}}`,
+		"one bad of two":        `{"responseCache":{"policies":[` + good + `,{"mode":"mystery"}]}}`,
+		"a string entry":        `{"responseCache":{"policies":["off"]}}`,
+		"a field in capitals":   `{"responseCache":{"policies":[{"MODE":"exact"}]}}`,
+		"a duplicated field":    `{"responseCache":{"policies":[{"mode":"off","mode":"exact"}]}}`,
+		"a fractional lifetime": `{"responseCache":{"policies":[{"mode":"exact","ttlSeconds":1.5}]}}`,
 	} {
 		if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", body, true); code != 400 {
 			t.Errorf("%s: %d %s", name, code, raw)

@@ -350,6 +350,23 @@ func TestUsageChartsLayOutHoursAndLocalDays(t *testing.T) {
 	}
 }
 
+// A daily rollup row starts at its local midnight, so east of UTC that instant
+// is the evening before in UTC; the chart labels it with the local date.
+func TestADailyRowIsLabelledWithItsLocalDate(t *testing.T) {
+	r := newUsageRig(t)
+	r.f.buckets = []analytics.Bucket{
+		{Start: time.Date(2026, 11, 13, 17, 0, 0, 0, time.UTC), Daily: true, Tokens: 3, Requests: 1},
+	}
+	code, _, raw := r.m.call("GET", "/api/usage/chart?period=7d", "", true)
+	if code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	points := gjson.Parse(raw).Array()
+	if len(points) != 7 || points[3].Get("label").String() != "Nov 14" || points[3].Get("tokens").Int() != 3 {
+		t.Fatalf("a +07:00 day starting 2026-11-13T17:00Z is not Nov 14: %s", raw)
+	}
+}
+
 func TestAnUnknownPeriodIsRefusedOnEveryRoute(t *testing.T) {
 	r := newUsageRig(t)
 	for _, path := range []string{"/api/usage/stats?period=nope", "/api/usage/chart?period=nope", "/api/usage/active-providers?period=nope", "/api/usage/logs?period=nope"} {

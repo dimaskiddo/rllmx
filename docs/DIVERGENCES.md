@@ -10,7 +10,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 |---|---|---|---|
 | 1 | HTTP Server & Routing | 14 | [01-…](design/01-HTTP-Server-and-Routing.md) |
 | 2 | Authentication & Access | 37 | [02-…](design/02-Authentication-and-Access.md) |
-| 3 | Request Pipeline | 7 | [03-…](design/03-Request-Pipeline.md) |
+| 3 | Request Pipeline | 8 | [03-…](design/03-Request-Pipeline.md) |
 | 4 | Model Resolution & Combos | 32 | [04-…](design/04-Model-Resolution-and-Combos.md) |
 | 5 | Account Selection, Error Rules & Backoff | 5 | [05-…](design/05-Account-Selection-and-Backoff.md) |
 | 6 | OAuth & Token Refresh | 33 | [06-…](design/06-OAuth-and-Token-Refresh.md) |
@@ -31,7 +31,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 21 | API Key Limits | 4 | [21-…](design/21-API-Key-Limits.md) |
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
-| **Total** | | **433** | |
+| **Total** | | **434** | |
 
 ## Kinds
 

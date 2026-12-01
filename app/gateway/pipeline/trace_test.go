@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,7 +12,9 @@ import (
 	"github.com/tidwall/gjson"
 
 	"rllmx/app/access/identity"
+	"rllmx/app/llm/executor"
 	"rllmx/app/llm/routing"
+	"rllmx/app/llm/translate"
 	"rllmx/app/store/repository"
 	"rllmx/tests"
 )
@@ -284,5 +287,25 @@ func TestADisguisedClaudeRequestNeverCarriesATraceContext(t *testing.T) {
 	}
 	if len(tr.find("upstream")) == 0 {
 		t.Fatal("the request was not traced locally")
+	}
+}
+
+func TestTheUpstreamSpanClassNamesTheCauseNotAlwaysTheNetwork(t *testing.T) {
+	cancelled, stop := context.WithCancel(context.Background())
+	stop()
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		err  error
+		want string
+	}{
+		"transport":   {context.Background(), errors.New("dial"), "network"},
+		"no account":  {context.Background(), executor.ErrBadAccount, "auth"},
+		"no key":      {context.Background(), executor.ErrNoCredential, "auth"},
+		"local write": {context.Background(), translate.ErrBadBody, "unknown"},
+		"client gone": {cancelled, context.Canceled, "client_closed"},
+	} {
+		if got := executeClass(tc.ctx, tc.err); got != tc.want {
+			t.Errorf("%s: class %q, want %q", name, got, tc.want)
+		}
 	}
 }

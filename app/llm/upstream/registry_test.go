@@ -1,6 +1,8 @@
 package upstream
 
 import (
+	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -289,21 +291,44 @@ func TestTheSeedProvidersHaveTheAuthTheirKindNeeds(t *testing.T) {
 }
 
 // The declared user agent is what a call to the provider carries: a value, no
-// header at all, or nothing declared so the browser identity stands.
-func TestTheDeclaredUserAgentIsReadThreeWays(t *testing.T) {
+// header at all, or nothing declared so the fallback stands. A call that already
+// names a user agent, in any case, or a client keeps what it has.
+func TestApplyUserAgentWritesTheDeclaredValueTheOmissionOrTheFallback(t *testing.T) {
+	const edge = "Edge/1"
 	for _, tc := range []struct {
+		name     string
 		declared string
-		want     string
-		omit     bool
+		fallback string
+		in       map[string]string
+		want     map[string]string
 	}{
-		{declared: "", want: "", omit: false},
-		{declared: UserAgentNone, want: "", omit: true},
-		{declared: "Bun/1.4.4", want: "Bun/1.4.4", omit: false},
+		{"declared", "Bun/1.4.4", edge, nil, map[string]string{"User-Agent": "Bun/1.4.4"}},
+		{"none is an empty value, so the request leaves it out", UserAgentNone, edge, nil, map[string]string{"User-Agent": ""}},
+		{"undeclared takes the fallback", "", edge, nil, map[string]string{"User-Agent": edge}},
+		{"undeclared with no fallback writes nothing", "", "", nil, map[string]string{}},
+		{"a name in another case is kept", "Bun/1.4.4", edge, map[string]string{"user-agent": "mine"}, map[string]string{"user-agent": "mine"}},
+		{"a client identity is kept without a user agent", "Bun/1.4.4", edge, map[string]string{"Originator": "x"}, map[string]string{"Originator": "x"}},
 	} {
-		got, omit := UserAgentOf(Entry{UserAgent: tc.declared})
-		if got != tc.want || omit != tc.omit {
-			t.Errorf("%q: %q %v", tc.declared, got, omit)
+		h := map[string]string{}
+		for k, v := range tc.in {
+			h[k] = v
 		}
+		ApplyUserAgent(h, tc.declared, tc.fallback)
+		if !reflect.DeepEqual(h, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, h, tc.want)
+		}
+	}
+
+	// The same rule on a header set.
+	hh := http.Header{}
+	ApplyUserAgentHeader(hh, UserAgentNone, "Edge/1")
+	if v, ok := hh["User-Agent"]; !ok || len(v) != 1 || v[0] != "" {
+		t.Fatalf("none was not written as an empty value: %v", hh)
+	}
+	hh = http.Header{"User-Agent": {"mine"}}
+	ApplyUserAgentHeader(hh, "Bun/1.4.4", "Edge/1")
+	if hh.Get("User-Agent") != "mine" {
+		t.Fatalf("a named user agent was replaced: %v", hh)
 	}
 }
 

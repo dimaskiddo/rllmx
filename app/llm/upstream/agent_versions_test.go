@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -221,5 +222,62 @@ func TestARefreshedVersionReachesTheWireHeaders(t *testing.T) {
 func TestAPinBelowTheFloorIsHonoured(t *testing.T) {
 	if got := NewAgents("1.0.0").Version("claude"); got != "1.0.0" {
 		t.Fatalf("pinned below the floor = %q", got)
+	}
+}
+
+// A registry that answers a version no real release has must not put a long
+// string into every header the program sends.
+func TestAnOverLongVersionIsRefused(t *testing.T) {
+	long := "9.9." + strings.Repeat("9", 40)
+	srv, _ := registry(t, map[string]string{"@openai/codex": long})
+	a := NewAgents("")
+	a.base = srv.URL + "/"
+	a.Refresh(context.Background(), srv.Client())
+	if got := a.Version("codex"); got != "0.167.1" {
+		t.Fatalf("an over-long version was taken: %q", got)
+	}
+}
+
+// A failed read says why: the status for an error answer, the cause for a body
+// that stopped short.
+func TestAFailedReadNamesItsCause(t *testing.T) {
+	status := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	t.Cleanup(status.Close)
+	cut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "4096")
+		_, _ = w.Write([]byte(`{"vers`))
+	}))
+	t.Cleanup(cut.Close)
+
+	a := NewAgents("")
+	a.base = status.URL + "/"
+	if _, err := a.read(context.Background(), status.Client(), "@openai/codex"); err == nil || !strings.Contains(err.Error(), "418") {
+		t.Fatalf("an error answer did not name its status: %v", err)
+	}
+	a.base = cut.URL + "/"
+	_, err := a.read(context.Background(), cut.Client(), "@openai/codex")
+	if err == nil || errors.Is(err, errOversized) || errors.Is(err, errNoVersion) {
+		t.Fatalf("a body cut short was called %v", err)
+	}
+}
+
+// A reader that has already compared against the old value must not overwrite a
+// newer one stored in the meantime: the store happens only if nothing moved.
+func TestAnObserveThatLostTheRaceDoesNotLowerTheVersion(t *testing.T) {
+	a := NewAgents("")
+	ag := a.by["codex"]
+	ag.observe("1.5.0")
+	stale := ag.live.Load()
+	ag.observe("1.9.0")
+	if ag.live.CompareAndSwap(stale, new(string)) {
+		t.Fatal("a store that saw a stale value succeeded")
+	}
+	var wg sync.WaitGroup
+	for i := range 200 {
+		wg.Go(func() { ag.observe(fmt.Sprintf("1.%d.0", i)) })
+	}
+	wg.Wait()
+	if got := ag.version(); got != "1.199.0" {
+		t.Fatalf("the stored version is %q, want 1.199.0", got)
 	}
 }

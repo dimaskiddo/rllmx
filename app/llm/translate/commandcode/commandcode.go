@@ -117,9 +117,6 @@ func commandCodeEffort(th translate.Thinking, c *translate.Ctx) string {
 	if c == nil || !c.Caps.ThinkingRequired || len(c.Levels) == 0 {
 		return level
 	}
-	if level == "" {
-		return c.Levels[0]
-	}
 	return translate.ClampLevel(level, c.Levels)
 }
 

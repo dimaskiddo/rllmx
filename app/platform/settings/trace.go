@@ -44,12 +44,12 @@ type Trace struct {
 // timings, and it must not cross a network unencrypted.
 func LoadTrace(cfg config.Config) (*Trace, error) {
 	t := &Trace{ServiceName: "rllmx", SampleRatio: 0.1}
-	on, err := traceBool(cfg, "trace.enabled", "TRACE_ENABLED")
+	on, err := strictBool(cfg, "trace.enabled", "TRACE_ENABLED")
 	if err != nil || !on {
 		return t, err
 	}
 	t.Enabled = true
-	t.PropagateUpstream, err = traceBool(cfg, "trace.propagate_upstream", "TRACE_PROPAGATE_UPSTREAM")
+	t.PropagateUpstream, err = strictBool(cfg, "trace.propagate_upstream", "TRACE_PROPAGATE_UPSTREAM")
 	if err != nil {
 		return nil, err
 	}
@@ -74,25 +74,6 @@ func LoadTrace(cfg config.Config) (*Trace, error) {
 		}
 	}
 	return t, nil
-}
-
-func traceBool(cfg config.Config, key, env string) (bool, error) {
-	v := cfg.Get(key)
-	if b, ok := v.(bool); ok {
-		return b, nil
-	}
-	raw := ""
-	if v != nil {
-		raw = strings.TrimSpace(fmt.Sprint(v))
-	}
-	if raw == "" {
-		return false, nil
-	}
-	b, err := strconv.ParseBool(raw)
-	if err != nil {
-		return false, errors.New("settings: " + env + ": must be true or false")
-	}
-	return b, nil
 }
 
 // traceEndpoint checks the collector address. It never echoes the value.
@@ -133,7 +114,7 @@ func traceHeaders(raw string) (map[string]string, error) {
 	for _, pair := range strings.Split(raw, ",") {
 		name, value, ok := strings.Cut(pair, "=")
 		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
-		if !ok || name == "" || !validHeaderName(name) || strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		if !ok || !network.HeaderName(name) || strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) }) {
 			return nil, errors.New("settings: TRACE_HEADERS: must be name=value pairs separated by commas")
 		}
 		if len(out) >= maxTraceHeaders {
@@ -142,16 +123,4 @@ func traceHeaders(raw string) (map[string]string, error) {
 		out[name] = value
 	}
 	return out, nil
-}
-
-func validHeaderName(n string) bool {
-	if len(n) > 128 {
-		return false
-	}
-	for _, r := range n {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-			return false
-		}
-	}
-	return true
 }

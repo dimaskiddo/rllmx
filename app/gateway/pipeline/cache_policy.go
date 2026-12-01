@@ -5,12 +5,12 @@ import (
 	"path"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/tidwall/gjson"
 
 	"rllmx/app/llm/translate"
+	"rllmx/app/platform/text"
 )
 
 // CachePolicyHeader names the position of the rule that covered a response.
@@ -79,7 +79,7 @@ func ValidCachePolicy(p CachePolicy) bool {
 	if p.Route != "" && !slices.Contains(CachePolicyRoutes(), p.Route) {
 		return false
 	}
-	if len(p.Model) > 128 || strings.ContainsFunc(p.Model, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+	if len(p.Model) > 128 || text.HasASCIIControl(p.Model) {
 		return false
 	}
 	if p.Model != "" {
@@ -138,16 +138,11 @@ func firstPolicy(list []CachePolicy, route string, models ...string) (CachePolic
 	return CachePolicy{}, -1
 }
 
-// excluded reports the first request kind a rule excludes that this request is.
-// The kinds are read from the hub request the client sent, so a rule sees what
-// the client asked for and not what a saver or a skill added.
-func excluded(p CachePolicy, r *translate.Request) (string, bool) {
-	for _, kind := range p.Exclude {
-		if requestIs(kind, r) {
-			return kind, true
-		}
-	}
-	return "", false
+// excluded reports whether the request is a kind the rule excludes. The kinds
+// are read from the hub request the client sent, so a rule sees what the client
+// asked for and not what a saver or a skill added.
+func excluded(p CachePolicy, r *translate.Request) bool {
+	return slices.ContainsFunc(p.Exclude, func(kind string) bool { return requestIs(kind, r) })
 }
 
 func requestIs(kind string, r *translate.Request) bool {
@@ -177,11 +172,12 @@ func requestIs(kind string, r *translate.Request) bool {
 	return false
 }
 
-// readPolicies reads the policy list from the setting's raw JSON. A malformed
+// ReadPolicies reads the policy list from the setting's raw JSON. A malformed
 // list or entry is left out, never half read: an unreadable rule must not turn
 // a cache the operator narrowed into one that is wide open, so on any problem
-// every entry the list holds is refused instead.
-func readPolicies(v gjson.Result) (out []CachePolicy, bad bool) {
+// every entry the list holds is refused instead. The settings write uses this
+// same reader, so what it accepts is exactly what a request later reads.
+func ReadPolicies(v gjson.Result) (out []CachePolicy, bad bool) {
 	list := v.Get("policies")
 	if !list.Exists() {
 		return nil, false
@@ -204,12 +200,22 @@ func readPolicy(e gjson.Result) (CachePolicy, bool) {
 		return CachePolicy{}, false
 	}
 	var p CachePolicy
-	for k := range e.Map() {
-		switch k {
+	seen := map[string]bool{}
+	known := true
+	e.ForEach(func(k, _ gjson.Result) bool {
+		switch name := k.String(); name {
 		case "route", "model", "mode", "threshold", "ttlSeconds", "exclude":
+			// Two readers take a different one of two equal keys, so the rule
+			// is refused rather than read by whichever parser looks first.
+			known = !seen[name]
+			seen[name] = true
 		default:
-			return CachePolicy{}, false
+			known = false
 		}
+		return known
+	})
+	if !known {
+		return CachePolicy{}, false
 	}
 	for _, f := range []struct {
 		key string
@@ -229,7 +235,7 @@ func readPolicy(e gjson.Result) (CachePolicy, bool) {
 		p.Threshold = v.Float()
 	}
 	if v := e.Get("ttlSeconds"); v.Exists() {
-		if v.Type != gjson.Number {
+		if v.Type != gjson.Number || v.Float() != float64(v.Int()) {
 			return CachePolicy{}, false
 		}
 		p.TTLSeconds = int(v.Int())
@@ -281,7 +287,7 @@ func (c *call) applyPolicy(s cacheSettings) (out cacheSettings, serve bool) {
 		c.noteCache("", "bypass")
 		return s, false
 	}
-	if _, hit := excluded(p, c.req); hit {
+	if excluded(p, c.req) {
 		c.noteCache("", "bypass")
 		return s, false
 	}
@@ -336,7 +342,7 @@ func (c *call) countCache() {
 // policyHeader says which rule covered the response, for a client debugging why
 // an answer was or was not cached. It names a position, never the rule's text.
 func (c *call) policyHeader(h http.Header) {
-	if c.cachePolicy >= 0 && c.cacheResult != "" || c.cachePolicy >= 0 && c.cacheKey != "" {
+	if c.cachePolicy >= 0 && (c.cacheResult != "" || c.cacheKey != "") {
 		h.Set(CachePolicyHeader, strconv.Itoa(c.cachePolicy))
 	}
 }

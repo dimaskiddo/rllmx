@@ -7,6 +7,7 @@ package oauth
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"strings"
 
@@ -133,21 +134,17 @@ func NewFlow(e upstream.Entry, clientID string) (Flow, error) {
 // value when the provider's CLI sends none, or the browser identity. A set with
 // a user agent already in it keeps that one.
 func (f Flow) userAgent(h map[string]string) map[string]string {
-	for name := range h {
-		if strings.EqualFold(name, "User-Agent") {
-			return h
-		}
+	out := maps.Clone(h)
+	if out == nil {
+		out = map[string]string{}
 	}
-	out := WithEntry(h, "User-Agent", "")
-	if value, omit := upstream.UserAgentValue(f.UserAgent); omit {
-		return out
-	} else if value != "" {
-		out["User-Agent"] = value
-		return out
-	}
-	out["User-Agent"] = network.EdgeUserAgent()
+	upstream.ApplyUserAgent(out, f.UserAgent, network.EdgeUserAgent())
 	return out
 }
+
+// UserAgentHeaders is the header set a token call of this flow carries when it
+// has no headers of its own, for a code dialect that posts by itself.
+func (f Flow) UserAgentHeaders() map[string]string { return f.userAgent(nil) }
 
 // RedirectURL is the address the provider sends the browser back to. The
 // server decides it: a fixed port for a client registered that way, the public
