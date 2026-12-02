@@ -36,7 +36,7 @@ func (r *openAIReader) Read(_ string, data []byte) []translate.Chunk {
 	if !g.IsObject() {
 		return nil
 	}
-	if e := g.Get("error"); e.Exists() {
+	if e := g.Get("error"); translate.StreamError(e) {
 		return []translate.Chunk{{Err: ReadErrorObject(e)}}
 	}
 	ch := translate.Chunk{ID: g.Get("id").String(), Model: g.Get("model").String(), Created: g.Get("created").Int()}

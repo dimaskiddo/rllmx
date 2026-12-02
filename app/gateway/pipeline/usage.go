@@ -264,8 +264,10 @@ func doneLine(r analytics.Record) string {
 	}
 	b.WriteString(" · OUT " + strconv.FormatInt(r.CompletionTokens, 10))
 	b.WriteString(" · " + strconv.Itoa(r.Status))
-	if r.ErrorClass == classContentFilter {
-		b.WriteString(" " + classContentFilter)
+	// A class the status alone does not tell (a cut answer is a 502 like any
+	// other break) is printed, so the line says why.
+	if r.ErrorClass != "" && r.ErrorClass != failure.ClassOf(r.Status) {
+		b.WriteString(" " + r.ErrorClass)
 	}
 	return b.String()
 }

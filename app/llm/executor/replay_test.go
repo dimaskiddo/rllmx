@@ -10,6 +10,7 @@ import (
 	nethttp "net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -247,8 +248,9 @@ func TestAnExecutorWithItsOwnHostsKeepsThem(t *testing.T) {
 func TestAProvidersOwnHeaderBoundIsUsed(t *testing.T) {
 	up := tests.NewUpstream(t, tests.Reply{Hang: true})
 	// No retry table: the test measures the bound, not the 502 rule that would
-	// retry a timeout four times.
-	d := &Default{Client: &nethttp.Client{Transport: &closeIdle{}}, Retry: map[int]Rule{}}
+	// retry a timeout four times. The transport is a real one, because the bound
+	// lives on it.
+	d := &Default{Client: &nethttp.Client{Transport: &nethttp.Transport{DisableKeepAlives: true}}, Retry: map[int]Rule{}}
 	req := Request{URL: up.URL + "/v1", Key: llm.Secret, Auth: llm.Bearer(), Timeout: 50 * time.Millisecond}
 	start := time.Now()
 	resp, err := d.Execute(context.Background(), req)
@@ -263,9 +265,28 @@ func TestAProvidersOwnHeaderBoundIsUsed(t *testing.T) {
 	}
 }
 
-// closeIdle is a transport that never keeps a connection.
-type closeIdle struct{}
-
-func (*closeIdle) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
-	return nethttp.DefaultTransport.RoundTrip(r)
+// A provider's bound is the wait for headers. An answer that arrives slowly
+// after them is the stream timers' business, not the bound's.
+func TestAProvidersBoundDoesNotCutAFlowingBody(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{
+		ContentType: "text/event-stream",
+		Chunks:      []string{"data: 1\n\n", "data: 2\n\n", "data: 3\n\n", "data: 4\n\n", "data: 5\n\n", "data: 6\n\n"},
+		Pause:       60 * time.Millisecond,
+	})
+	d := &Default{Client: &nethttp.Client{Transport: &nethttp.Transport{DisableKeepAlives: true}}, Retry: map[int]Rule{}}
+	req := Request{
+		URL: up.URL + "/v1", Key: llm.Secret, Auth: llm.Bearer(), Stream: true, Timeout: 100 * time.Millisecond,
+	}
+	resp, err := d.Execute(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatalf("the bound cut the body: %v", err)
+	}
+	if got := strings.Count(string(body), "data:"); got != 6 {
+		t.Fatalf("%d events of 6 reached the caller", got)
+	}
 }

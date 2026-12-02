@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1112,6 +1113,60 @@ func TestContentEventIgnoresEmptyAndNullFields(t *testing.T) {
 	for _, tc := range cases {
 		if got := contentEvent(tc.format, []byte(tc.data)); got != tc.want {
 			t.Errorf("%s %s: got %v, want %v", tc.format, tc.data, got, tc.want)
+		}
+	}
+}
+
+// brokenBody serves its text and then fails the read, the way a connection the
+// far end dropped does.
+type brokenBody struct {
+	r   *strings.Reader
+	err error
+}
+
+func (b *brokenBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err == io.EOF {
+		return n, b.err
+	}
+	return n, err
+}
+
+func (b *brokenBody) Close() error { return nil }
+
+// aTimeout is a read error that reports itself as a deadline.
+type aTimeout struct{}
+
+func (aTimeout) Error() string   { return "i/o timeout" }
+func (aTimeout) Timeout() bool   { return true }
+func (aTimeout) Temporary() bool { return true }
+
+// A body that breaks after it delivered content is a lost connection, told
+// apart from an error the upstream reported and from our own timers.
+func TestALostConnectionIsItsOwnCause(t *testing.T) {
+	const content = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n"
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{io.ErrUnexpectedEOF, "closed early"},
+		{syscall.ECONNRESET, "reset"},
+		{aTimeout{}, "timed out"},
+	}
+	for _, tc := range cases {
+		for _, down := range []string{"openai", "claude"} {
+			c := &fakeClient{}
+			j := job(&brokenBody{r: strings.NewReader(content), err: tc.err}, "openai", down, c)
+			res := Run(context.Background(), j)
+			if !errors.Is(res.Err, ErrConnectionLost) || !errors.Is(res.Err, tc.err) {
+				t.Fatalf("%s %s→%s: %v", tc.want, "openai", down, res.Err)
+			}
+			if res.Status != 502 || !res.Wrote {
+				t.Fatalf("%s %s→%s: status %d wrote %v", tc.want, "openai", down, res.Status, res.Wrote)
+			}
+			if !strings.Contains(res.Reason, tc.want) {
+				t.Fatalf("%s %s→%s: reason %q", tc.want, "openai", down, res.Reason)
+			}
 		}
 	}
 }

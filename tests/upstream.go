@@ -34,6 +34,9 @@ type Reply struct {
 	// ThenSilent holds the body open and quiet after the chunks, so a test can
 	// watch what a stream sends while the upstream is still thinking.
 	ThenSilent bool
+	// Abort drops the connection after what was written, the way an edge that
+	// gives up on a request does.
+	Abort bool
 	// Header adds response headers.
 	Header map[string]string
 	// Match, when set, picks this reply for a request: steps are tried in
@@ -139,6 +142,9 @@ func (u *Upstream) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(rep.Chunks) == 0 {
 		_, _ = io.WriteString(w, rep.Body)
+		if rep.Abort {
+			panic(http.ErrAbortHandler)
+		}
 		return
 	}
 	f, _ := w.(http.Flusher)
@@ -156,6 +162,9 @@ func (u *Upstream) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if rep.Abort {
+		panic(http.ErrAbortHandler)
 	}
 	if rep.ThenSilent {
 		select {

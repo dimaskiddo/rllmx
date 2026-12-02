@@ -388,7 +388,7 @@ func (t *textReader) failed(name string, data []byte) bool {
 		return get("error").Exists() && !get("message").Exists()
 	}
 	e := get("error")
-	return e.IsObject() || e.Type == gjson.String
+	return translate.StreamError(e)
 }
 
 // errorOf reads the upstream's own words out of an error event, for the frame

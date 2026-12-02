@@ -48,6 +48,8 @@ func streamClass(err error) string {
 		return "timeout"
 	case errors.Is(err, stream.ErrTruncated):
 		return "truncated"
+	case errors.Is(err, stream.ErrConnectionLost):
+		return "connection_lost"
 	}
 	return "upstream_5xx"
 }

@@ -714,6 +714,7 @@
   "usage.class.budget_unavailable": "Budget Unavailable",
   "usage.class.capacity": "Queue Full",
   "usage.class.client_closed": "Client Disconnected",
+  "usage.class.connection_lost": "Upstream Connection Lost",
   "usage.class.content_filter": "Content Filtered",
   "usage.class.expired": "Login Expired",
   "usage.class.invalid_request": "Invalid Request",

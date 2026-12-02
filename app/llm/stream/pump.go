@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"syscall"
 	"time"
 
 	"rllmx/app/llm/translate"
@@ -77,6 +79,9 @@ type Result struct {
 	Err        error
 	// Status is the status the failure frame carried, 0 when the stream ended well.
 	Status int
+	// Reason is the message the client's failure frame carried, already stripped
+	// and cut short. Empty when the stream ended well.
+	Reason string
 }
 
 // Run moves an upstream stream to the client until it ends, fails or stalls.
@@ -114,6 +119,8 @@ type runner struct {
 	finish string
 	err    error
 	status int
+	// reason is the text the client's failure frame carried, for the log line.
+	reason string
 	// streamed counts the text, reasoning and tool-call bytes the codecs were
 	// given, which is what their writers keep until the stream ends.
 	streamed int
@@ -198,7 +205,7 @@ func (r *runner) limit() int {
 func (r *runner) result() Result {
 	return Result{
 		Usage: r.track.Final(r.j.RequestBytes), Finish: r.finish, ContentLen: r.track.ContentLen(),
-		TTFT: r.ttft, Wrote: r.wrote, Err: r.err, Status: r.status,
+		TTFT: r.ttft, Wrote: r.wrote, Err: r.err, Status: r.status, Reason: r.reason,
 	}
 }
 
@@ -284,7 +291,7 @@ func (r *runner) write(frames []translate.Frame) bool {
 // only for a stall, and 502 for everything else that breaks a stream.
 func (r *runner) fail(cause error, msg string) {
 	status := Status(cause)
-	r.err, r.status = cause, status
+	r.err, r.status, r.reason = cause, status, msg
 	if errors.Is(cause, ErrClientGone) {
 		return
 	}
@@ -317,6 +324,8 @@ func ReasonText(cause error) string {
 		return "The upstream stopped sending data"
 	case errors.Is(cause, ErrFirstChunk):
 		return "The upstream did not start answering in time"
+	case errors.Is(cause, ErrConnectionLost):
+		return "The upstream connection was lost" + lostDetail(cause)
 	case errors.Is(cause, ErrTruncated):
 		return "The upstream stream ended before it finished"
 	case errors.Is(cause, ErrEventTooLarge):
@@ -325,6 +334,21 @@ func ReasonText(cause error) string {
 		return "The upstream answer is too large"
 	}
 	return "The upstream stream ended with an error"
+}
+
+// lostDetail names how a connection went, in fixed words: the transport's own
+// text can carry the address it was reaching.
+func lostDetail(cause error) string {
+	var netErr net.Error
+	switch {
+	case errors.Is(cause, syscall.ECONNRESET):
+		return " (reset)"
+	case errors.Is(cause, io.ErrUnexpectedEOF):
+		return " (closed early)"
+	case errors.As(cause, &netErr) && netErr.Timeout():
+		return " (timed out)"
+	}
+	return ""
 }
 
 // maxUpstreamReason bounds the upstream's own words a client is shown, the same

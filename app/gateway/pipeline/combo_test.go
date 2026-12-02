@@ -1362,3 +1362,51 @@ func TestANestedComboThatCannotBeResolvedMovesTheOuterWalkOn(t *testing.T) {
 		t.Fatalf("%+v", row)
 	}
 }
+
+// A stream that breaks after it reached the client says why, in the row and in
+// the console, so a 502 the operator did not cause does not read as one.
+func TestABrokenStreamIsLoggedWithItsCause(t *testing.T) {
+	const content = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n"
+	for name, tc := range map[string]struct {
+		reply tests.Reply
+		class string
+		want  string
+		done  string
+	}{
+		"upstream error event": {
+			tests.Reply{ContentType: "text/event-stream", Chunks: []string{content, "data: {\"error\":{\"message\":\"gateway timeout\"}}\n\n"}},
+			"upstream_5xx", "gateway timeout", "· 502",
+		},
+		"connection dropped": {
+			tests.Reply{ContentType: "text/event-stream", Chunks: []string{content}, Abort: true},
+			"connection_lost", "closed early", "· 502 connection_lost",
+		},
+	} {
+		r := comboRig(t, []string{"forced/fm"}, tc.reply)
+		r.conn("forced", "k1")
+		if out, _ := r.do("/v1/chat/completions", comboStreamAsk); out.Status != 200 {
+			t.Fatalf("%s: %d", name, out.Status)
+		}
+		if row := r.last(); row.ErrorClass != tc.class {
+			t.Fatalf("%s: class %q, want %q", name, row.ErrorClass, tc.class)
+		}
+		var found bool
+		for _, line := range r.log.Lines() {
+			if strings.Contains(line, "forced/fm broke") && strings.Contains(line, tc.class) && strings.Contains(line, tc.want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s: no break line: %q", name, r.log.Lines())
+		}
+		found = false
+		for _, line := range r.log.Lines() {
+			if strings.Contains(line, tc.done) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s: the done line hides the class: %q", name, r.log.Lines())
+		}
+	}
+}

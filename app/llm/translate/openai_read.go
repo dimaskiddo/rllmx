@@ -115,6 +115,19 @@ func ReadErrorObject(e gjson.Result) *ChunkError {
 	return &ChunkError{Type: e.Get("type").String(), Message: e.Get("message").String()}
 }
 
+// StreamError reports a field that carries an error and not a placeholder: an
+// object, or a non-empty string. A null or an empty error is what many providers
+// put on a healthy chunk, so it is not a failure.
+func StreamError(e gjson.Result) bool {
+	switch e.Type {
+	case gjson.JSON:
+		return e.IsObject()
+	case gjson.String:
+		return e.String() != ""
+	}
+	return false
+}
+
 // MustJSON encodes a value as JSON text, or "" when it cannot.
 func MustJSON(v any) string {
 	b, _ := json.Marshal(v)

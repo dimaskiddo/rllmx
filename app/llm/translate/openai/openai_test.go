@@ -366,3 +366,23 @@ func TestAnImageBesideTheContentIsRead(t *testing.T) {
 		t.Error("an image beside the content is not a need")
 	}
 }
+
+// A null or empty error field is what some gateways put on a healthy chunk. It
+// is not a failure; a real error object still is.
+func TestANullErrorFieldIsNotAnError(t *testing.T) {
+	reader := OpenAICodec{}.NewStreamReader(ctx())
+	var text string
+	for _, ch := range reader.Read("", []byte(`{"choices":[{"delta":{"content":"hi"}}],"error":null}`)) {
+		if ch.Err != nil {
+			t.Fatalf("a null error failed the chunk: %v", ch.Err)
+		}
+		text += ch.Text
+	}
+	if text != "hi" {
+		t.Fatalf("text %q", text)
+	}
+	chunks := reader.Read("", []byte(`{"error":{"message":"boom"}}`))
+	if len(chunks) != 1 || chunks[0].Err == nil {
+		t.Fatalf("a real error was dropped: %+v", chunks)
+	}
+}

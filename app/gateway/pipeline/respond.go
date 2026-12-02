@@ -239,6 +239,17 @@ func streamFail(err error) *accountFail {
 	return &accountFail{status: stream.Status(err), class: streamClass(err), text: stream.ReasonText(err)}
 }
 
+// logStreamBreak says who cut a stream that had already reached the client, so a
+// 502 that was not our timer does not read as one.
+func (c *call) logStreamBreak(res stream.Result) {
+	if c.p.d.Log == nil {
+		return
+	}
+	c.p.d.Log.Warningf("stream %s/%s broke after %dms · %d B · %s: %s",
+		logName(c.dest.provider), logName(c.dest.model), c.p.d.Now().Sub(c.attemptStart).Milliseconds(),
+		res.ContentLen, c.errClass, logName(res.Reason))
+}
+
 // relay streams the answer to the client. The client's stream is opened by the
 // first frame, so an upstream that fails before sending anything can still be
 // answered by the next account.
@@ -291,6 +302,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		}
 		c.errClass = streamClass(res.Err)
 		c.rowStatus = res.Status
+		c.logStreamBreak(res)
 		return Output{Status: http.StatusOK, Streamed: true}, nil
 	}
 	c.noteFiltered(res.Finish)

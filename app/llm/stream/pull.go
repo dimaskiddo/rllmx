@@ -3,6 +3,7 @@ package stream
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -16,9 +17,12 @@ var (
 	ErrClientGone = errors.New("stream: the client went away")
 	ErrUpstream   = errors.New("stream: the upstream stream failed")
 	ErrTruncated  = errors.New("stream: the upstream ended before it finished")
-	errUsageWait  = errors.New("stream: the usage report did not arrive in time")
-	errKeepalive  = errors.New("stream: nothing to send yet")
-	errPeek       = errors.New("stream: the answer was held long enough")
+	// ErrConnectionLost is a body read that failed: a reset, an early close or a
+	// connection the far end dropped. It carries the transport's own error.
+	ErrConnectionLost = errors.New("stream: the upstream connection was lost")
+	errUsageWait      = errors.New("stream: the usage report did not arrive in time")
+	errKeepalive      = errors.New("stream: nothing to send yet")
+	errPeek           = errors.New("stream: the answer was held long enough")
 )
 
 // Timers are the three waits that bound a stream. A zero value disables one.
@@ -56,6 +60,9 @@ func newPull(body io.ReadCloser, src Source, t Timers) *pull {
 	go func() {
 		for {
 			ev, err := src.Next()
+			if err != nil && !ours(err) {
+				err = fmt.Errorf("%w: %w", ErrConnectionLost, err)
+			}
 			select {
 			case p.ch <- item{ev, err}:
 			case <-p.done:
@@ -67,6 +74,11 @@ func newPull(body io.ReadCloser, src Source, t Timers) *pull {
 		}
 	}()
 	return p
+}
+
+// ours reports an error the reader made itself, which is not a lost connection.
+func ours(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, ErrEventTooLarge) || errors.Is(err, ErrBadFrame)
 }
 
 // stop releases the reader and closes the upstream, which cancels its request.

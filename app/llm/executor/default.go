@@ -34,16 +34,15 @@ type Default struct {
 	Sleep func(time.Duration) <-chan time.Time
 }
 
-// bounded returns d, or a copy whose client carries the provider's own wait
-// bound: the client's timeout for the whole exchange, and its transport's header
-// timeout, because a client timeout alone lets a written body wait on headers
-// forever. The shared client is never mutated.
+// bounded returns d, or a copy whose transport carries the provider's own wait
+// for response headers. It is not a client timeout: that would also end an
+// answer still arriving, which is the stream timers' business. The shared
+// client is never mutated.
 func (d *Default) bounded(timeout time.Duration) *Default {
 	if timeout <= 0 || d.Client == nil {
 		return d
 	}
 	strict := *d.Client
-	strict.Timeout = timeout
 	switch t := strict.Transport.(type) {
 	case *http.Transport:
 		copied := t.Clone()

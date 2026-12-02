@@ -11,6 +11,7 @@ const periods = ["today", "24h", "7d", "30d", "60d", "all"];
 // the code. A class this map does not know keeps its code.
 const failureWords = {
   client_closed: "usage.class.client_closed",
+  connection_lost: "usage.class.connection_lost",
   content_filter: "usage.class.content_filter",
   timeout: "usage.class.timeout",
   stream_stall: "usage.class.stream_stall",
