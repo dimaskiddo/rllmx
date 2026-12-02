@@ -58,16 +58,18 @@ type Policy struct {
 }
 
 // Read is one combo's policy from the settings document: the per-combo entry,
-// then the global strategy, then fallback. Smart's knobs live only in the
-// per-combo entry only, never as a top-level key.
+// then the global strategy while routing is on, then fallback. Smart's knobs
+// live only in the per-combo entry only, never as a top-level key.
 func Read(doc document.Doc, name string) Policy {
 	p := Policy{
 		Name: name, Strategy: DefaultStrategy, Sticky: true, Threshold: DefaultThreshold, RouterModel: defaultRouterModel,
 		MinPanel: DefaultMinPanel, StragglerMS: DefaultStragglerMS, PanelMS: DefaultPanelMS,
 	}
 	p.RotationLimit = rotationLimit(doc)
-	if s, _ := doc.GetString("comboStrategy"); strings.TrimSpace(s) != "" {
-		p.Strategy = s
+	if doc.Bool("routingEnabled", true) {
+		if s, _ := doc.GetString("comboStrategy"); strings.TrimSpace(s) != "" {
+			p.Strategy = s
+		}
 	}
 	entry := gjson.Get(doc.String(), "comboStrategies."+text.EscapePath(name))
 	if !entry.IsObject() {
@@ -125,8 +127,12 @@ func normalise(s string) string {
 	return DefaultStrategy
 }
 
-// rotationLimit is the round-robin sticky count; a value below one reads as one.
+// rotationLimit is the round-robin sticky count; a value below one reads as
+// one, and the global count is off with global routing.
 func rotationLimit(doc document.Doc) int {
+	if !doc.Bool("routingEnabled", true) {
+		return 1
+	}
 	v := gjson.Get(doc.String(), "comboStickyRoundRobinLimit")
 	if v.Type != gjson.Number || v.Int() < 1 {
 		return 1

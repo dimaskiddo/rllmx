@@ -37,6 +37,8 @@ func (c *SettingsController) gate(cur document.Doc, patch map[string]string) str
 // hides or disables a child while its switch is off, and the API refuses the
 // same write, so a script cannot store what the page would not let a person.
 var parentOf = map[string]string{
+	"fallbackStrategy": "routingEnabled", "stickyRoundRobinLimit": "routingEnabled",
+	"comboStrategy": "routingEnabled", "comboStickyRoundRobinLimit": "routingEnabled",
 	"headroomUrl": "headroomEnabled", "headroomCompressUserMessages": "headroomEnabled", "headroomTimeoutMs": "headroomEnabled",
 	"cavemanLevel": "cavemanEnabled", "cavemanRoutingMode": "cavemanEnabled",
 	"ponytailLevel": "ponytailEnabled", "ponytailRoutingMode": "ponytailEnabled",
@@ -57,7 +59,9 @@ var catalogRouterKeys = map[string]bool{
 // The master, group and parent switches themselves are never gated.
 func (c *SettingsController) gateOf(key string, post document.Doc) string {
 	if parent, ok := parentOf[key]; ok {
-		if !post.Bool(parent, false) {
+		// Global routing is on unless the row says otherwise; every other
+		// parent is off unless it says so.
+		if !post.Bool(parent, parent == "routingEnabled") {
 			return parent
 		}
 		if (key == "autoPlanComboId" || key == "autoCodeComboId") && post.Str("autoPlanMode", "auto") != "manual" {

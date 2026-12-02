@@ -44,8 +44,9 @@ func (c *settingsCache) get(ctx context.Context) (document.Doc, error) {
 
 func (c *settingsCache) drop() { c.v.Drop() }
 
-// strategyFor is the provider's own strategy, else the global one, else fill-first.
-// A name this version does not know behaves as fill-first.
+// strategyFor is the provider's own strategy, else the global one while routing
+// is on, else fill-first. A name this version does not know behaves as
+// fill-first.
 func strategyFor(s document.Doc, provider string) string {
 	if raw, ok := s.GetRaw("providerStrategies"); ok {
 		entry := gjson.Get(raw, text.EscapePath(provider))
@@ -57,6 +58,9 @@ func strategyFor(s document.Doc, provider string) string {
 		if v := entry.Get("fallbackStrategy").String(); v != "" {
 			return known(v)
 		}
+	}
+	if !s.Bool("routingEnabled", true) {
+		return strategyFill
 	}
 	if v, _ := s.GetString("fallbackStrategy"); v != "" {
 		return known(v)
@@ -82,13 +86,16 @@ func known(name string) string {
 	return strategyFill
 }
 
-// stickyLimit is the provider's limit, else the global one, else 3. Zero,
-// negative and unreadable values fall through to the next.
+// stickyLimit is the provider's limit, else the global one while routing is on,
+// else 3. Zero, negative and unreadable values fall through to the next.
 func stickyLimit(s document.Doc, provider string) int {
 	if raw, ok := s.GetRaw("providerStrategies"); ok {
 		if n := positive(gjson.Get(raw, text.EscapePath(provider)+".stickyRoundRobinLimit")); n > 0 {
 			return n
 		}
+	}
+	if !s.Bool("routingEnabled", true) {
+		return defaultSticky
 	}
 	if raw, ok := s.GetRaw("stickyRoundRobinLimit"); ok {
 		if n := positive(gjson.Parse(raw)); n > 0 {

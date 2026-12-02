@@ -43,7 +43,9 @@ export const settingsMethods = {
     const raw = this.settings.providerStrategies || {};
     const own = strategyEntry(raw[this.id]);
     this.strategy.roundRobin = own.fallbackStrategy === "round-robin";
-    const limit = own.stickyRoundRobinLimit || this.settings.stickyRoundRobinLimit || 3;
+    // The global sticky count is part of global routing, off with the switch.
+    const globalLimit = this.settings.routingEnabled === false ? 0 : this.settings.stickyRoundRobinLimit;
+    const limit = own.stickyRoundRobinLimit || globalLimit || 3;
     this.strategy.sticky = String(limit);
   },
 

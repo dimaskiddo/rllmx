@@ -1380,11 +1380,11 @@ h2 + .form-label {
   color: #c9d1d9;
 }
 
-/* Two columns of cards on a wide screen, one below. */
+/* Two columns of cards on a wide screen, one below; the cards of a row share
+   the row's height, so a short list leaves no gap beside a long one. */
 .rl-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
   gap: 1rem;
 }
 

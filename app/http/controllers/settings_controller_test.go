@@ -886,6 +886,10 @@ func TestAChildSettingIsRefusedWhileItsSwitchIsOff(t *testing.T) {
 		{"catalog router", `{"eccSkillsEnabled":false,"ecc_auto_skill_routerEnabled":true}`, `{"eccSkillsEnabled":true,"ecc_auto_skill_routerEnabled":true}`},
 		{"a skill under a closed master", `{"globalSkillsEnabled":false,"plainEnabled":true}`, `{"globalSkillsEnabled":true,"plainEnabled":true}`},
 		{"a catalog skill under a closed group", `{"eccSkillsEnabled":false,"catEnabled":true}`, `{"eccSkillsEnabled":true,"catEnabled":true}`},
+		{"global routing off", `{"routingEnabled":false,"fallbackStrategy":"round-robin"}`, `{"routingEnabled":true,"fallbackStrategy":"round-robin"}`},
+		{"sticky limit under closed routing", `{"routingEnabled":false,"stickyRoundRobinLimit":5}`, `{"routingEnabled":true,"stickyRoundRobinLimit":5}`},
+		{"combo strategy under closed routing", `{"routingEnabled":false,"comboStrategy":"round-robin"}`, `{"routingEnabled":true,"comboStrategy":"round-robin"}`},
+		{"combo sticky under closed routing", `{"routingEnabled":false,"comboStickyRoundRobinLimit":5}`, `{"routingEnabled":true,"comboStickyRoundRobinLimit":5}`},
 	}
 	for _, c := range cases {
 		m := gateRig(t)
@@ -896,12 +900,24 @@ func TestAChildSettingIsRefusedWhileItsSwitchIsOff(t *testing.T) {
 			t.Errorf("%s: the same write with the switch on gave %d %s", c.name, code, raw)
 		}
 	}
+
+	// The local overrides and the strict switch do not hang under the master.
+	m := gateRig(t)
+	for _, body := range []string{
+		`{"routingEnabled":false,"providerStrategies":{"p":"round-robin"}}`,
+		`{"routingEnabled":false,"comboStrategies":{"c":{"fallbackStrategy":"smart"}}}`,
+		`{"routingEnabled":false,"strictTranslationEnabled":true}`,
+	} {
+		if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", body, true); code != 200 {
+			t.Errorf("%s: a local write under closed routing gave %d %s", body, code, raw)
+		}
+	}
 }
 
 func TestTheSwitchesThemselvesAreNeverGated(t *testing.T) {
 	m := gateRig(t)
 	body := `{"globalSkillsEnabled":false,"builtinSkillsEnabled":false,"eccSkillsEnabled":false,"headroomEnabled":false,` +
-		`"autoPlanEnabled":false,"cavemanEnabled":false,"customPromptEnabled":false,"autoSwitchEnabled":false}`
+		`"autoPlanEnabled":false,"cavemanEnabled":false,"customPromptEnabled":false,"autoSwitchEnabled":false,"routingEnabled":false}`
 	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", body, true); code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
@@ -951,5 +967,30 @@ func TestAComboStrategyChangeClearsRotationAndSticky(t *testing.T) {
 	}
 	if resets != 1 {
 		t.Fatalf("a write that changes no combo order reset them: %d", resets)
+	}
+	// The master switch changes which strategy a combo with no entry runs.
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"routingEnabled":false}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if resets != 2 {
+		t.Fatalf("a routing switch flip did not reset them: %d", resets)
+	}
+}
+
+// The routing master switch is on for a row that never stored it, and the view
+// and the write agree on it.
+func TestTheRoutingSwitchDefaultsOnAndRoundTrips(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	m.settingsRoutes(&SettingsController{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
+
+	if code, out, raw := m.call(nethttp.MethodGet, "/api/settings", "", true); code != 200 || out["routingEnabled"] != true {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, _, raw := m.call(nethttp.MethodPatch, "/api/settings", `{"routingEnabled":false}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if _, out, raw := m.call(nethttp.MethodGet, "/api/settings", "", true); out["routingEnabled"] != false {
+		t.Fatalf("%s", raw)
 	}
 }

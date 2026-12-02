@@ -322,15 +322,17 @@ func TestStickyLimitReading(t *testing.T) {
 		settings string
 		want     int
 	}{
-		"default":                       {`{}`, 3},
-		"global number":                 {`{"stickyRoundRobinLimit":5}`, 5},
-		"global string":                 {`{"stickyRoundRobinLimit":"4"}`, 4},
-		"zero falls through":            {`{"stickyRoundRobinLimit":0}`, 3},
-		"negative falls through":        {`{"stickyRoundRobinLimit":-2}`, 3},
-		"unparsable falls through":      {`{"stickyRoundRobinLimit":"many"}`, 3},
-		"provider wins":                 {`{"stickyRoundRobinLimit":5,"providerStrategies":{"p":{"stickyRoundRobinLimit":2}}}`, 2},
-		"provider zero falls to global": {`{"stickyRoundRobinLimit":5,"providerStrategies":{"p":{"stickyRoundRobinLimit":0}}}`, 5},
-		"dotted provider id":            {`{"providerStrategies":{"a.b":{"stickyRoundRobinLimit":7}}}`, 3},
+		"default":                        {`{}`, 3},
+		"global number":                  {`{"stickyRoundRobinLimit":5}`, 5},
+		"global string":                  {`{"stickyRoundRobinLimit":"4"}`, 4},
+		"zero falls through":             {`{"stickyRoundRobinLimit":0}`, 3},
+		"negative falls through":         {`{"stickyRoundRobinLimit":-2}`, 3},
+		"unparsable falls through":       {`{"stickyRoundRobinLimit":"many"}`, 3},
+		"provider wins":                  {`{"stickyRoundRobinLimit":5,"providerStrategies":{"p":{"stickyRoundRobinLimit":2}}}`, 2},
+		"provider zero falls to global":  {`{"stickyRoundRobinLimit":5,"providerStrategies":{"p":{"stickyRoundRobinLimit":0}}}`, 5},
+		"dotted provider id":             {`{"providerStrategies":{"a.b":{"stickyRoundRobinLimit":7}}}`, 3},
+		"global off ignores its limit":   {`{"routingEnabled":false,"stickyRoundRobinLimit":5}`, 3},
+		"provider wins while global off": {`{"routingEnabled":false,"stickyRoundRobinLimit":5,"providerStrategies":{"p":{"stickyRoundRobinLimit":2}}}`, 2},
 	}
 	for name, c := range cases {
 		prov := "p"
@@ -354,6 +356,12 @@ func TestStrategyReading(t *testing.T) {
 		`{"providerStrategies":{"p":"round-robin"}}`:                                 "round-robin",
 		`{"fallbackStrategy":"round-robin","providerStrategies":{"p":"fill-first"}}`: "fill-first",
 		`{"providerStrategies":{"p":"nonsense"},"fallbackStrategy":"round-robin"}`:   "fill-first",
+		// Global routing off leaves the provider's own entry alone.
+		`{"routingEnabled":false,"fallbackStrategy":"round-robin"}`:                                       "fill-first",
+		`{"routingEnabled":true,"fallbackStrategy":"round-robin"}`:                                        "round-robin",
+		`{"routingEnabled":false,"providerStrategies":{"p":{"fallbackStrategy":"round-robin"}}}`:          "round-robin",
+		`{"routingEnabled":false,"providerStrategies":{"p":"round-robin"}}`:                               "round-robin",
+		`{"routingEnabled":false,"providerStrategies":{"p":"nonsense"},"fallbackStrategy":"round-robin"}`: "fill-first",
 	} {
 		if got := strategyFor(document.From(settings), "p"); got != want {
 			t.Errorf("%s: %s, want %s", settings, got, want)

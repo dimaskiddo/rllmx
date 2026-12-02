@@ -593,6 +593,8 @@
   "settings.requireLoginHint": "When on, the dashboard asks for a password or a single sign-on. When off, a local caller still needs a session for keys and provider logins.",
   "settings.roundRobin": "Round robin",
   "settings.routing": "Routing",
+  "settings.routingOn": "Enabled",
+  "settings.routingHint": "Off, only a provider or combo that names its own strategy keeps it; one that names none uses fill-first, or fallback for a combo.",
   "settings.saml": "SAML 2.0",
   "settings.samlAttributeEmail": "Email attribute",
   "settings.samlAttributeName": "Name attribute",

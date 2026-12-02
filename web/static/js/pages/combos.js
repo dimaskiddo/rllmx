@@ -66,7 +66,7 @@ window.Alpine.data("combosPage", () => Object.assign({
       this.choices = choices;
       this.adapter = this.adapterFrom(settings.capacityAdapter);
       this.strategies = settings.comboStrategies || {};
-      this.globalStrategy = settings.comboStrategy || "fallback";
+      this.globalStrategy = settings.routingEnabled === false ? "fallback" : (settings.comboStrategy || "fallback");
     } catch (err) {
       this.error = err.message;
     } finally {
@@ -316,7 +316,7 @@ window.Alpine.data("combosPage", () => Object.assign({
       const settings = await patchSettings({ comboStrategies: next });
       this.adapter = this.adapterFrom(settings.capacityAdapter);
       this.strategies = settings.comboStrategies || {};
-      this.globalStrategy = settings.comboStrategy || "fallback";
+      this.globalStrategy = settings.routingEnabled === false ? "fallback" : (settings.comboStrategy || "fallback");
       return true;
     } catch (err) {
       toast().error(err.message);

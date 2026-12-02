@@ -97,8 +97,15 @@
   <section class="card" x-show="!loading">
     <div class="card-header rl-card-head">
       <h2 class="rl-card-title" x-t="settings.routing"></h2>
+      <label class="form-check form-switch rl-switch">
+        <input class="form-check-input" type="checkbox" id="routing-enabled" role="switch" x-bind:aria-label="label('settings.routingOn') + ' ' + label('settings.routing')" x-bind:checked="form.routingEnabled" x-on:change="setBool('form.routingEnabled', $event)">
+        <span class="form-check-label" x-t="settings.routingOn"></span>
+      </label>
     </div>
     <div class="card-body">
+      <p class="rl-hint" x-t="settings.routingHint"></p>
+      <fieldset class="rl-fieldset" x-bind:disabled="form.routingEnabled !== true">
+        <legend class="visually-hidden" x-t="settings.routing"></legend>
       <label class="form-label" for="account-strategy" x-t="settings.accountStrategy"></label>
       <select class="form-select" id="account-strategy" x-bind:value="form.fallbackStrategy" x-on:change="setField('form.fallbackStrategy', $event)">
         <option value="fill-first" x-t="settings.fillFirst"></option>
@@ -118,6 +125,7 @@
       <label class="form-label" for="combo-sticky" x-t="settings.comboStickyLimit"></label>
       <input class="form-control" id="combo-sticky" type="number" min="1" max="1000" x-bind:value="form.comboStickyRoundRobinLimit" x-on:input="setField('form.comboStickyRoundRobinLimit', $event)">
       <p class="rl-hint" x-t="settings.comboStickyHint"></p>
+      </fieldset>
 
       <div class="form-check form-switch rl-switch">
         <input class="form-check-input" type="checkbox" id="strict-translation" role="switch" x-bind:checked="form.strictTranslationEnabled" x-on:change="setBool('form.strictTranslationEnabled', $event)">
@@ -135,7 +143,7 @@
     <div class="card-header rl-card-head">
       <h2 class="rl-card-title" x-t="settings.cache"></h2>
       <label class="form-check form-switch rl-switch">
-        <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('settings.cacheOn') + ' ' + label('settings.cache')" x-bind:checked="cache.enabled" x-on:change="setCacheBool('enabled', $event)">
+        <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('settings.cacheOn') + ' ' + label('settings.cache')" x-bind:checked="cache.enabled" x-on:change="setCacheEnabled($event)">
         <span class="form-check-label" x-t="settings.cacheOn"></span>
       </label>
     </div>
@@ -215,7 +223,7 @@
       </fieldset>
 
       <div class="rl-actions">
-        <button type="button" class="btn btn-primary" x-bind:disabled="busy === true" x-on:click="savedCache()" x-t="common.save"></button>
+        <button type="button" class="btn btn-primary" x-bind:disabled="busy === true || cache.enabled !== true" x-on:click="savedCache()" x-t="common.save"></button>
       </div>
     </div>
   </section>

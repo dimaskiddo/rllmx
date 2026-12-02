@@ -593,6 +593,8 @@
   "settings.requireLoginHint": "Saat aktif, dasbor meminta kata sandi atau single sign-on. Saat nonaktif, pemanggil lokal tetap butuh sesi untuk kunci dan login penyedia.",
   "settings.roundRobin": "Giliran bergilir",
   "settings.routing": "Perutean",
+  "settings.routingOn": "Aktif",
+  "settings.routingHint": "Saat nonaktif, hanya penyedia atau kombo yang menyebut strateginya sendiri yang memakainya; yang tidak menyebut memakai fill-first, atau fallback untuk kombo.",
   "settings.saml": "SAML 2.0",
   "settings.samlAttributeEmail": "Atribut email",
   "settings.samlAttributeName": "Atribut nama",

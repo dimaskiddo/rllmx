@@ -1820,6 +1820,27 @@ func TestTheExpiryDialogIsWideAndNamesItsWindows(t *testing.T) {
 	}
 }
 
+// A quota card with one limit row beside one with three leaves a hole unless
+// the row sizes both alike; the grid must stretch, not align to the start.
+func TestTheQuotaCardsInARowShareOneHeight(t *testing.T) {
+	if page := readWeb(t, "static/pages/quota.html"); !strings.Contains(page, `<div class="rl-columns">`) {
+		t.Error("the quota cards are not laid out in the shared column grid")
+	}
+	css := readWeb(t, "static/css/components.css")
+	start := strings.Index(css, ".rl-columns {")
+	if start < 0 {
+		t.Fatal("the column grid has no rule")
+	}
+	end := strings.Index(css[start:], "}")
+	rule := css[start : start+end]
+	if !strings.Contains(rule, "display: grid") {
+		t.Error("the column grid is not a grid")
+	}
+	if strings.Contains(rule, "align-items") {
+		t.Error("the column grid sizes each card to its own content instead of the row")
+	}
+}
+
 // An account single sign-on provisioned has no password the user knows, so the
 // dialog asks only for the new one until they set it.
 func TestASetPasswordDialogAsksNoCurrentPasswordWhenNoneIsKnown(t *testing.T) {
@@ -3960,11 +3981,14 @@ func TestTheCachePolicyCardOffersWhatTheServerAccepts(t *testing.T) {
 	}
 	// A save sends the whole setting, or the switch and the lifetime would be
 	// cleared by a card that only sent the rules.
-	save := methodBody(js, "savedCache")
-	for _, want := range []string{"enabled: c.enabled", "ttlSeconds: ttl", "maxEntryKb: kb", "semantic", "policies"} {
+	save := methodBody(js, "cacheBody")
+	for _, want := range []string{"enabled: enabled === true", "ttlSeconds: ttl", "maxEntryKb: kb", "semantic", "policies"} {
 		if !strings.Contains(save, want) {
-			t.Errorf("savedCache does not send %q", want)
+			t.Errorf("cacheBody does not send %q", want)
 		}
+	}
+	if !strings.Contains(methodBody(js, "savedCache"), "responseCache: body") {
+		t.Error("savedCache does not send the body cacheBody builds")
 	}
 }
 
@@ -3984,10 +4008,20 @@ func TestControlsUnderAnOffSwitchAreDisabled(t *testing.T) {
 			t.Errorf("%s is outside the cache fieldset", id)
 		}
 	}
-	for _, outside := range []string{`setCacheBool('enabled', $event)`, `savedCache()`} {
+	for _, outside := range []string{`setCacheEnabled($event)`, `savedCache()`} {
 		if strings.Contains(inside, outside) {
 			t.Errorf("%s is inside the fieldset, so the off state could not be saved", outside)
 		}
+	}
+	if !strings.Contains(settings, `x-bind:disabled="busy === true || cache.enabled !== true"`) {
+		t.Error("the cache save button runs while the card is off")
+	}
+	cacheJS := readWeb(t, "static/js/pages/settings.js")
+	if !strings.Contains(cacheJS, "async setCacheEnabled(event)") {
+		t.Error("the cache switch does not save itself, so the off card still needs the button")
+	}
+	if !strings.Contains(cacheJS, `let body = { enabled: false };`) {
+		t.Error("switching the cache off does not send only the switch")
 	}
 
 	endpoint := readWeb(t, "static/pages/endpoint.html")
@@ -4017,6 +4051,38 @@ func TestControlsUnderAnOffSwitchAreDisabled(t *testing.T) {
 
 // A filtered answer was served, so the usage page names it and offers it as its
 // own status, instead of counting it with the failures or hiding it as ok.
+func TestTheRoutingSwitchGatesOnlyTheGlobalStrategy(t *testing.T) {
+	settings := readWeb(t, "static/pages/settings.html")
+	if !strings.Contains(settings, `id="routing-enabled"`) || !strings.Contains(settings, `setBool('form.routingEnabled', $event)`) {
+		t.Error("the routing card has no master switch")
+	}
+	open := strings.Index(settings, `<fieldset class="rl-fieldset" x-bind:disabled="form.routingEnabled !== true">`)
+	if open < 0 {
+		t.Fatal("the global strategy fields are not disabled with the routing switch")
+	}
+	closing := open + strings.Index(settings[open:], "</fieldset>")
+	inside := settings[open:closing]
+	for _, id := range []string{"account-strategy", "sticky-limit", "combo-strategy", "combo-sticky"} {
+		if !strings.Contains(inside, `id="`+id+`"`) {
+			t.Errorf("%s is outside the routing fieldset", id)
+		}
+	}
+	if strings.Contains(inside, `id="strict-translation"`) {
+		t.Error("strict translation is inside the routing fieldset")
+	}
+	js := readWeb(t, "static/js/pages/settings.js")
+	save := methodBody(js, "savedRouting")
+	if !strings.Contains(save, "body.routingEnabled") || !strings.Contains(save, "if (body.routingEnabled)") {
+		t.Error("savedRouting sends the global keys with the switch off")
+	}
+	if !strings.Contains(readWeb(t, "static/js/pages/combos.js"), `settings.routingEnabled === false ? "fallback"`) {
+		t.Error("the combo page's default label ignores the routing switch")
+	}
+	if !strings.Contains(readWeb(t, "static/js/pages/provider-settings.js"), "settings.routingEnabled === false") {
+		t.Error("the provider sticky default ignores the routing switch")
+	}
+}
+
 func TestTheUsagePageNamesAFilteredAnswer(t *testing.T) {
 	js := readWeb(t, "static/js/pages/usage.js")
 	if !strings.Contains(js, `content_filter: "usage.class.content_filter"`) {

@@ -30,7 +30,7 @@ import (
 // rewritesComboOrder reports a write that changes how a combo rotates or
 // chooses, after which a remembered rotation or session choice is stale.
 func rewritesComboOrder(patch map[string]string) bool {
-	for _, key := range []string{"comboStrategy", "comboStickyRoundRobinLimit", "comboStrategies"} {
+	for _, key := range []string{"routingEnabled", "comboStrategy", "comboStickyRoundRobinLimit", "comboStrategies"} {
 		if _, ok := patch[key]; ok {
 			return true
 		}
@@ -81,6 +81,7 @@ type settingsView struct {
 
 	ComboStrategy              string          `json:"comboStrategy"`
 	FallbackStrategy           string          `json:"fallbackStrategy"`
+	RoutingEnabled             bool            `json:"routingEnabled"`
 	ComboStrategies            json.RawMessage `json:"comboStrategies"`
 	ComboStickyRoundRobinLimit int             `json:"comboStickyRoundRobinLimit"`
 	StickyRoundRobinLimit      int             `json:"stickyRoundRobinLimit"`
@@ -241,6 +242,7 @@ func (c *SettingsController) view(d document.Doc) settingsView {
 		SAMLAttributeName:            d.Str("samlAttributeName", "name"),
 		ComboStrategy:                d.Str("comboStrategy", combo.DefaultStrategy),
 		FallbackStrategy:             account.Strategy(d.Str("fallbackStrategy", "fill-first")),
+		RoutingEnabled:               d.Bool("routingEnabled", true),
 		ComboStrategies:              rawObject(d, "comboStrategies", "{}"),
 		ComboStickyRoundRobinLimit:   d.Int("comboStickyRoundRobinLimit", 1),
 		StickyRoundRobinLimit:        d.Int("stickyRoundRobinLimit", 3),
@@ -342,6 +344,7 @@ var settingsRules = map[string]settingRule{
 	"samlAttributeEmail":              textRule(128),
 	"samlAttributeName":               textRule(128),
 	"comboStrategy":                   enumRule(combo.StrategyFallback, combo.StrategyRoundRobin, combo.StrategySmart, combo.StrategyFusion),
+	"routingEnabled":                  boolRule,
 	"fallbackStrategy":                strategyRule,
 	"comboStickyRoundRobinLimit":      intRule(1, 1000),
 	"stickyRoundRobinLimit":           intRule(1, 100),

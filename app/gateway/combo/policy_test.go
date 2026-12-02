@@ -36,6 +36,21 @@ func TestTheStrategyComesFromTheComboThenTheGlobalThenFallback(t *testing.T) {
 	}
 }
 
+func TestTheGlobalComboStrategyIsOffWhileRoutingIsOff(t *testing.T) {
+	off := doc(t, `{"routingEnabled":false,"comboStrategy":"round-robin"}`)
+	if p := Read(off, "x"); p.Strategy != StrategyFallback {
+		t.Fatalf("the global strategy acted while routing is off: %+v", p)
+	}
+	own := doc(t, `{"routingEnabled":false,"comboStrategy":"round-robin","comboStrategies":{"x":{"fallbackStrategy":"smart"}}}`)
+	if p := Read(own, "x"); p.Strategy != StrategySmart {
+		t.Fatalf("the combo's own strategy lost: %+v", p)
+	}
+	limit := doc(t, `{"routingEnabled":false,"comboStickyRoundRobinLimit":5,"comboStrategies":{"x":{"fallbackStrategy":"round-robin"}}}`)
+	if p := Read(limit, "x"); p.Strategy != StrategyRoundRobin || p.RotationLimit != 1 {
+		t.Fatalf("a combo round robin under off routing: %+v", p)
+	}
+}
+
 func TestANameWithADotIsStillOneName(t *testing.T) {
 	d := doc(t, `{"comboStrategies":{"prod.fast":{"fallbackStrategy":"fusion"}}}`)
 	if p := Read(d, "prod.fast"); p.Strategy != StrategyFusion {

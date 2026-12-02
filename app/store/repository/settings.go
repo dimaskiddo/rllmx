@@ -54,7 +54,7 @@ type settingDefault struct{ key, raw string }
 // until an operator sets it.
 var settingDefaults = []settingDefault{
 	{"cloudEnabled", "false"}, {"tunnelEnabled", "false"}, {"tunnelUrl", `""`}, {"tunnelProvider", `"cloudflare"`},
-	{"tailscaleEnabled", "false"}, {"tailscaleUrl", `""`}, {"stickyRoundRobinLimit", "3"}, {"providerStrategies", "{}"},
+	{"tailscaleEnabled", "false"}, {"tailscaleUrl", `""`}, {"stickyRoundRobinLimit", "3"}, {"providerStrategies", "{}"}, {"routingEnabled", "true"},
 	{"quotaVisibility", "{}"}, {"comboStrategy", `"fallback"`}, {"comboStickyRoundRobinLimit", "1"}, {"comboStrategies", "{}"},
 	{"capacityAdapter", `{"vision":{"enabled":true,"roundRobin":false,"models":[]},"pdf":{"enabled":false,"roundRobin":false,"models":[]},"audioInput":{"enabled":true,"roundRobin":false,"models":[]},"videoInput":{"enabled":false,"roundRobin":false,"models":[]}}`},
 	{"requireLogin", "true"}, {"requireApiKey", "true"}, {"tunnelDashboardAccess", "true"}, {"authMode", `"password"`},

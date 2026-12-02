@@ -60,6 +60,7 @@ window.Alpine.data("settingsPage", () => Object.assign({
     samlAttributeEmail: "email",
     samlAttributeName: "name",
     fallbackStrategy: "fill-first",
+    routingEnabled: true,
     stickyRoundRobinLimit: 3,
     comboStrategy: "fallback",
     comboStickyRoundRobinLimit: 1,
@@ -188,17 +189,22 @@ window.Alpine.data("settingsPage", () => Object.assign({
 
   savedRouting() {
     const body = {
-      fallbackStrategy: this.form.fallbackStrategy,
-      comboStrategy: this.form.comboStrategy,
+      routingEnabled: this.form.routingEnabled === true,
       strictTranslationEnabled: this.form.strictTranslationEnabled === true,
     };
-    const sticky = clampInt(this.form.stickyRoundRobinLimit, 1, 100);
-    if (sticky !== null) {
-      body.stickyRoundRobinLimit = sticky;
-    }
-    const comboSticky = clampInt(this.form.comboStickyRoundRobinLimit, 1, 1000);
-    if (comboSticky !== null) {
-      body.comboStickyRoundRobinLimit = comboSticky;
+    // The four global strategy keys are refused while the switch is off; their
+    // stored values stay as they are.
+    if (body.routingEnabled) {
+      body.fallbackStrategy = this.form.fallbackStrategy;
+      body.comboStrategy = this.form.comboStrategy;
+      const sticky = clampInt(this.form.stickyRoundRobinLimit, 1, 100);
+      if (sticky !== null) {
+        body.stickyRoundRobinLimit = sticky;
+      }
+      const comboSticky = clampInt(this.form.comboStickyRoundRobinLimit, 1, 1000);
+      if (comboSticky !== null) {
+        body.comboStickyRoundRobinLimit = comboSticky;
+      }
     }
     this.patch(body, "settings.savedRouting");
   },
@@ -237,16 +243,16 @@ window.Alpine.data("settingsPage", () => Object.assign({
     }
   },
 
-  // savedCache sends the whole setting: a write replaces the object, so a card
-  // that sent only the rules would clear the switch and the lifetime.
-  savedCache() {
+  // cacheBody builds the whole setting a write sends: a write that turns the
+  // cache on replaces the object, so every field travels with the switch. It
+  // answers null when a number on the card is out of range.
+  cacheBody(enabled) {
     const c = this.cache;
     const ttl = clampInt(c.ttlSeconds, 1, 604800);
     const kb = clampInt(c.maxEntryKb, 1, 4096);
     const threshold = parseFloat(c.semThreshold);
     if (ttl === null || kb === null || isNaN(threshold) || threshold < 0.8 || threshold > 0.99) {
-      this.fieldError = t("settings.cacheNumbers");
-      return;
+      return null;
     }
     const policies = [];
     for (const row of c.policies) {
@@ -260,16 +266,14 @@ window.Alpine.data("settingsPage", () => Object.assign({
       if (row.threshold !== "") {
         const th = parseFloat(row.threshold);
         if (isNaN(th) || th < 0.8 || th > 0.99) {
-          this.fieldError = t("settings.cacheNumbers");
-          return;
+          return null;
         }
         p.threshold = th;
       }
       if (row.ttlSeconds !== "") {
         const secs = clampInt(row.ttlSeconds, 1, 604800);
         if (secs === null) {
-          this.fieldError = t("settings.cacheNumbers");
-          return;
+          return null;
         }
         p.ttlSeconds = secs;
       }
@@ -282,7 +286,39 @@ window.Alpine.data("settingsPage", () => Object.assign({
     if (c.semModel.trim()) {
       semantic.embeddingModel = c.semModel.trim();
     }
-    return this.patch({ responseCache: { enabled: c.enabled, ttlSeconds: ttl, maxEntryKb: kb, semantic, policies } }, "settings.savedCache");
+    return { enabled: enabled === true, ttlSeconds: ttl, maxEntryKb: kb, semantic, policies };
+  },
+
+  savedCache() {
+    const body = this.cacheBody(this.cache.enabled);
+    if (body === null) {
+      this.fieldError = t("settings.cacheNumbers");
+      return;
+    }
+    return this.patch({ responseCache: body }, "settings.savedCache");
+  },
+
+  // setCacheEnabled stores the master switch at once, so the off state does not
+  // wait on the Save button its card disables. On sends the whole object because
+  // the server replaces it; off sends only the switch and keeps the stored
+  // fields.
+  async setCacheEnabled(event) {
+    const box = event.target;
+    const on = box.checked === true;
+    let body = { enabled: false };
+    if (on) {
+      body = this.cacheBody(true);
+      if (body === null) {
+        box.checked = false;
+        this.fieldError = t("settings.cacheNumbers");
+        return;
+      }
+    }
+    this.cache.enabled = on;
+    if (!(await this.patch({ responseCache: body }, "settings.savedCache"))) {
+      this.cache.enabled = !on;
+      box.checked = !on;
+    }
   },
 
   ssoType() {

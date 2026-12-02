@@ -25,7 +25,7 @@ Stored data comes through a `Snapshot` that reads aliases, nodes and combo names
 
 ### Combos
 
-A combo has a name and an ordered list of `provider/model` strings or other combo names. The strategy comes from `settings.comboStrategies[name].fallbackStrategy`, then `settings.comboStrategy`, then `fallback`.
+A combo has a name and an ordered list of `provider/model` strings or other combo names. The strategy comes from `settings.comboStrategies[name].fallbackStrategy`, then `settings.comboStrategy` while `routingEnabled` is on, then `fallback`.
 
 | Strategy | Behavior |
 |---|---|
