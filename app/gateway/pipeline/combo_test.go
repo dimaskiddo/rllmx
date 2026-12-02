@@ -51,6 +51,71 @@ func TestAComboMemberThatAnswersEndsTheSearch(t *testing.T) {
 	}
 }
 
+// claudeSilentTurn is a Claude stream the model ended with no text: reasoning
+// then message_delta end_turn. It is the turn, not an empty answer.
+const claudeSilentTurn = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-x\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}\n\n" +
+	"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm\"}}\n\n" +
+	"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n" +
+	"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+
+// A Claude turn with no text still answered, so the walk stops there instead of
+// spending the next member's prompt.
+func TestAComboMemberThatFinishedWithNoTextAnswers(t *testing.T) {
+	r := comboRig(t, []string{"sub/claude-x", "forced/fm"},
+		tests.Reply{ContentType: "text/event-stream", Body: claudeSilentTurn})
+	r.token("sub", "a@x.test", oauthToken, "")
+	r.conn("forced", "k1")
+	out, rec := r.do("/v1/messages", `{"model":"chain","stream":true,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`)
+	if out.Status != 200 || !strings.Contains(rec.Body.String(), "message_stop") {
+		t.Fatalf("%d %s", out.Status, rec.Body.String())
+	}
+	if calls := len(r.up.Calls()); calls != 1 {
+		t.Fatalf("%d upstream calls, want the first member only", calls)
+	}
+	if row := r.last(); row.Provider != "sub" || row.Model != "claude-x" {
+		t.Fatalf("%+v", row)
+	}
+}
+
+// A member the walk leaves says so, with the member it moves to, so an answer
+// from a later model does not read as the first one serving.
+func TestASkippedComboMemberIsLogged(t *testing.T) {
+	r := comboRig(t, []string{"gem/g-vision", "forced/fm"},
+		tests.Reply{ContentType: "text/event-stream", Body: "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}]}}]}\n\n"},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.conn("gem", "k2")
+	r.conn("forced", "k1")
+	if out, _ := r.do("/v1/chat/completions", comboStreamAsk); out.Status != 200 {
+		t.Fatalf("%d", out.Status)
+	}
+	var found bool
+	for _, line := range r.log.Lines() {
+		if strings.Contains(line, "gem/g-vision skipped (empty)") && strings.Contains(line, "next forced/fm") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no skip line: %q", r.log.Lines())
+	}
+}
+
+// Each member counts its own account attempts, so the second member's first
+// account is try 1, not the count the first member left behind.
+func TestAComboCountsAttemptsPerMember(t *testing.T) {
+	fail := tests.Reply{Status: http.StatusInternalServerError, ContentType: "application/json", Body: `{"error":{"message":"boom"}}`}
+	r := comboRig(t, []string{"wire/short", "forced/fm"}, fail, fail,
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	r.conn("wire", "k1")
+	r.conn("wire", "k2")
+	r.conn("forced", "k3")
+	if out, _ := r.do("/v1/chat/completions", comboAsk); out.Status != 200 {
+		t.Fatalf("%d", out.Status)
+	}
+	if row := r.last(); row.Provider != "forced" || row.Attempt != 1 {
+		t.Fatalf("%+v", row)
+	}
+}
+
 func TestAComboSkipsAMemberItCannotReach(t *testing.T) {
 	// The first member names a provider the registry does not have; the second
 	// answers.

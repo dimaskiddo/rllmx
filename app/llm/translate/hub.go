@@ -164,6 +164,9 @@ const (
 	FinishLength    = "length"
 	FinishToolCalls = "tool_calls"
 	FinishFilter    = "content_filter"
+	// FinishAborted is an upstream ending its own generation, which is not an
+	// answer even when it arrives with a success status.
+	FinishAborted = "aborted"
 )
 
 // ToolCallDelta is one fragment of a streamed tool call. A fragment that opens

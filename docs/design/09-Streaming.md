@@ -33,7 +33,7 @@ The stream half of each format lives in `app/llm/translate` (`StreamReader`, `St
 
 **Peek failover (built).** While another combo member or account can still answer, the answer is held until a frame carries content — text or a tool call — and the client's stream opens on that frame with everything held written first. Role frames, usage counts and reasoning deltas are not content: a member that reports usage or thinks and then fails moves the walk on (`design doc 4`).
 
-The hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or at 256 KiB of held frames, whichever comes first, and open then rather than losing the answer. A content-filtered finish releases it, because the same prompt would meet the same filter elsewhere. A stream that opened to the client is never retried; an answer that ends with nothing opens nothing, so it is an empty answer for the walk.
+The hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or at 256 KiB of held frames, whichever comes first, and open then rather than losing the answer. A finish the upstream chose — a filtered answer included, and any stop reason in any format — releases the hold at end of stream, so a turn that ends with no text still reaches the client as the turn it is. A stream that never finished opens nothing, so it is an empty answer for the walk. A stream that opened to the client is never retried.
 
 This is the only place a stream is buffered. The upstream stall timer bounds the wait
 
@@ -99,6 +99,7 @@ One row per lesson; the decision is what the code does because of it.
 | The writers, not the pump, own the hold-for-usage rule. | Each writer has a `Held` the pump arms; one usage timer serves every format. |
 | A Gemini function call and an Ollama tool call arrive whole. | Those two writers collect fragments and send the call with the turn. |
 | `translate.ReadUsageEvent` made the old "two copies of each usage rule" note false. | The stream tracker calls the response readers. |
+| A hold must also end when the upstream ends. | `releaseHeld` runs at end of stream in both the translated and the passthrough path, so a finished turn with no text still opens the client's stream; only an unfinished answer leaves the hold in place for the walk. |
 | `NewSSE` and `NewNDJSON` must share flush, deadline and sticky error. | Both embed one `sink` by pointer; `go vet` rejects copying a mutex. |
 | A literal byte-order mark in Go source is a compile error. | The reader and its tests use the `bom` constant. |
 | 4.50: the sink armed a 60 s write deadline before every frame and left it armed. On HTTP/2 Go implements that deadline as an `AfterFunc` that resets the stream 60 s after the last frame with nothing pending, cancelling the request context; the row read `499 client_closed` with 0 tokens. | The deadline is cleared after each flush, so it bounds only the write in progress. A blocked write still fails at 60 s. |

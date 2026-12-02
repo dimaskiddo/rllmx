@@ -38,14 +38,14 @@ func (c *call) attempted(ctx context.Context, conn repository.Connection) (Outpu
 // attemptClass names why an attempt failed without repeating the upstream's text.
 func attemptClass(f *accountFail) string {
 	switch {
+	case f.empty:
+		return "empty"
 	case f.class != "":
 		return f.class
 	case f.expired:
 		return "expired"
 	case f.gated:
 		return "gated"
-	case f.empty:
-		return "empty"
 	}
 	return statusClass(f.status)
 }

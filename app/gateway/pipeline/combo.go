@@ -110,6 +110,12 @@ func (c *call) walkCombo(ctx context.Context, order []routing.Member, chosen sti
 	var firstRequestScoped, last *comboFailure
 walk:
 	for i, m := range order {
+		if i > 0 && last != nil {
+			c.logComboSkip(order[i-1], last.fail, m)
+		}
+		// Each member counts its own account attempts, so the log's number does
+		// not read as another member's retry.
+		c.attempt = 0
 		// A later member can still answer, so the client's stream stays closed
 		// until this one writes.
 		c.mayFailover = i < len(order)-1 || c.outerFailover
@@ -175,6 +181,17 @@ walk:
 	}
 	return c.fail(http.StatusServiceUnavailable, "no_account", "No combo model is available"),
 		&accountFail{status: http.StatusServiceUnavailable, class: "no_account", text: "No combo model is available"}
+}
+
+// logComboSkip says why the walk left a member, so a request answered by a
+// later one does not read as if the first had served.
+func (c *call) logComboSkip(prev routing.Member, fail *accountFail, next routing.Member) {
+	if c.p.d.Log == nil || fail == nil {
+		return
+	}
+	c.p.d.Log.Warningf("combo %q: %s/%s skipped (%s), next %s/%s",
+		logName(c.row.ComboName), logName(prev.Provider), logName(memberName(prev)), attemptClass(fail),
+		logName(next.Provider), logName(memberName(next)))
 }
 
 // memberName is what a log or a span calls a member: its model, or the combo it

@@ -989,6 +989,49 @@ func TestAFinishedFilteredStreamOpens(t *testing.T) {
 	}
 }
 
+// An answer the upstream ended is the answer, even with no text in it: a
+// Claude turn of reasoning alone, a refusal, or an empty completion is not a
+// reason to send the prompt to another model.
+func TestAnEmptyAnswerThatFinishedIsServed(t *testing.T) {
+	claude := func(stop string) string {
+		return "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"usage\":{\"input_tokens\":3}}}\n\n" +
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hmm\"}}\n\n" +
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"" + stop + "\"},\"usage\":{\"output_tokens\":1}}\n\n" +
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	}
+	for name, tc := range map[string]struct{ up, body string }{
+		"claude end_turn": {translate.FormatClaude, claude("end_turn")},
+		"claude refusal":  {translate.FormatClaude, claude("refusal")},
+		"openai stop":     {translate.FormatOpenAI, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"},
+		"gemini stop":     {translate.FormatGemini, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}]},\"finishReason\":\"STOP\"}]}\n\n"},
+	} {
+		c := &fakeClient{}
+		j := job(sseBody(tc.body), tc.up, tc.up, c)
+		j.Peek = time.Minute
+		res := Run(context.Background(), j)
+		if res.Err != nil || !res.Wrote || len(c.frames) == 0 {
+			t.Errorf("%s: %+v frames=%d", name, res, len(c.frames))
+		}
+	}
+}
+
+// A stream that never finished, and the abort the empty hold exists for, are
+// not answers: the client stays unopened so the walk can try the next member.
+func TestAnAbortedStreamIsNotAnAnswer(t *testing.T) {
+	for name, tc := range map[string]struct{ up, body string }{
+		"gemini malformed": {translate.FormatGemini, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}]},\"finishReason\":\"MALFORMED_FUNCTION_CALL\"}]}\n\n"},
+		"no finish":        {translate.FormatOpenAI, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\"}}]}\n\ndata: [DONE]\n\n"},
+	} {
+		c := &openingClient{}
+		j := job(sseBody(tc.body), tc.up, tc.up, c)
+		j.Peek = time.Minute
+		res := Run(context.Background(), j)
+		if res.Err != nil || res.Wrote || len(c.frames) != 0 {
+			t.Errorf("%s: %+v frames=%d", name, res, len(c.frames))
+		}
+	}
+}
+
 // The hold is bounded: a member that reasons for longer than the cap opens the
 // stream rather than growing the buffer.
 func TestHeldFramesAreBounded(t *testing.T) {

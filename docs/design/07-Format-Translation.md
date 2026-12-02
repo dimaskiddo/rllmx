@@ -202,6 +202,7 @@ Every body bound for a Claude upstream, translated or not, ends here.
 | Request writer | Cleans every tool schema to the subset Gemini accepts (`cleanGeminiSchema`), sanitizes function names, makes every call id unique over the whole history, pairs each result with its call, merges neighbouring turns of one role, starts and ends on a user turn, drops sampling fields for Gemini 4 |
 | Signatures | A thought signature rides on the tool call as `extra_content.google.thought_signature` and is sent back when present. When a client returns the call without it, `Ctx.Calls` (the `toolcalls` cache group, scoped per API key; `design doc 20`) restores it; a signature the client kept wins. The capability table's placeholder is used only for a first call no Gemini model issued |
 | Stream writer | Holds tool calls until the turn ends (a Gemini call carries whole arguments) and the closing chunk until the usage trailer arrives |
+| Aborted generation | `MALFORMED_FUNCTION_CALL` is the hub's `aborted`: the upstream ended its own generation, so the answer is not one and a combo may try the next member. No client format writes `aborted`; a writer renders it as its normal stop |
 | Usage | Completion tokens include thought tokens in both directions |
 
 ---

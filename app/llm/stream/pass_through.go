@@ -35,6 +35,9 @@ func (r *runner) passthrough(ctx context.Context) {
 		}
 		r.resetKeep()
 		if errors.Is(err, io.EOF) {
+			if !r.releaseHeld() {
+				return
+			}
 			r.endPassthrough()
 			return
 		}

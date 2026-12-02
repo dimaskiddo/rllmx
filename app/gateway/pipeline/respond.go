@@ -154,7 +154,7 @@ func (c *call) buffered(ctx context.Context, resp executor.Response) (Output, *a
 		raw = unwrapEnvelope(raw)
 	}
 	ans, err := up.ReadResponse(raw, c.tctx)
-	if err != nil || !(hasContent(ans) || filtered(ans.FinishReason)) {
+	if err != nil || !(hasContent(ans) || stream.Ended(ans.FinishReason)) {
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
 	}
 	if ans.Usage.Prompt == 0 && ans.Usage.Completion == 0 {
@@ -172,7 +172,7 @@ func (c *call) collect(ctx context.Context, resp executor.Response, src stream.S
 		return Output{}, streamFail(err)
 	}
 	ans := got.Response
-	if !(hasContent(&ans) || filtered(ans.FinishReason)) {
+	if !(hasContent(&ans) || stream.Ended(ans.FinishReason)) {
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
 	}
 	return c.deliver(ctx, &ans)
@@ -294,7 +294,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		return Output{Status: http.StatusOK, Streamed: true}, nil
 	}
 	c.noteFiltered(res.Finish)
-	if res.TTFT > 0 || filtered(res.Finish) {
+	if res.TTFT > 0 || stream.Ended(res.Finish) {
 		c.accept(ctx)
 	}
 	return Output{Status: http.StatusOK, Streamed: true}, nil

@@ -31,7 +31,8 @@ func FinishToClaude(reason string) string {
 }
 
 // FinishFromGemini maps a Gemini finish reason to the hub's. The safety family
-// of reasons is a content filter.
+// of reasons is a content filter, and the abort reasons are the upstream's own
+// failure rather than an answer.
 func FinishFromGemini(reason string) string {
 	switch reason {
 	case "STOP", "":
@@ -40,6 +41,8 @@ func FinishFromGemini(reason string) string {
 		return FinishLength
 	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "LANGUAGE":
 		return FinishFilter
+	case "MALFORMED_FUNCTION_CALL":
+		return FinishAborted
 	}
 	return FinishStop
 }

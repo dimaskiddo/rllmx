@@ -233,6 +233,17 @@ func (r *runner) release() bool {
 	return r.write(held)
 }
 
+// releaseHeld hands a held answer to the client when the upstream ended it on
+// purpose: a turn with no text is still the turn the upstream chose to end. A
+// stream that never finished stays held, so the walk can try the next member.
+// It reports false only when the client is gone.
+func (r *runner) releaseHeld() bool {
+	if !r.holding || !Ended(r.finish) {
+		return true
+	}
+	return r.release()
+}
+
 // send writes frames, adding the client buffer to usage objects on the way. An
 // answer held for a failover stays in memory until a frame carries content.
 func (r *runner) send(frames []translate.Frame) bool {
@@ -285,6 +296,10 @@ func (r *runner) fail(cause error, msg string) {
 		r.wrote = true
 	}
 }
+
+// Ended reports a finish the upstream chose to end on. An abort of its own
+// making is not one, so a held answer may still be left for the next member.
+func Ended(finish string) bool { return finish != "" && finish != translate.FinishAborted }
 
 // Status is the status a broken stream is filed under: 504 when the upstream
 // went quiet or never started, 502 for any other break.
@@ -388,6 +403,9 @@ func (r *runner) translate(ctx context.Context) {
 				if !r.chunk(writer, ch) {
 					return
 				}
+			}
+			if !r.releaseHeld() {
+				return
 			}
 			r.send(writer.Close())
 			return
