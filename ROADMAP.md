@@ -9,7 +9,7 @@ Status words: **built** (implemented and tested; a design document marked `unver
 | Area | Status |
 |---|---|
 | HTTP server, routing, guard, CORS, deadlines, body limits | built |
-| Configuration, logging with redaction, scheduled maintenance (configurable crons, daily vacuum on SQLite, agent CLI versions refreshed from npm and the Edge user agent refreshed from Microsoft's Stable feed, carried by every outbound call that names no identity of its own), and timestamps stored in the server's zone with its offset | built |
+| Configuration, logging with redaction, scheduled maintenance (one nightly window for the statistics pass on both files, a vacuum only when the main file has free pages and never at start, free pages returned only when worth the write, no scheduled checkpoint or bare ANALYZE, agent CLI versions refreshed from npm and the Edge user agent refreshed from Microsoft's Stable feed, carried by every outbound call that names no identity of its own), and timestamps stored in the server's zone with its offset | built |
 | Password login, dashboard sessions, API keys | built |
 | CAPTCHA on the password form: Cloudflare Turnstile or Google reCAPTCHA v2, remote callers only, local callers exempt | built |
 | OIDC and SAML single sign-on, with the provider's full name stored and refreshed at each sign-in | built |
@@ -87,7 +87,7 @@ Status words: **built** (implemented and tested; a design document marked `unver
 | Skills cards are kill switches: each turns its group off and on without touching a row's own switch; the catalog router has its own switch | built |
 | Providers that need no credential: opencode is served through a virtual account, so it needs no key and no login | built |
 | Quota: reset credits name their grant, both providers list their credits and expiry, and an auto-ping runner warms a reset window | built |
-| Maintenance: optimize, checkpoint, analyse and an incremental vacuum of the configuration file, plus the usage store's own jobs | built |
+| Maintenance: one nightly statistics pass per store, a full vacuum of the configuration file only when its free pages are worth the rewrite, and the usage store's prune with its page return only when worth the write | built |
 | Dashboard sign-in: `AUTH_ADMIN_USERNAME` (default `admin`) is the administrator's name, required at sign-in and reserved from every user | built |
 | Single sign-on roles: `AUTH_SSO_ADMIN` names the admins, any other account the provider authenticates is provisioned as a standard user (first password set from that session), `AUTH_MAX_USERS` caps the list; an address taken from an editable claim (`preferred_username`) never signs in as a standard user | built |
 | Web stack (Alpine.js, Tabler CSS, Lucide, Chart.js, Sortable.js: all vendored and pinned) and the `/static` route | built |

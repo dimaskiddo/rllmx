@@ -192,11 +192,8 @@ func (m *ModelsController) Test(ctx contractshttp.Context) contractshttp.Respons
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	if b.Model == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "Model required")
-	}
-	if b.Kind != "" && b.Kind != "llm" {
-		return flat(ctx, nethttp.StatusBadRequest, "Only llm models can be tested")
+	if !apphttp.Check(ctx, &b, modelTestRules, nil) {
+		return nil
 	}
 	if m.Probe == nil {
 		return flat(ctx, nethttp.StatusServiceUnavailable, "Storage is not available")

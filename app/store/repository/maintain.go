@@ -34,39 +34,30 @@ func (s *Store) Checkpoint(ctx context.Context) error {
 	return nil
 }
 
+// Fragmented reports whether the file has more than 5% free pages, which is
+// what a full vacuum would return. A compact file is left alone: the rebuild
+// costs a whole-file rewrite.
+func (s *Store) Fragmented(ctx context.Context) (bool, error) {
+	if s.dialect != dialect.SQLite {
+		return false, nil
+	}
+	var res []struct {
+		Pages int64 `db:"page_count"`
+		Free  int64 `db:"freelist_count"`
+	}
+	// A PRAGMA statement reads one value, so the two come from the table-valued
+	// form.
+	if err := s.on(ctx).Select(&res, `SELECT (SELECT page_count FROM pragma_page_count()) AS page_count, (SELECT freelist_count FROM pragma_freelist_count()) AS freelist_count`); err != nil {
+		return false, err
+	}
+	if len(res) != 1 {
+		return false, nil
+	}
+	return res[0].Free*20 > res[0].Pages, nil
+}
+
 // Vacuum rebuilds the database file to return free pages. It needs exclusive
 // use of the file, so the caller holds the instance lock.
 func (s *Store) Vacuum(ctx context.Context) error {
 	return s.on(ctx).Statement(`VACUUM`)
-}
-
-// Analyze refreshes the planner's statistics. SQLite samples a bounded number
-// of rows, so the pass stays short on a large usage file.
-func (s *Store) Analyze(ctx context.Context) error {
-	if s.dialect != dialect.SQLite {
-		return s.on(ctx).Statement(`ANALYZE`)
-	}
-	if err := s.on(ctx).Statement(`PRAGMA analysis_limit=400`); err != nil {
-		return err
-	}
-	return s.on(ctx).Statement(`ANALYZE`)
-}
-
-// IncrementalVacuum returns free pages when the file was built with
-// auto_vacuum=incremental. Any other mode makes it a no-op: a full VACUUM needs
-// exclusive use and stays the db:vacuum command.
-func (s *Store) IncrementalVacuum(ctx context.Context) error {
-	if s.dialect != dialect.SQLite {
-		return nil
-	}
-	var mode []struct {
-		Value int `db:"auto_vacuum"`
-	}
-	if err := s.on(ctx).Select(&mode, `PRAGMA auto_vacuum`); err != nil {
-		return err
-	}
-	if len(mode) == 0 || mode[0].Value != 2 {
-		return nil
-	}
-	return s.on(ctx).Statement(`PRAGMA incremental_vacuum`)
 }

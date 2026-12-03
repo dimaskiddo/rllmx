@@ -6,11 +6,13 @@ import (
 	nethttp "net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 	contractshttp "github.com/goravel/framework/contracts/http"
 
+	apphttp "rllmx/app/http"
 	"rllmx/app/llm/upstream"
 	"rllmx/app/platform/text"
 	"rllmx/app/store/document"
@@ -46,6 +48,28 @@ type nodeBody struct {
 	APIType string `json:"apiType"`
 	BaseURL string `json:"baseUrl"`
 	Type    string `json:"type"`
+}
+
+var (
+	nodeAttrs = map[string]string{"baseUrl": "base URL", "apiType": "API type"}
+	nodeRules = map[string]any{
+		"name":    "bail|required|string|max_bytes:" + strconv.Itoa(maxNameBytes) + "|printable",
+		"prefix":  "bail|required|string|regex:" + prefixPattern.String(),
+		"apiType": "bail|sometimes|string|max_bytes:16|printable",
+		"type":    "bail|sometimes|string|max_bytes:32|printable",
+	}
+	nodeCreateRules = withRule(nodeRules, "baseUrl", "bail|sometimes|string|max_bytes:"+strconv.Itoa(maxBaseURL)+"|printable")
+	nodeUpdateRules = withRule(nodeRules, "baseUrl", "bail|required|string|max_bytes:"+strconv.Itoa(maxBaseURL)+"|printable")
+)
+
+// withRule returns m with one rule added, leaving the shared map alone.
+func withRule(m map[string]any, field, rule string) map[string]any {
+	out := make(map[string]any, len(m)+1)
+	for k, v := range m {
+		out[k] = v
+	}
+	out[field] = rule
+	return out
 }
 
 // nodeView is a node as the dashboard reads it: the data fields at the top.
@@ -86,6 +110,9 @@ func (c *NodesController) Create(ctx contractshttp.Context) contractshttp.Respon
 	var b nodeBody
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, nodeCreateRules, nodeAttrs) {
+		return nil
 	}
 	typ := b.Type
 	if typ == "" {
@@ -147,11 +174,11 @@ func (c *NodesController) Update(ctx contractshttp.Context) contractshttp.Respon
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, &b, nodeUpdateRules, nodeAttrs) {
+		return nil
+	}
 	if node.Type == upstream.NodeTypeOpenAI && b.APIType != "chat" && b.APIType != "responses" {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid OpenAI compatible API type")
-	}
-	if strings.TrimSpace(b.BaseURL) == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "Base URL is required")
 	}
 	name, prefix, base, msg := c.validate(node.Type, b, false)
 	if msg != "" {
@@ -205,28 +232,12 @@ func (c *NodesController) Delete(ctx contractshttp.Context) contractshttp.Respon
 	return ctx.Response().Json(nethttp.StatusOK, contractshttp.Json{"success": true})
 }
 
-// validate checks a node body and returns the clean name, prefix and base URL.
-// The prefix rules apply on write only; rows already stored still read.
+// validate returns the clean name, prefix and base URL of a node body the rules
+// already accepted. What the rules cannot express stays here: a prefix a
+// built-in provider owns, and the address's structure.
 func (c *NodesController) validate(typ string, b nodeBody, creating bool) (name, prefix, base, msg string) {
-	// Control characters are judged before any trimming: TrimSpace would strip a
-	// stray U+0085 or tab at the ends and let it through.
-	if text.HasControl(b.BaseURL) || text.HasControl(b.Name) || text.HasControl(b.Prefix) {
-		return "", "", "", "Invalid characters in the request"
-	}
 	name = strings.TrimSpace(b.Name)
-	if name == "" {
-		return "", "", "", "Name is required"
-	}
-	if len(name) > maxNameBytes || text.HasControl(name) {
-		return "", "", "", "Invalid name"
-	}
 	prefix = strings.TrimSpace(b.Prefix)
-	if prefix == "" {
-		return "", "", "", "Prefix is required"
-	}
-	if !prefixPattern.MatchString(prefix) {
-		return "", "", "", "Prefix must be lower-case letters, digits and dashes, up to 32 characters"
-	}
 	if c.Registry.Reserved(prefix) {
 		return "", "", "", "Prefix is reserved for a built-in provider"
 	}

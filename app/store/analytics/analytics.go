@@ -183,6 +183,11 @@ func ddl(d dialect.Dialect) []string {
 		`CREATE INDEX IF NOT EXISTS "idx_req_model_ts" ON "requests" ("provider","model","ts")`,
 		rollup("rollupHourly"),
 		rollup("rollupDaily"),
+		// The budget check reads one key's totals over a closed bucket range.
+		// "apiKeyId" sits fifth in the primary key, so without these the range
+		// starts at the first bucket the table holds.
+		`CREATE INDEX IF NOT EXISTS "idx_rollupHourly_key_bucket" ON "rollupHourly" ("apiKeyId","bucket")`,
+		`CREATE INDEX IF NOT EXISTS "idx_rollupDaily_key_bucket" ON "rollupDaily" ("apiKeyId","bucket")`,
 		`CREATE TABLE IF NOT EXISTS "meta" ("key" TEXT PRIMARY KEY, "value" ` + big + ` NOT NULL)`,
 	}
 }

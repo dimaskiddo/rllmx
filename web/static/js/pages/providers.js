@@ -374,7 +374,7 @@ window.Alpine.data("providersPage", () => Object.assign({
   async saveNode() {
     this.add.error = "";
     this.add.busy = true;
-    const body = { name: this.add.name, prefix: this.add.prefix, type: this.add.type, baseUrl: this.add.baseUrl };
+    const body = { name: this.add.name, prefix: this.add.prefix.trim(), type: this.add.type, baseUrl: this.add.baseUrl };
     if (this.add.type === "openai-compatible") {
       body.apiType = this.add.apiType;
     }

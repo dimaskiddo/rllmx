@@ -13,11 +13,10 @@ import (
 )
 
 // sqliteDSN builds a file URI for a writable database with the settings the
-// driver does not apply itself: a busy wait, WAL, foreign keys on, deleted
-// pages overwritten, and immediate write transactions. extra pragmas run
-// before the journal mode is set, because auto_vacuum only takes effect on a
-// file that has no tables yet. The path is escaped because the project folder
-// may contain spaces.
+// driver does not apply itself: a busy wait, WAL, foreign keys on and immediate
+// write transactions. extra pragmas run before the journal mode is set, because
+// auto_vacuum only takes effect on a file that has no tables yet. The path is
+// escaped because the project folder may contain spaces.
 func sqliteDSN(path string, extra ...string) string {
 	dsn := file.URI(path) + "?_txlock=immediate&" + dialect.BusyWait
 	for _, p := range extra {
@@ -27,8 +26,20 @@ func sqliteDSN(path string, extra ...string) string {
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=synchronous(NORMAL)" +
 		"&_pragma=foreign_keys(ON)" +
-		"&_pragma=secure_delete(ON)" +
 		"&_pragma=temp_store(MEMORY)"
+}
+
+// sqliteMainDSN overwrites deleted content: the configuration file holds sealed
+// secrets, and a row removed from it must not stay readable on a free page.
+func sqliteMainDSN(path string) string {
+	return sqliteDSN(path, "secure_delete(ON)")
+}
+
+// sqliteAnalyticsDSN keeps deleted content only where zeroing costs no extra
+// write. Usage rows hold metadata alone, and the nightly prune would otherwise
+// rewrite every page it frees.
+func sqliteAnalyticsDSN(path string) string {
+	return sqliteDSN(path, "auto_vacuum(2)", "secure_delete(FAST)")
 }
 
 // sqliteReadOnlyDSN opens an existing file for reading only: a missing file is
@@ -86,7 +97,7 @@ func init() {
 		"default": config.Env("DB_CONNECTION", "sqlite"),
 		"connections": map[string]any{
 			"sqlite": map[string]any{
-				"dsn":      sqliteDSN(sqliteMain),
+				"dsn":      sqliteMainDSN(sqliteMain),
 				"database": sqliteMain,
 				"prefix":   "",
 				"singular": false,
@@ -113,7 +124,7 @@ func init() {
 				},
 			},
 			"sqlite_analytics": map[string]any{
-				"dsn":      sqliteDSN(sqliteAnalytics, "auto_vacuum(2)"),
+				"dsn":      sqliteAnalyticsDSN(sqliteAnalytics),
 				"database": sqliteAnalytics,
 				"prefix":   "",
 				"singular": false,

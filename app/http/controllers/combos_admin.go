@@ -5,10 +5,12 @@ import (
 	"errors"
 	nethttp "net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	contractshttp "github.com/goravel/framework/contracts/http"
 
+	apphttp "rllmx/app/http"
 	"rllmx/app/llm/routing"
 	"rllmx/app/llm/upstream"
 	"rllmx/app/platform/text"
@@ -18,6 +20,24 @@ import (
 // comboStrategiesKey holds the per-combo strategy a rename must carry and a
 // delete must drop.
 const comboStrategiesKey = "comboStrategies"
+
+var (
+	comboCreateRules = map[string]any{
+		"name":     "bail|required|string|max_bytes:" + strconv.Itoa(comboNameBytes) + "|printable",
+		"kind":     "bail|sometimes|string|max_bytes:32|printable",
+		"models":   "bail|sometimes|array|max:" + strconv.Itoa(comboModelsMax),
+		"models.*": "bail|string|max_bytes:" + strconv.Itoa(comboModelBytes) + "|printable",
+	}
+	comboUpdateRules = map[string]any{
+		"name":     "bail|sometimes|nullable|string|max_bytes:" + strconv.Itoa(comboNameBytes) + "|printable",
+		"kind":     "bail|sometimes|nullable|string|max_bytes:32|printable",
+		"models":   "bail|sometimes|nullable|array|max:" + strconv.Itoa(comboModelsMax),
+		"models.*": "bail|string|max_bytes:" + strconv.Itoa(comboModelBytes) + "|printable",
+	}
+	comboPresetRules = map[string]any{
+		"source": "bail|required|string|in:claude,cursor",
+	}
+)
 
 // List answers GET /api/combos.
 func (c *CombosController) List(ctx contractshttp.Context) contractshttp.Response {
@@ -70,6 +90,9 @@ func (c *CombosController) Create(ctx contractshttp.Context) contractshttp.Respo
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, &b, comboCreateRules, nil) {
+		return nil
+	}
 	name, models, msg := validCombo(acceptBody{Name: b.Name, Models: b.Models}, 0)
 	if msg != "" {
 		return flat(ctx, nethttp.StatusBadRequest, msg)
@@ -112,6 +135,9 @@ func (c *CombosController) Update(ctx contractshttp.Context) contractshttp.Respo
 	}
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, comboUpdateRules, nil) {
+		return nil
 	}
 	patch := repository.ComboPatch{Kind: b.Kind, Models: b.Models}
 	if b.Name != nil {
@@ -230,10 +256,10 @@ func (c *CombosController) ApplyPresets(ctx contractshttp.Context) contractshttp
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	source := strings.TrimSpace(b.Source)
-	if source != "claude" && source != "cursor" {
-		return flat(ctx, nethttp.StatusBadRequest, "source must be 'cursor' or 'claude'")
+	if !apphttp.Check(ctx, &b, comboPresetRules, map[string]string{"source": "source"}) {
+		return nil
 	}
+	source := strings.TrimSpace(b.Source)
 	rc := ctx.Request().Origin().Context()
 	items, err := c.presetItems(rc, st, source)
 	if err != nil {

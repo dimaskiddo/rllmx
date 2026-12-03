@@ -107,7 +107,25 @@ func dropEndedLocks(d *document.Doc, at time.Time) error {
 // expired locks (only expired ones for an empty model). The account turns
 // healthy only when no lock is still in the future; a failure recorded after
 // since is left alone so an older success cannot undo it.
+//
+// A success usually clears nothing, and a write transaction would take the
+// single writer slot for it, so the row is read first and the transaction is
+// opened only when it has something to change. The transaction still re-reads
+// under the lock: a failure recorded between the two reads is honoured.
 func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, since time.Time) error {
+	c, found, err := r.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrNotFound
+	}
+	if d := c.Doc(); !c.Corrupt && !failedSince(d, since) {
+		status, _ := d.GetString("testStatus")
+		if drop, _ := locksToClear(d, model, at); len(drop) == 0 && status != "unavailable" {
+			return nil
+		}
+	}
 	return r.s.Tx(ctx, func(tx contractsdb.Tx) error {
 		c, d, err := r.lockRow(tx, id)
 		if err != nil {
@@ -117,23 +135,7 @@ func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, 
 			return nil
 		}
 		status, _ := d.GetString("testStatus")
-		var drop []string
-		active := false
-		for _, k := range d.Keys() {
-			if !strings.HasPrefix(k, modelLockPrefix) || d.IsNull(k) {
-				continue
-			}
-			until, ok := lockExpiry(d, k)
-			future := ok && until.After(at)
-			switch {
-			case model != "" && (k == LockKey(model) || k == accountLockKey):
-				drop = append(drop, k)
-			case !future:
-				drop = append(drop, k)
-			default:
-				active = true
-			}
-		}
+		drop, active := locksToClear(d, model, at)
 		if len(drop) == 0 && status != "unavailable" {
 			return nil
 		}
@@ -153,6 +155,28 @@ func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, 
 		_, err = r.writeData(tx, c, d)
 		return err
 	})
+}
+
+// locksToClear is what a success would drop on one row, and whether a lock in
+// the future keeps the account unavailable. The read-ahead and the write share
+// it, so the two cannot disagree on whether there is anything to do.
+func locksToClear(d document.Doc, model string, at time.Time) (drop []string, active bool) {
+	for _, k := range d.Keys() {
+		if !strings.HasPrefix(k, modelLockPrefix) || d.IsNull(k) {
+			continue
+		}
+		until, ok := lockExpiry(d, k)
+		future := ok && until.After(at)
+		switch {
+		case model != "" && (k == LockKey(model) || k == accountLockKey):
+			drop = append(drop, k)
+		case !future:
+			drop = append(drop, k)
+		default:
+			active = true
+		}
+	}
+	return drop, active
 }
 
 // failedSince reports whether the connection recorded a failure after since.

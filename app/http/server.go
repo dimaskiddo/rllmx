@@ -28,6 +28,9 @@ const (
 	// resource its handlers use: those keep the framework default of 0.
 	shutdownPriority = -100
 	handlerWait      = 5 * time.Second
+	// DashboardBodyBytes is the cap on a dashboard body. Only the client API has
+	// an operator setting, so this one is fixed and covers an imported file.
+	DashboardBodyBytes = 16 << 20
 )
 
 // Ready tells the server when the data is ready. Wait blocks until it is decided
@@ -103,8 +106,35 @@ func (s *Server) handler() nethttp.Handler {
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		s.inflight.Add(1)
 		defer s.inflight.Add(-1)
+		boundBody(w, r, s.settings.MaxBodyMB)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// boundBody caps what the router may read and keeps the driver from consuming a
+// multipart body. The driver's request accessor reads a JSON body whole when the
+// first middleware touches the request, which is before BodyLimit runs, so the
+// cap has to be here. It parses multipart too, leaving the handler unable to
+// read the parts and spilling to the system temp dir.
+func boundBody(w nethttp.ResponseWriter, r *nethttp.Request, clientMB int) {
+	if r.Body == nil || r.Body == nethttp.NoBody {
+		return
+	}
+	if limit := BodyCap(r.URL.Path, int64(clientMB)<<20); limit > 0 {
+		r.Body = nethttp.MaxBytesReader(w, r.Body, limit)
+	}
+	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
+		r.ContentLength = 0
+	}
+}
+
+// BodyCap is the most a body on path may carry: the operator's client API cap,
+// in bytes, and the dashboard cap elsewhere. Zero means no cap.
+func BodyCap(path string, clientMax int64) int64 {
+	if IsClientAPI(path) {
+		return max(clientMax, 0)
+	}
+	return DashboardBodyBytes
 }
 
 func (s *Server) build() *nethttp.Server {

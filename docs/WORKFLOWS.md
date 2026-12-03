@@ -77,7 +77,6 @@ sequenceDiagram
     CLI->>Lock: data runner: take rllmx.lock
     CLI->>Store: settings row, plan, backup, migrate, seal, localize timestamps
     CLI->>An: open, start usage writer
-    CLI->>Bg: start-up vacuum on SQLite, before serving
     CLI->>Bg: log the schedule, maintenance once, start jobs
     CLI->>API: data ready, serve
 ```
@@ -92,7 +91,7 @@ sequenceDiagram
 | 6 | Connect, `SELECT 1`, plan. Nothing missing plus check row: no write, no backup. Otherwise one backup (failure aborts), migrator, sealing (design doc 15) |
 | 7 | Default when stored hash matches `123456`, or no hash and `AUTH_INITIAL_PASSWORD` unset, `123456` or `change-me`. Stored hash decides alone. Warn; `AUTH_REFUSE_DEFAULT_PASSWORD=true` exits before serving, releasing lock and port |
 | 8 | Open `db/analytics.sqlite` or schema `rllmx_analytics` (or `DB_DATABASE_ANALYTICS`), create what is missing, start usage writer |
-| 9 | `PRAGMA optimize` and WAL checkpoint on both SQLite files, incremental vacuum on analytics, `ANALYZE` on PostgreSQL analytics. A full vacuum of the main SQLite file runs here, before serving, and on `SCHEDULED_CRON_VACUUM` (02:00 daily); the rest repeat on `SCHEDULED_CRON_HOUSEKEEPING` (every two hours), the prune on `SCHEDULED_CRON_ANALYTICS_RETENTION` (03:00 daily) and the agent version and Edge user agent refresh on `SCHEDULED_CRON_AGENT_VERSION` (every six hours), in local time. `SCHEDULED_ENABLED=false` leaves only this start-up pass and the per-instance version refresh (design doc 15) |
+| 9 | `PRAGMA optimize` on both SQLite files, and the full vacuum of the main file only when more than 5% of its pages are free. The start-up pass runs the optimize once, and repeats it on `SCHEDULED_CRON_HOUSEKEEPING` (02:00 daily), in local time; the vacuum runs only in that window, the prune on `SCHEDULED_CRON_ANALYTICS_RETENTION` (03:00 daily) with the free-page return only when the usage file is mostly free, and the agent version and Edge user agent refresh on `SCHEDULED_CRON_AGENT_VERSION` (every six hours). Neither the vacuum nor the prune runs at start. `SCHEDULED_ENABLED=false` leaves only the start-up pass and the per-instance version refresh (design doc 15) |
 | 10 | Memory, or Redis when configured. Unreachable Redis logs once; every lookup misses |
 | 11 | Load and validate embedded provider data (unique ids, known executors); read settings row, merge defaults, keep unknown keys. `ServerServiceProvider` loads the registry (`upstream.Default`) when it binds, so a bad data file stops the start with the file and field named; a test also fails the build on bad data |
 | 12 | Token refresh (`OAUTH_BACKGROUND_REFRESH`), the model catalog sync (`CATALOG_SYNC`, `app/providers/catalog_runner.go`) and the maintenance jobs (`app/store/data`), the quota auto-ping and the model probe |

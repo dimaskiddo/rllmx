@@ -259,6 +259,29 @@ func TestVacuumShrinksAfterDeletes(t *testing.T) {
 	}
 }
 
+func TestFragmentedSeesTheFreePagesAVacuumWouldReturn(t *testing.T) {
+	tests.RequireSQLite(t)
+	s := newMigrated(t)
+	ctx := context.Background()
+	if frag, err := s.Fragmented(ctx); err != nil || frag {
+		t.Fatalf("a fresh file reads as fragmented: %v %v", frag, err)
+	}
+	big := strings.Repeat("v", 2000)
+	for i := range 400 {
+		s.exec(t, `INSERT INTO "kv"("scope","key","value") VALUES ('bulk',?,?)`, strings.Repeat("k", 10)+strings.Repeat("x", i), `"`+big+`"`)
+	}
+	s.exec(t, `DELETE FROM "kv" WHERE "scope" = 'bulk'`)
+	if frag, err := s.Fragmented(ctx); err != nil || !frag {
+		t.Fatalf("deleted pages were not seen as free: %v %v", frag, err)
+	}
+	if err := s.Vacuum(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if frag, err := s.Fragmented(ctx); err != nil || frag {
+		t.Fatalf("a rebuilt file still reads as fragmented: %v %v", frag, err)
+	}
+}
+
 func TestCheckpointTruncatesTheWAL(t *testing.T) {
 	tests.RequireSQLite(t)
 	s := newMigrated(t)
@@ -288,12 +311,6 @@ func TestOptimizeAndMaintenanceDoNotChangeTheData(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.Checkpoint(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Analyze(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.IncrementalVacuum(ctx); err != nil {
 		t.Fatal(err)
 	}
 	after := dumpTables(t, s.SQ.File)

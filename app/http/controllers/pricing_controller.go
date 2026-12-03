@@ -13,6 +13,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
+	apphttp "rllmx/app/http"
 	"rllmx/app/llm/upstream"
 	"rllmx/app/platform/text"
 	"rllmx/app/store/repository"
@@ -22,6 +23,13 @@ import (
 var priceFields = map[string]bool{
 	"input": true, "output": true, "cached": true, "reasoning": true,
 	"cache_creation": true, "cacheCreation": true,
+}
+
+// pricingResetRules bound the names a reset may carry; naming neither clears the
+// whole scope, which is the route's one destructive form.
+var pricingResetRules = map[string]any{
+	"provider": "bail|sometimes|string|max_bytes:100|printable",
+	"model":    "bail|sometimes|string|max_bytes:256|printable",
 }
 
 // PricingController answers the pricing routes. The table is process-wide, so
@@ -166,6 +174,10 @@ func (c *PricingController) Reset(ctx contractshttp.Context) contractshttp.Respo
 	st := c.store()
 	if st == nil || c.Reload == nil {
 		return storageDown(ctx)
+	}
+	query := map[string]any{"provider": ctx.Request().Query("provider"), "model": ctx.Request().Query("model")}
+	if !apphttp.Check(ctx, query, pricingResetRules, nil) {
+		return nil
 	}
 	rc := ctx.Request().Origin().Context()
 	provider := strings.TrimSpace(ctx.Request().Query("provider"))

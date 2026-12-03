@@ -18,7 +18,7 @@ import (
 // auto_vacuum pragma comes first because it only takes effect on a file with no
 // tables yet, which is exactly how the sqlite_analytics connection sets it.
 const writableQuery = "_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=auto_vacuum(2)" +
-	"&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=secure_delete(ON)"
+	"&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=secure_delete(FAST)"
 
 // testStore keeps the connection under the store, so a test can open the same
 // file again the way the provider would.

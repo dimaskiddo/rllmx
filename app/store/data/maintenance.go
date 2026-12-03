@@ -12,22 +12,22 @@ import (
 
 // Crons are the validated schedules, one per group of jobs.
 type Crons struct {
+	// Housekeeping times the upkeep of both stores, the conditional vacuum
+	// included.
 	Housekeeping string
 	Retention    string
-	// Vacuum schedules the full vacuum. The settings layer always supplies one;
-	// an empty value would leave it to the start-up pass.
-	Vacuum string
 }
 
-// MainJobs is the upkeep of the configuration database: optimize, checkpoint,
-// refresh statistics and, on a file built incremental, return free pages, plus
-// the daily full vacuum. The main file's auto_vacuum is never changed; the
-// vacuum job rebuilds the file on its own cron, and it always runs once at
-// start. Each job starts a little after the hour, the second one later than the
-// first, because the Schedule facade has no jitter. The jobs are declared
-// before the store is open, so they ask for it when they run; with no store yet
-// they do nothing.
+// MainJobs is the upkeep of the configuration database: one nightly optimize
+// and the full vacuum, which rewrites the whole file and so runs only when
+// enough pages are free. The jobs are declared before the store is open, so
+// they ask for it when they run; with no store yet they do nothing.
 func MainJobs(store func() *repository.Store, c Crons, sqlite bool) []Job {
+	// PostgreSQL keeps its own statistics: autovacuum analyzes and vacuums, and
+	// two instances on one database would only repeat the work.
+	if !sqlite {
+		return nil
+	}
 	on := func(do func(context.Context, *repository.Store) error) func(context.Context) error {
 		return func(ctx context.Context) error {
 			s := store()
@@ -37,35 +37,31 @@ func MainJobs(store func() *repository.Store, c Crons, sqlite bool) []Job {
 			return do(ctx, s)
 		}
 	}
-	jobs := []Job{
-		{Name: "optimize", Cron: c.Housekeeping, Offset: 7 * time.Minute, Run: on(func(ctx context.Context, s *repository.Store) error {
+	// The vacuum runs at the hour and the optimize a quarter later, so the
+	// rebuild never shares the file with the statistics pass. Optimize is the
+	// whole statistics step: it runs a bounded analyze only on a table whose
+	// planner statistics are stale, and a bare ANALYZE beside it would rewrite
+	// them every night and drop the fuller histograms a limited scan skips.
+	return []Job{
+		{Name: "housekeeping", Cron: c.Housekeeping, Offset: 15 * time.Minute, Run: on(func(ctx context.Context, s *repository.Store) error {
 			return s.Optimize(ctx)
 		})},
-		{Name: "checkpoint", Cron: c.Housekeeping, Offset: 19 * time.Minute, Run: on(func(ctx context.Context, s *repository.Store) error {
-			return s.Checkpoint(ctx)
-		})},
-		{Name: "analyze", Cron: c.Housekeeping, Offset: 13 * time.Minute, Run: on(func(ctx context.Context, s *repository.Store) error {
-			return s.Analyze(ctx)
-		})},
-		{Name: "incremental-vacuum", Cron: c.Housekeeping, Offset: 25 * time.Minute, Run: on(func(ctx context.Context, s *repository.Store) error {
-			return s.IncrementalVacuum(ctx)
-		})},
-	}
-	if sqlite {
-		// PostgreSQL has autovacuum, and two instances on one database would
-		// vacuum the same tables twice. The offset keeps the rebuild clear of
-		// the housekeeping jobs of the same hour.
-		jobs = append(jobs, Job{Name: "vacuum", Cron: c.Vacuum, Offset: 3 * time.Minute, BeforeServe: true, Run: on(func(ctx context.Context, s *repository.Store) error {
+		{Name: "vacuum", Cron: c.Housekeeping, SkipStartup: true, Run: on(func(ctx context.Context, s *repository.Store) error {
+			fragmented, err := s.Fragmented(ctx)
+			if err != nil || !fragmented {
+				return err
+			}
 			return s.Vacuum(ctx)
-		})})
+		})},
 	}
-	return jobs
 }
 
-// AnalyticsJobs is the upkeep of the usage store: the same optimize and
-// checkpoint on its own file, and the daily retention pass. Retention is read
-// on every run, from ANALYTICS_RETENTION_DAYS.
-func AnalyticsJobs(store func() *analytics.Store, retention func() int, c Crons, l log.Log) []Job {
+// AnalyticsJobs is the upkeep of the usage store: the statistics pass on its
+// own file in the upkeep window, and the retention prune in its own window.
+// Retention is read on every run, from ANALYTICS_RETENTION_DAYS. An SQLite file
+// also returns free pages, but only once they are worth the write: a normal
+// prune frees a day of rows that the next day's inserts reuse.
+func AnalyticsJobs(store func() *analytics.Store, retention func() int, c Crons, l log.Log, sqlite bool) []Job {
 	on := func(do func(context.Context, *analytics.Store) error) func(context.Context) error {
 		return func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
@@ -84,26 +80,25 @@ func AnalyticsJobs(store func() *analytics.Store, retention func() int, c Crons,
 		}
 		return retention()
 	}
-	return []Job{
-		{Name: "analytics-optimize", Cron: c.Housekeeping, Offset: 11 * time.Minute, Run: on(func(ctx context.Context, s *analytics.Store) error {
+	var jobs []Job
+	if sqlite {
+		jobs = append(jobs, Job{Name: "analytics-housekeeping", Cron: c.Housekeeping, Offset: 30 * time.Minute, Run: on(func(ctx context.Context, s *analytics.Store) error {
 			return s.Optimize(ctx)
-		})},
-		{Name: "analytics-checkpoint", Cron: c.Housekeeping, Offset: 23 * time.Minute, Run: on(func(ctx context.Context, s *analytics.Store) error {
-			return s.Checkpoint(ctx)
-		})},
-		{Name: "analytics-prune", Cron: c.Retention, Offset: 9 * time.Minute, Run: on(func(ctx context.Context, s *analytics.Store) error {
-			d := days()
-			n, err := s.Prune(ctx, time.Now(), d)
-			if err != nil {
-				return err
-			}
-			if n > 0 && l != nil {
-				l.Infof("maintenance analytics-prune deleted=%d retention_days=%d", n, d)
-			}
-			return s.IncrementalVacuum(ctx, analytics.VacuumPages)
-		})},
-		{Name: "analytics-analyze", Cron: c.Retention, Offset: 31 * time.Minute, Run: on(func(ctx context.Context, s *analytics.Store) error {
-			return s.Analyze(ctx)
-		})},
+		})})
 	}
+	return append(jobs, Job{Name: "analytics-prune", Cron: c.Retention, Offset: 9 * time.Minute, SkipStartup: true, Run: on(func(ctx context.Context, s *analytics.Store) error {
+		d := days()
+		n, err := s.Prune(ctx, time.Now(), d)
+		if err != nil {
+			return err
+		}
+		if n > 0 && l != nil {
+			l.Infof("maintenance analytics-prune deleted=%d retention_days=%d", n, d)
+		}
+		fragmented, err := s.Fragmented(ctx)
+		if err != nil || !fragmented {
+			return err
+		}
+		return s.IncrementalVacuum(ctx, analytics.VacuumPages)
+	})})
 }

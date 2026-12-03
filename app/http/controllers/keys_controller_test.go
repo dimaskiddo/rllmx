@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -797,5 +798,25 @@ func TestAKeyCannotTurnItsCacheOnWhileTheCacheIsOff(t *testing.T) {
 	}
 	if rec := k.call(t, nethttp.MethodPut, "/api/keys/"+id, `{"responseCache":false}`, keysLocalPeer); rec.Code != 200 {
 		t.Fatalf("turning a key's cache off was refused: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The rules read a copy of the body with its raw JSON fields cleared: the
+// framework would turn every byte of a raw field into a boxed value.
+func TestAKeyUpdateWithABigRawFieldDoesNotMultiplyItsMemory(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, _ := rig.create(t, "big")
+	pad := strings.Repeat("a", 900<<10)
+	body := `{"access":{"restricted":true,"allow":["` + pad + `"]}}`
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	rec := rig.call(t, nethttp.MethodPut, "/api/keys/"+id, body, keysLocalPeer)
+	runtime.ReadMemStats(&after)
+	if rec.Code != nethttp.StatusBadRequest || !strings.Contains(rec.Body.String(), "Access.allow") {
+		t.Fatalf("the rules should pass and the handler refuse the entry: %d %.120s", rec.Code, rec.Body.String())
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > uint64(len(body))*64 {
+		t.Fatalf("a %d-byte body allocated %d bytes", len(body), used)
 	}
 }

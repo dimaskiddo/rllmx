@@ -44,6 +44,13 @@ func TestTeeSeesTheScrubbedCopy(t *testing.T) {
 	}
 }
 
+func TestALongMessageIsCutBeforeTheSink(t *testing.T) {
+	got := handle(t, newEntry(func(e *tests.Entry) { e.MessageV = strings.Repeat("x", maxMessage+100) }))
+	if len(got.Message()) != maxMessage {
+		t.Fatalf("a %d-byte message reached the sink as %d bytes", maxMessage+100, len(got.Message()))
+	}
+}
+
 func TestHandlerScrubsTheMessage(t *testing.T) {
 	got := handle(t, newEntry(func(e *tests.Entry) { e.MessageV = "hello sk-abcdefghij world" }))
 	if strings.Contains(got.Message(), "sk-abcdefghij") || !strings.Contains(got.Message(), "hello") || !strings.Contains(got.Message(), "world") {

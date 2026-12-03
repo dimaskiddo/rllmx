@@ -1,11 +1,13 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"io"
 	"maps"
+	"mime/multipart"
 	"net"
 	nethttp "net/http"
 	"net/http/httptest"
@@ -135,6 +137,86 @@ func TestTheServerServesTheHandlerAndStopsCleanly(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatalf("a normal stop is not an error: %v", err)
+	}
+}
+
+func TestABodyOverTheDashboardCapStopsAtTheCap(t *testing.T) {
+	var read int64
+	s, _, base := newServer(t, nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		read, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(200)
+	}), nil)
+	done := runInBackground(s)
+	defer func() {
+		_ = s.Shutdown()
+		<-done
+	}()
+	waitFor(t, "the server to answer", func() bool {
+		req, err := nethttp.NewRequest(nethttp.MethodPost, base+"/api/settings", strings.NewReader(strings.Repeat("x", DashboardBodyBytes+1)))
+		if err != nil {
+			return false
+		}
+		resp, err := nethttp.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return true
+	})
+	if read != DashboardBodyBytes {
+		t.Fatalf("the handler read %d bytes, want the cap of %d", read, DashboardBodyBytes)
+	}
+}
+
+func TestAMultipartBodyIsLeftForTheHandler(t *testing.T) {
+	var declared int64 = -1
+	var field string
+	s, _, base := newServer(t, nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		declared = r.ContentLength
+		mr, err := r.MultipartReader()
+		if err != nil {
+			nethttp.Error(w, "no reader", 400)
+			return
+		}
+		part, err := mr.NextPart()
+		if err != nil {
+			nethttp.Error(w, "no part", 400)
+			return
+		}
+		field = part.FormName()
+		w.WriteHeader(200)
+	}), nil)
+	done := runInBackground(s)
+	defer func() {
+		_ = s.Shutdown()
+		<-done
+	}()
+	waitFor(t, "the server to answer", func() bool {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		fw, err := mw.CreateFormFile("audio", "a.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fw.Write([]byte("hi"))
+		_ = mw.Close()
+		req, err := nethttp.NewRequest(nethttp.MethodPost, base+"/v1/audio/transcriptions", &buf)
+		if err != nil {
+			return false
+		}
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		resp, err := nethttp.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode == 200
+	})
+	if declared != 0 {
+		t.Fatalf("the router saw a declared length of %d: it would parse the body itself", declared)
+	}
+	if field != "audio" {
+		t.Fatalf("the handler read the part %q", field)
 	}
 }
 

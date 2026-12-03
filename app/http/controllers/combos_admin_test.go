@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	nethttp "net/http"
+	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -176,5 +177,27 @@ func TestPresetsListTheProvidersModelsAndSkipAnExistingName(t *testing.T) {
 	}
 	if code, _, _ := r.m.call("GET", "/api/combos/presets?source=nope", "", true); code != 400 {
 		t.Fatalf("an unknown source: %d", code)
+	}
+}
+
+// A combo body is checked by rules before its members are trimmed and deduped.
+func TestComboBodiesAreCheckedByRules(t *testing.T) {
+	r := newComboRig(t)
+	cases := []struct{ name, path, body, want string }{
+		{"source is one of two", "/api/combos/presets", `{"source":"other"}`, "source"},
+		{"name is required", "/api/combos", `{}`, "name"},
+		{"name is bounded", "/api/combos", `{"name":"` + strings.Repeat("x", 101) + `"}`, "name"},
+		{"kind has no control character", "/api/combos", `{"name":"c","kind":"a\u0001b"}`, "kind"},
+		{"a member is bounded", "/api/combos", `{"name":"c","models":["` + strings.Repeat("m", 257) + `"]}`, "models.0"},
+	}
+	for _, tc := range cases {
+		code, out, raw := r.m.call("POST", tc.path, tc.body, true)
+		if code != 400 {
+			t.Fatalf("%s: %d %s", tc.name, code, raw)
+		}
+		msg, _ := out["error"].(string)
+		if !strings.Contains(strings.ToLower(msg), tc.want) {
+			t.Fatalf("%s: error %q, want it to name %q", tc.name, msg, tc.want)
+		}
 	}
 }

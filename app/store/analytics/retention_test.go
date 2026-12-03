@@ -117,10 +117,3 @@ func TestIncrementalVacuumOnAnEmptyFreelistIsHarmless(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestAnalyzeIsANoOpOnSQLite(t *testing.T) {
-	s := newStore(t)
-	if err := s.Analyze(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-}

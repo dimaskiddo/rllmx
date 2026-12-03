@@ -3538,8 +3538,8 @@ func TestTheAdapterPickersOfferOnlyCapableModels(t *testing.T) {
 	for _, want := range []string{
 		`list="adapter-vision-choices"`,
 		`list="adapter-audio-choices"`,
-		`x-for="choice in visionChoices"`,
-		`x-for="choice in audioChoices"`,
+		`x-for="choice in adapterChoices('vision')"`,
+		`x-for="choice in adapterChoices('audioInput')"`,
 		`list="adapter-choices"`,
 	} {
 		if !strings.Contains(page, want) {

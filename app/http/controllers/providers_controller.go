@@ -14,6 +14,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"rllmx/app/gateway/probe"
+	apphttp "rllmx/app/http"
 	catalogguard "rllmx/app/llm/catalog"
 	"rllmx/app/llm/oauth"
 	"rllmx/app/llm/translate"
@@ -32,6 +33,42 @@ const (
 
 	maxOverrideHeaders = 20
 	maxHeaderValue     = 8192
+)
+
+// The rule strings reuse the same bounds the storage path enforces, so a body
+// refused by the rules could never have been stored.
+var (
+	providerAttrs = map[string]string{
+		"apiKey": "API key", "displayName": "display name", "defaultModel": "default model",
+		"globalPriority": "global priority",
+	}
+	nameRule     = "bail|sometimes|string|max_bytes:" + strconv.Itoa(maxNameBytes) + "|printable"
+	secretRule   = "bail|sometimes|string|max_bytes:" + strconv.Itoa(maxSecretBytes) + "|printable"
+	optionalName = "bail|sometimes|nullable|string|max_bytes:" + strconv.Itoa(maxNameBytes) + "|printable"
+
+	providerCreateRules = map[string]any{
+		"provider":       "bail|required|string|max_bytes:100|printable",
+		"id":             "bail|sometimes|string|max_bytes:100|printable",
+		"apiKey":         secretRule,
+		"name":           nameRule,
+		"displayName":    nameRule,
+		"defaultModel":   optionalName,
+		"globalPriority": "bail|sometimes|nullable|integer|between:0,1000000",
+		"allowOverwrite": "bail|sometimes|boolean",
+		"overwrite":      "bail|sometimes|boolean",
+	}
+	bulkAddRules = map[string]any{
+		"provider": "bail|required|string|max_bytes:100|printable",
+	}
+	providerUpdateRules = map[string]any{
+		"name":           "bail|sometimes|required|string|max_bytes:" + strconv.Itoa(maxNameBytes) + "|printable",
+		"isActive":       "bail|sometimes|boolean",
+		"priority":       "bail|sometimes|integer|between:1,1000000",
+		"globalPriority": "bail|sometimes|nullable|integer|between:0,1000000",
+		"defaultModel":   optionalName,
+		"displayName":    optionalName,
+		"apiKey":         secretRule,
+	}
 )
 
 // blockedHeaders are request-structure and credential headers an override may
@@ -199,6 +236,11 @@ func (c *ProvidersController) Create(ctx contractshttp.Context) contractshttp.Re
 	var b createBody
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	shape := b
+	shape.ProviderSpecificData = nil
+	if !apphttp.Check(ctx, &shape, providerCreateRules, providerAttrs) {
+		return nil
 	}
 	conn, cerr := c.createConn(ctx.Request().Origin().Context(), st, b)
 	if cerr != nil {
@@ -380,10 +422,10 @@ func (c *ProvidersController) BulkCreate(ctx contractshttp.Context) contractshtt
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	provider := strings.TrimSpace(b.Provider)
-	if provider == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "Provider is required")
+	if !apphttp.Check(ctx, &b, bulkAddRules, nil) {
+		return nil
 	}
+	provider := strings.TrimSpace(b.Provider)
 	lines := strings.Split(b.Entries, "\n")
 	results := make([]contractshttp.Json, 0, len(lines))
 	rc := ctx.Request().Origin().Context()
@@ -470,6 +512,9 @@ func (c *ProvidersController) Update(ctx contractshttp.Context) contractshttp.Re
 	if err := bindJSON(ctx, &raw); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, patchValues(raw), providerUpdateRules, providerAttrs) {
+		return nil
+	}
 	for _, f := range refusedUpdate {
 		if _, set := raw[f]; set {
 			return flat(ctx, nethttp.StatusBadRequest, "Field "+f+" cannot be changed here")
@@ -523,6 +568,24 @@ func (c *ProvidersController) Update(ctx contractshttp.Context) contractshttp.Re
 		c.enqueue(updated.ID)
 	}
 	return ctx.Response().Json(nethttp.StatusOK, contractshttp.Json{"connection": connectionView(updated)})
+}
+
+// patchValues decodes the patch fields a rule names, which read a plain value.
+// patchField still applies the raw form, and a field no rule names, such as the
+// nested provider data, is never decoded here.
+func patchValues(raw map[string]json.RawMessage) map[string]any {
+	out := make(map[string]any, len(providerUpdateRules))
+	for key := range providerUpdateRules {
+		val, ok := raw[key]
+		if !ok {
+			continue
+		}
+		var v any
+		if json.Unmarshal(val, &v) == nil {
+			out[key] = v
+		}
+	}
+	return out
 }
 
 // patchField folds one edited field into patch. It returns the refusal text,

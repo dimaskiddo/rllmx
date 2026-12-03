@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	nethttp "net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,9 +12,9 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"rllmx/app/gateway/catalog"
+	apphttp "rllmx/app/http"
 	"rllmx/app/llm/oauth"
 	"rllmx/app/llm/upstream"
-	"rllmx/app/platform/text"
 	"rllmx/app/store/document"
 	"rllmx/app/store/repository"
 )
@@ -65,6 +66,26 @@ type validateBody struct {
 	ModelID  string `json:"modelId"`
 }
 
+var (
+	providerValidateRules = map[string]any{
+		"provider": "bail|required|string|max_bytes:100|printable",
+		"apiKey":   secretRule,
+		"modelId":  optionalName,
+	}
+	providerValidateAttrs = map[string]string{"apiKey": "API key", "modelId": "model id"}
+	batchRules            = map[string]any{
+		"mode":       "bail|sometimes|string|max_bytes:32|printable",
+		"providerId": "bail|sometimes|string|max_bytes:100|printable",
+	}
+	nodeValidateRules = map[string]any{
+		"baseUrl": "bail|required|string|max_bytes:" + strconv.Itoa(maxBaseURL) + "|printable",
+		"apiKey":  "bail|required|string|max_bytes:" + strconv.Itoa(maxSecretBytes) + "|printable",
+		"type":    "bail|sometimes|string|in:" + upstream.NodeTypeOpenAI + "," + upstream.NodeTypeAnthropic + "," + upstream.NodeTypeEmbedding,
+		"modelId": optionalName,
+	}
+	nodeValidateAttrs = map[string]string{"baseUrl": "base URL", "apiKey": "API key", "modelId": "model id", "type": "node type"}
+)
+
 // Validate answers POST /api/providers/validate: does this key work for this
 // provider. A node is probed at the base URL it is stored with, never one the
 // caller sent. Nothing is written.
@@ -77,8 +98,8 @@ func (c *ProvidersController) Validate(ctx contractshttp.Context) contractshttp.
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	if text.HasControl(b.Provider) || text.HasControl(b.ModelID) || len(b.ModelID) > maxNameBytes || len(b.APIKey) > maxSecretBytes || text.HasControl(b.APIKey) {
-		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	if !apphttp.Check(ctx, &b, providerValidateRules, providerValidateAttrs) {
+		return nil
 	}
 	provider := strings.TrimSpace(b.Provider)
 	if id, ok := c.Registry.Resolve(provider); ok {
@@ -283,11 +304,8 @@ func (c *NodesController) Validate(ctx contractshttp.Context) contractshttp.Resp
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	if strings.TrimSpace(b.BaseURL) == "" || strings.TrimSpace(b.APIKey) == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "Base URL and API key required")
-	}
-	if text.HasControl(b.BaseURL) || text.HasControl(b.APIKey) || text.HasControl(b.ModelID) || len(b.ModelID) > maxNameBytes || len(b.APIKey) > maxSecretBytes {
-		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	if !apphttp.Check(ctx, &b, nodeValidateRules, nodeValidateAttrs) {
+		return nil
 	}
 	typ := b.Type
 	if typ == "" {
@@ -361,6 +379,9 @@ func (c *ProvidersController) TestBatch(ctx contractshttp.Context) contractshttp
 	var b batchBody
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, batchRules, nil) {
+		return nil
 	}
 	if !batchModes[b.Mode] {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid mode")

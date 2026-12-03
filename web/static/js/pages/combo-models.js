@@ -85,4 +85,21 @@ export const modelEditorMethods = {
   removeModel(index) {
     this.form.models.splice(index, 1);
   },
+
+  // The picker offers what the list does not hold yet, and not the combo's own
+  // name: the list is ordered, so a chosen model could only be a repeat, and a
+  // combo that names itself is a cycle the save refuses.
+  comboChoices() {
+    const chosen = this.form.models;
+    return this.choices.filter((name) => name !== this.form.name && chosen.indexOf(normalizeModelID(name)) < 0);
+  },
+
+  // The capability pickers filter their own list the same way, so a model the
+  // adapter already declares is not offered again. kind is the adapter block
+  // ("vision" or "audioInput"); vision is the only one with its own list.
+  adapterChoices(kind) {
+    const chosen = (this.adapter && this.adapter[kind] ? this.adapter[kind].models : null) || [];
+    const names = kind === "vision" ? this.visionChoices : this.audioChoices;
+    return names.filter((name) => chosen.indexOf(normalizeModelID(name)) < 0);
+  },
 };

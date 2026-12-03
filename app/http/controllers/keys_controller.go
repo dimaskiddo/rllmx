@@ -18,6 +18,13 @@ import (
 	"rllmx/app/store/repository"
 )
 
+// keyRules bound what a key body carries; the name's charset and its being
+// required stay with auth.ValidName, which the CLI uses too.
+var keyRules = map[string]any{
+	"name":  "bail|sometimes|nullable|string|max_bytes:64|printable",
+	"owner": "bail|sometimes|nullable|string|max_bytes:64|printable",
+}
+
 // KeysController answers the API-key management routes. A key is a secret, so
 // every route here needs a dashboard session, and only the create and the reveal
 // answer a full value.
@@ -292,6 +299,9 @@ func (c *KeysController) Create(ctx contractshttp.Context) contractshttp.Respons
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, &b, keyRules, nil) {
+		return nil
+	}
 	name := strings.TrimSpace(b.Name)
 	if !auth.ValidName(name) {
 		return flat(ctx, nethttp.StatusBadRequest, "The name must be 1 to 64 bytes with no control character")
@@ -349,6 +359,11 @@ func (c *KeysController) Update(ctx contractshttp.Context) contractshttp.Respons
 	}
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	shape := b
+	shape.Access, shape.Quota = nil, nil
+	if !apphttp.Check(ctx, &shape, keyRules, nil) {
+		return nil
 	}
 	set, out3, ok := c.owned(ctx)
 	if !ok {

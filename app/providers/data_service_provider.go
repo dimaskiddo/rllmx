@@ -92,10 +92,11 @@ func (r *DataServiceProvider) Register(app foundation.Application) {
 		}
 		d := &Data{Settings: s, Gate: data.NewGate()}
 		sched := settings.LoadSchedule(cfg)
-		crons := data.Crons{Housekeeping: sched.Housekeeping, Retention: sched.Retention, Vacuum: sched.Vacuum}
+		crons := data.Crons{Housekeeping: sched.Housekeeping, Retention: sched.Retention}
+		sqlite := s.Engine == settings.EngineSQLite
 		jobList := append(
-			data.MainJobs(func() *repository.Store { return d.Runner.Store() }, crons, s.Engine == settings.EngineSQLite),
-			data.AnalyticsJobs(func() *analytics.Store { return d.Runner.Analytics() }, func() int { return s.RetentionDays }, crons, app.MakeLog())...,
+			data.MainJobs(func() *repository.Store { return d.Runner.Store() }, crons, sqlite),
+			data.AnalyticsJobs(func() *analytics.Store { return d.Runner.Analytics() }, func() int { return s.RetentionDays }, crons, app.MakeLog(), sqlite)...,
 		)
 		if sched.AgentVersions {
 			jobList = append(jobList, agentVersionJob(app, app.MakeLog(), sched.AgentVersion))
@@ -104,8 +105,7 @@ func (r *DataServiceProvider) Register(app foundation.Application) {
 		d.Jobs = jobs
 		d.Runner = data.NewRunner(data.Options{
 			DataDir: s.DataDir, Gate: d.Gate, Log: app.MakeLog(), Context: app.Context(),
-			Open:        openMain(app, s, r.Version),
-			BeforeServe: jobs.RunBeforeServe,
+			Open: openMain(app, s, r.Version),
 			OnReady: func() {
 				jobs.LogStart()
 				jobs.RunStartup()

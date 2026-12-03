@@ -21,9 +21,9 @@ type Job struct {
 	// Offset delays each run, so jobs on one schedule do not start together. The
 	// Schedule facade has no jitter of its own.
 	Offset time.Duration
-	// BeforeServe marks the jobs that run before the gate opens, so they never
-	// contend with request writes.
-	BeforeServe bool
+	// SkipStartup keeps the job out of the run at start: a step that rewrites or
+	// mass-deletes waits for its cron, so a restart never pays for it.
+	SkipStartup bool
 	// PerInstance marks a job whose work lives in this process memory alone, as
 	// an agent fingerprint does. It is registered even when the scheduler is off:
 	// a second instance of a shared database still needs its own copy.
@@ -157,21 +157,12 @@ func (s *JobSet) LogStart() {
 	}
 }
 
-// RunBeforeServe runs the jobs marked for the pre-serve pass, before the gate
-// opens.
-func (s *JobSet) RunBeforeServe() {
-	for _, j := range s.jobs {
-		if j.Job.BeforeServe {
-			j.runNow()
-		}
-	}
-}
-
-// RunStartup runs every periodic job once, in order. The data runner calls it
-// when the stores are open; a failure is recorded and the next job still runs.
+// RunStartup runs every periodic job once, in order, except the ones marked to
+// wait for their cron. The data runner calls it when the stores are open; a
+// failure is recorded and the next job still runs.
 func (s *JobSet) RunStartup() {
 	for _, j := range s.jobs {
-		if !j.Job.BeforeServe {
+		if !j.Job.SkipStartup {
 			j.runNow()
 		}
 	}

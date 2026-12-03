@@ -153,13 +153,13 @@
     </section>
 
     <datalist id="adapter-choices">
-      <template x-for="choice in choices" x-bind:key="choice"><option x-bind:value="choice"></option></template>
+      <template x-for="choice in comboChoices()" x-bind:key="choice"><option x-bind:value="choice"></option></template>
     </datalist>
     <datalist id="adapter-vision-choices">
-      <template x-for="choice in visionChoices" x-bind:key="choice"><option x-bind:value="choice"></option></template>
+      <template x-for="choice in adapterChoices('vision')" x-bind:key="choice"><option x-bind:value="choice"></option></template>
     </datalist>
     <datalist id="adapter-audio-choices">
-      <template x-for="choice in audioChoices" x-bind:key="choice"><option x-bind:value="choice"></option></template>
+      <template x-for="choice in adapterChoices('audioInput')" x-bind:key="choice"><option x-bind:value="choice"></option></template>
     </datalist>
   </div>
 

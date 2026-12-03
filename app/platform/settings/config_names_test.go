@@ -75,6 +75,11 @@ func TestEnvExampleListsExactlyTheKnownNames(t *testing.T) {
 			t.Errorf("%s is in .env.example but the code does not read it", name)
 		}
 	}
+	for _, name := range retired {
+		if inFile[name] {
+			t.Errorf("%s is retired but still listed in .env.example", name)
+		}
+	}
 }
 
 // The operator reference splits from .env.example, so a variable added there

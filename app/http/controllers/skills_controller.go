@@ -14,9 +14,17 @@ import (
 
 	"rllmx/app/gateway/skill"
 	"rllmx/app/git"
+	apphttp "rllmx/app/http"
 	"rllmx/app/platform/network"
 	"rllmx/app/store/repository"
 )
+
+// syncRules bound what a sync request carries; the address's allowlist is
+// decided later, by the git gate.
+var syncRules = map[string]any{
+	"source": "bail|sometimes|string|max_bytes:2048|printable|starts_with:https://",
+	"tag":    "bail|sometimes|string|max_bytes:100|printable",
+}
 
 // SkillsController answers the dashboard's skills routes: what is installed,
 // and the catalog sync.
@@ -155,8 +163,11 @@ func (c *SkillsController) Sync(ctx contractshttp.Context) contractshttp.Respons
 	if err := ctx.Request().Bind(&body); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, &body, syncRules, nil) {
+		return nil
+	}
 	source, ref := syncTarget(body)
-	if !strings.HasPrefix(source, "https://") || len(source) > 2048 {
+	if !strings.HasPrefix(source, "https://") {
 		return flat(ctx, nethttp.StatusBadRequest, "Source must be an https repository")
 	}
 	st := storeOf(c.DB)

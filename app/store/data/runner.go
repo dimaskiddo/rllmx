@@ -44,10 +44,6 @@ type Options struct {
 	// Context is the application context; a start that finds it ended opens
 	// nothing.
 	Context context.Context
-	// BeforeServe runs once, after the stores are open and before the gate
-	// opens: the start-up vacuum goes here, so it never contends with request
-	// writes.
-	BeforeServe func()
 	// OnReady runs once, after the gate has opened. The start-up maintenance
 	// run goes here, so serving does not wait for it.
 	OnReady func()
@@ -149,9 +145,6 @@ func (r *Runner) Run() error {
 	}
 	r.lock, r.opened = held, opened
 	r.mu.Unlock()
-	if r.opts.BeforeServe != nil {
-		r.opts.BeforeServe()
-	}
 	r.opts.Gate.Open()
 	if r.opts.OnReady != nil {
 		r.opts.OnReady()

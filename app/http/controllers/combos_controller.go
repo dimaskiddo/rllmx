@@ -15,6 +15,7 @@ import (
 	"rllmx/app/gateway/combo"
 	"rllmx/app/gateway/health"
 	"rllmx/app/gateway/probe"
+	apphttp "rllmx/app/http"
 	"rllmx/app/llm/upstream"
 	"rllmx/app/platform/text"
 	"rllmx/app/store/repository"
@@ -270,6 +271,9 @@ func (c *CombosController) Accept(ctx contractshttp.Context) contractshttp.Respo
 	var b acceptBody
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, comboCreateRules, nil) {
+		return nil
 	}
 	name, models, msg := validCombo(b, 1)
 	if msg != "" {

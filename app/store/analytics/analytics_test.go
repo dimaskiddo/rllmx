@@ -24,7 +24,8 @@ func TestOpenCreatesTheSchema(t *testing.T) {
 			t.Errorf("table %s missing", tb)
 		}
 	}
-	for _, ix := range []string{"idx_req_ts", "idx_req_key_ts", "idx_req_conn_ts", "idx_req_model_ts"} {
+	for _, ix := range []string{"idx_req_ts", "idx_req_key_ts", "idx_req_conn_ts", "idx_req_model_ts",
+		"idx_rollupHourly_key_bucket", "idx_rollupDaily_key_bucket"} {
 		var n []int64
 		if err := s.db.Select(&n, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, ix); err != nil {
 			t.Fatal(err)

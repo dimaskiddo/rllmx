@@ -22,6 +22,7 @@ import (
 	"rllmx/app/gateway/saver/headroom"
 	"rllmx/app/gateway/skill"
 	"rllmx/app/gateway/switcher"
+	apphttp "rllmx/app/http"
 	"rllmx/app/platform/text"
 	"rllmx/app/store/document"
 	"rllmx/app/store/repository"
@@ -953,6 +954,11 @@ func responseCacheRule(raw json.RawMessage) (string, string) {
 	return string(raw), ""
 }
 
+// localeRules are the languages the dashboard ships.
+var localeRules = map[string]any{
+	"locale": "bail|required|string|in:en,id",
+}
+
 // Locale answers POST /api/locale, the dashboard's language choice. It is
 // public: a visitor picks the language of the sign-in page before signing in.
 func (c *SettingsController) Locale(ctx contractshttp.Context) contractshttp.Response {
@@ -962,10 +968,8 @@ func (c *SettingsController) Locale(ctx contractshttp.Context) contractshttp.Res
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	switch b.Locale {
-	case "en", "id":
-	default:
-		return flat(ctx, nethttp.StatusBadRequest, "Unsupported locale")
+	if !apphttp.Check(ctx, &b, localeRules, nil) {
+		return nil
 	}
 	ctx.Response().Cookie(contractshttp.Cookie{
 		Name: "locale", Value: b.Locale, Path: "/", MaxAge: 365 * 24 * 60 * 60,

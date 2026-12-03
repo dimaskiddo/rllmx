@@ -543,3 +543,46 @@ func TestTheOverridesRouteShowsTheLiveAgentVersion(t *testing.T) {
 		t.Fatalf("built-in = %v", builtin)
 	}
 }
+
+// Every shape a provider or node body breaks is answered by a rule, in the
+// dashboard's flat error, before the handler touches the store.
+func TestProviderBodiesAreCheckedByRules(t *testing.T) {
+	m := newMgmtRig(t)
+	cases := []struct {
+		name, method, path, body, want string
+	}{
+		{"provider required", "POST", "/api/providers", `{}`, "provider field is required"},
+		{"global priority below zero", "POST", "/api/providers", `{"provider":"openai","apiKey":"k","globalPriority":-1}`, "global priority"},
+		{"display name too long", "POST", "/api/providers", `{"provider":"openai","apiKey":"k","displayName":"` + strings.Repeat("x", 257) + `"}`, "display name"},
+		{"control character in the name", "POST", "/api/providers", `{"provider":"openai","apiKey":"k","name":"a\u0001b"}`, "not allowed"},
+		{"node prefix pattern", "POST", "/api/provider-nodes", `{"name":"n","prefix":"Bad"}`, "prefix"},
+		{"node prefix is not trimmed by the server", "POST", "/api/provider-nodes", `{"name":"n","prefix":" ok"}`, "prefix"},
+		{"node name required", "POST", "/api/provider-nodes", `{"prefix":"ok"}`, "name field is required"},
+	}
+	for _, tc := range cases {
+		code, out, raw := m.call(tc.method, tc.path, tc.body, true)
+		if code != 400 {
+			t.Fatalf("%s: %d %s", tc.name, code, raw)
+		}
+		msg, _ := out["error"].(string)
+		if !strings.Contains(strings.ToLower(msg), tc.want) {
+			t.Fatalf("%s: error %q, want it to name %q", tc.name, msg, tc.want)
+		}
+	}
+}
+
+// An update patch is a map, so its rules run over the decoded values.
+func TestProviderPatchFieldsAreCheckedByRules(t *testing.T) {
+	m := newMgmtRig(t)
+	id := connID(t, m.ok(t, "POST", "/api/providers", `{"provider":"opendesign-go","apiKey":"k","name":"a"}`, 201))
+	for name, body := range map[string]string{
+		"priority below one":      `{"priority":0}`,
+		"global priority over it": `{"globalPriority":2000000}`,
+		"name blank":              `{"name":" "}`,
+		"control character":       `{"defaultModel":"a\u0001b"}`,
+	} {
+		if code, _, raw := m.call("PUT", "/api/providers/"+id, body, true); code != 400 {
+			t.Errorf("%s: %d %s", name, code, raw)
+		}
+	}
+}

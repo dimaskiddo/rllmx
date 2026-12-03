@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	nethttp "net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	contractshttp "github.com/goravel/framework/contracts/http"
 
 	"rllmx/app/gateway/catalog"
+	apphttp "rllmx/app/http"
 	"rllmx/app/llm/routing"
 	"rllmx/app/llm/upstream"
 	"rllmx/app/platform/text"
@@ -20,6 +22,48 @@ import (
 )
 
 const maxDisabledIDs = 2000
+
+// The model, alias and owner bounds are the ones routing and the stored keys
+// already use.
+var (
+	modelRule = "bail|required|string|max_bytes:" + strconv.Itoa(comboModelBytes) + "|printable"
+	ownerRule = "bail|required|string|max_bytes:" + strconv.Itoa(comboNameBytes) + "|printable"
+
+	modelTestRules = map[string]any{
+		"model": modelRule,
+		"kind":  "bail|sometimes|string|in:llm",
+	}
+	aliasRules = map[string]any{
+		"model": modelRule,
+		"alias": ownerRule,
+	}
+	aliasDeleteRules = map[string]any{"alias": ownerRule}
+	customModelRules = map[string]any{
+		"providerAlias": ownerRule,
+		"id":            modelRule,
+		"name":          "bail|sometimes|string|max_bytes:" + strconv.Itoa(comboModelBytes) + "|printable",
+		"type":          "bail|sometimes|string|max_bytes:32|printable",
+	}
+	customModelQueryRules = map[string]any{
+		"providerAlias": ownerRule,
+		"id":            modelRule,
+		"type":          "bail|sometimes|string|max_bytes:32|printable",
+	}
+	disableModelsRules = map[string]any{
+		"providerAlias": ownerRule,
+		"ids":           "bail|required|array|max:" + strconv.Itoa(maxDisabledIDs),
+		"ids.*":         "bail|string|max_bytes:" + strconv.Itoa(comboModelBytes) + "|printable",
+	}
+	enableModelsRules = map[string]any{
+		"providerAlias": ownerRule,
+		"id":            "bail|sometimes|string|max_bytes:" + strconv.Itoa(comboModelBytes) + "|printable",
+	}
+	clearCooldownRules = map[string]any{
+		"action":   "bail|required|in:clearCooldown",
+		"provider": ownerRule,
+		"model":    modelRule,
+	}
+)
 
 // modelAdminCaps is the capability part the model page reads.
 type modelAdminCaps struct {
@@ -157,14 +201,14 @@ func (m *ModelsController) SetAlias(ctx contractshttp.Context) contractshttp.Res
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	model, alias := strings.TrimSpace(b.Model), strings.TrimSpace(b.Alias)
-	if model == "" || alias == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "Model and alias required")
+	if !apphttp.Check(ctx, &b, aliasRules, nil) {
+		return nil
 	}
-	if len(model) > comboModelBytes || text.HasControl(model) || !strings.Contains(model, "/") {
+	model, alias := strings.TrimSpace(b.Model), strings.TrimSpace(b.Alias)
+	if !strings.Contains(model, "/") {
 		return flat(ctx, nethttp.StatusBadRequest, "The model must be provider/model")
 	}
-	if len(alias) > comboNameBytes || text.HasControl(alias) || strings.Contains(alias, "/") {
+	if strings.Contains(alias, "/") {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid alias")
 	}
 	rc := ctx.Request().Origin().Context()
@@ -195,10 +239,11 @@ func (m *ModelsController) DeleteAlias(ctx contractshttp.Context) contractshttp.
 	if st == nil {
 		return storageDown(ctx)
 	}
-	alias := strings.TrimSpace(ctx.Request().Query("alias"))
-	if alias == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "Alias required")
+	query := map[string]any{"alias": ctx.Request().Query("alias")}
+	if !apphttp.Check(ctx, query, aliasDeleteRules, nil) {
+		return nil
 	}
+	alias := strings.TrimSpace(ctx.Request().Query("alias"))
 	if err := st.KV().Delete(ctx.Request().Origin().Context(), repository.ScopeModelAliases, alias); err != nil {
 		return flat(ctx, nethttp.StatusInternalServerError, "Failed to delete alias")
 	}
@@ -287,6 +332,9 @@ func (m *ModelsController) AddCustomModel(ctx contractshttp.Context) contractsht
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, &b, customModelRules, nil) {
+		return nil
+	}
 	owner, id, kind, msg := m.customTarget(ctx, st, b.ProviderAlias, b.ID, b.Type)
 	if msg != "" {
 		return flat(ctx, nethttp.StatusBadRequest, msg)
@@ -343,6 +391,10 @@ func (m *ModelsController) DeleteCustomModel(ctx contractshttp.Context) contract
 		return storageDown(ctx)
 	}
 	q := ctx.Request()
+	query := map[string]any{"providerAlias": q.Query("providerAlias"), "id": q.Query("id"), "type": q.Query("type")}
+	if !apphttp.Check(ctx, query, customModelQueryRules, nil) {
+		return nil
+	}
 	owner, id, kind, msg := m.customTarget(ctx, st, q.Query("providerAlias"), q.Query("id"), q.Query("type"))
 	if msg != "" {
 		return flat(ctx, nethttp.StatusBadRequest, msg)
@@ -360,9 +412,6 @@ func (m *ModelsController) customTarget(ctx contractshttp.Context, st *repositor
 	provider, id = strings.TrimSpace(provider), strings.TrimSpace(id)
 	if provider == "" || id == "" {
 		return "", "", "", "providerAlias and id required"
-	}
-	if len(id) > comboModelBytes || text.HasControl(id) {
-		return "", "", "", "Invalid custom model id"
 	}
 	if !m.knownProvider(ctx.Request().Origin().Context(), st, provider) {
 		return "", "", "", "Unknown provider"
@@ -433,10 +482,10 @@ func (m *ModelsController) DisableModels(ctx contractshttp.Context) contractshtt
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
-	owner := strings.TrimSpace(b.ProviderAlias)
-	if owner == "" || b.IDs == nil || len(owner) > comboNameBytes || text.HasControl(owner) {
-		return flat(ctx, nethttp.StatusBadRequest, "providerAlias and ids[] required")
+	if !apphttp.Check(ctx, &b, disableModelsRules, nil) {
+		return nil
 	}
+	owner := strings.TrimSpace(b.ProviderAlias)
 	rc := ctx.Request().Origin().Context()
 	current, err := st.KV().DisabledModels(rc, owner)
 	if err != nil {
@@ -471,10 +520,11 @@ func (m *ModelsController) EnableModels(ctx contractshttp.Context) contractshttp
 		return storageDown(ctx)
 	}
 	q := ctx.Request()
-	owner := strings.TrimSpace(q.Query("providerAlias"))
-	if owner == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "providerAlias required")
+	query := map[string]any{"providerAlias": q.Query("providerAlias"), "id": q.Query("id")}
+	if !apphttp.Check(ctx, query, enableModelsRules, nil) {
+		return nil
 	}
+	owner := strings.TrimSpace(q.Query("providerAlias"))
 	rc := ctx.Request().Origin().Context()
 	id := strings.TrimSpace(q.Query("id"))
 	if id == "" {
@@ -598,10 +648,10 @@ func (m *ModelsController) ClearCooldown(ctx contractshttp.Context) contractshtt
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request")
 	}
-	provider, model := strings.TrimSpace(b.Provider), strings.TrimSpace(b.Model)
-	if b.Action != "clearCooldown" || provider == "" || model == "" {
-		return flat(ctx, nethttp.StatusBadRequest, "Invalid request")
+	if !apphttp.Check(ctx, &b, clearCooldownRules, nil) {
+		return nil
 	}
+	provider, model := strings.TrimSpace(b.Provider), strings.TrimSpace(b.Model)
 	if m.Registry != nil {
 		if id, ok := m.Registry.Resolve(provider); ok {
 			provider = id

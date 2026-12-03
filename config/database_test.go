@@ -7,7 +7,7 @@ import (
 )
 
 func TestWriterDSNKeepsTheSettingsTheStoreDependsOn(t *testing.T) {
-	dsn := sqliteDSN(filepath.Join("/data", "with space", "db", "data.sqlite"))
+	dsn := sqliteMainDSN(filepath.Join("/data", "with space", "db", "data.sqlite"))
 	for _, want := range []string{
 		"file:/data/with%20space/db/data.sqlite?",
 		"_txlock=immediate",
@@ -23,8 +23,20 @@ func TestWriterDSNKeepsTheSettingsTheStoreDependsOn(t *testing.T) {
 	}
 }
 
+// The usage file holds metadata alone, so its pages need no zeroing beyond what
+// the delete already writes.
+func TestTheAnalyticsDSNDoesNotPayForZeroingFreePages(t *testing.T) {
+	dsn := sqliteAnalyticsDSN("/data/analytics.sqlite")
+	if !strings.Contains(dsn, "_pragma=secure_delete(FAST)") {
+		t.Errorf("analytics DSN %q must overwrite only where it costs no extra write", dsn)
+	}
+	if strings.Contains(dsn, "_pragma=secure_delete(ON)") {
+		t.Errorf("analytics DSN %q zeroes free pages on top of the delete", dsn)
+	}
+}
+
 func TestExtraPragmasRunBeforeTheJournalMode(t *testing.T) {
-	dsn := sqliteDSN("/data/analytics.sqlite", "auto_vacuum(2)")
+	dsn := sqliteAnalyticsDSN("/data/analytics.sqlite")
 	av, wal := strings.Index(dsn, "auto_vacuum(2)"), strings.Index(dsn, "journal_mode(WAL)")
 	if av < 0 || wal < 0 || av > wal {
 		t.Fatalf("auto_vacuum only applies to a file with no tables, so it must come first: %q", dsn)

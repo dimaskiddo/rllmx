@@ -315,12 +315,20 @@ type pollBody struct {
 	State string `json:"state"`
 }
 
+// oauthStateRules bound the handle a browser carries between the login's steps.
+var oauthStateRules = map[string]any{
+	"state": "bail|required|string|max_bytes:512|printable",
+}
+
 // Poll answers POST /api/oauth/poll: one look at a device login. The router asks
 // the provider no more often than the provider allows, whatever the browser does.
 func (c *OAuthController) Poll(ctx contractshttp.Context) contractshttp.Response {
 	var b pollBody
-	if err := bindJSON(ctx, &b); err != nil || b.State == "" {
+	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, oauthStateRules, nil) {
+		return nil
 	}
 	r := ctx.Request().Origin()
 	return ctx.Response().Json(nethttp.StatusOK, c.Service.PollDevice(r.Context(), b.State, c.bind(r)))
@@ -335,8 +343,11 @@ type exchangeBody struct {
 // showed after the provider's consent page.
 func (c *OAuthController) Exchange(ctx contractshttp.Context) contractshttp.Response {
 	var b exchangeBody
-	if err := bindJSON(ctx, &b); err != nil || b.State == "" {
+	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, oauthStateRules, nil) {
+		return nil
 	}
 	in, err := oauth.ParseInput(b.Input)
 	if err != nil {
@@ -355,8 +366,11 @@ type callbackBody struct {
 // the provider sent.
 func (c *OAuthController) Callback(ctx contractshttp.Context) contractshttp.Response {
 	var b callbackBody
-	if err := bindJSON(ctx, &b); err != nil || b.State == "" {
+	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, oauthStateRules, nil) {
+		return nil
 	}
 	if b.Error != "" {
 		return c.complete(ctx, b.State, oauth.Input{Failed: true})

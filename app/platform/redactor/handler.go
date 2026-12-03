@@ -7,7 +7,15 @@ import (
 	"time"
 
 	"github.com/goravel/framework/contracts/log"
+
+	"rllmx/app/platform/text"
 )
+
+// maxMessage bounds one logged line. The router's driver echoes a malformed
+// JSON body into its error text, and a body must not reach a sink whole. A
+// secret is replaced wholesale by the scrub, so cutting after it cannot leave
+// half of one.
+const maxMessage = 4096
 
 // Handler is a log.Handler that scrubs an entry and passes it to another
 // handler. Every field that can carry text is cleaned, so nothing depends on
@@ -85,7 +93,7 @@ func (s *entry) With() map[string]any     { return s.with }
 
 func cleanEntry(e log.Entry) log.Entry {
 	s := &entry{
-		code: Scrub(e.Code()), domain: Scrub(e.Domain()), hint: Scrub(e.Hint()), message: Scrub(e.Message()),
+		code: Scrub(e.Code()), domain: Scrub(e.Domain()), hint: Scrub(e.Hint()), message: text.CutBytes(Scrub(e.Message()), maxMessage),
 		level: e.Level(), at: e.Time(),
 		owner: Value("owner", e.Owner()), user: Value("user", e.User()),
 		request: Map(e.Request()), response: Map(e.Response()), trace: Map(e.Trace()), with: Map(e.With()),

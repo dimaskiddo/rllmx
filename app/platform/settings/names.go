@@ -44,12 +44,19 @@ var known = []string{
 	"REDIS_DB", "REDIS_HOST", "REDIS_PASSWORD", "REDIS_PORT", "REDIS_TLS", "REDIS_TLS_CA_FILE", "REDIS_TLS_CERT_FILE",
 	"REDIS_TLS_KEY_FILE", "REDIS_TLS_SERVER_NAME", "REDIS_USERNAME",
 	"SAVER_HEADROOM_URL",
-	"SCHEDULED_AGENT_VERSIONS", "SCHEDULED_CRON_AGENT_VERSION", "SCHEDULED_CRON_ANALYTICS_RETENTION", "SCHEDULED_CRON_HOUSEKEEPING", "SCHEDULED_CRON_VACUUM", "SCHEDULED_ENABLED",
+	"SCHEDULED_AGENT_VERSIONS", "SCHEDULED_CRON_AGENT_VERSION", "SCHEDULED_CRON_ANALYTICS_RETENTION", "SCHEDULED_CRON_HOUSEKEEPING", "SCHEDULED_ENABLED",
 	"SERVER_MAX_BODY_MB", "SERVER_TRUSTED_PROXIES", "SERVER_TRUST_LOOPBACK",
 	"STREAM_EMPTY_PEEK_DEADLINE", "STREAM_FIRST_CHUNK_TIMEOUT", "STREAM_KEEPALIVE", "STREAM_STALL_TIMEOUT", "STREAM_USAGE_WAIT",
 	"TRACE_ENABLED", "TRACE_ENDPOINT", "TRACE_HEADERS", "TRACE_PROPAGATE_UPSTREAM", "TRACE_SAMPLE_RATIO", "TRACE_SERVICE_NAME",
 	"UPSTREAM_ALLOW_PRIVATE", "UPSTREAM_CLAUDE_CLI_VERSION", "UPSTREAM_CONNECT_TIMEOUT", "UPSTREAM_HTTP3", "UPSTREAM_KIRO_CREATE_RESPONSE", "UPSTREAM_MINIMAX_SIGN_SECRET", "UPSTREAM_TLS_CURVE",
 	"UPSTREAM_RATE_LIMIT_BURST", "UPSTREAM_RATE_LIMIT_MAX_WAIT", "UPSTREAM_RATE_LIMIT_RPM",
+}
+
+// retired lists variables an older release read and this one does not. They
+// are accepted so an existing file still starts, and reported by the loader
+// that replaced them; they are not required to be listed anywhere.
+var retired = []string{
+	"SCHEDULED_CRON_VACUUM",
 }
 
 // CheckNames refuses a name in an owned group that the code does not read, and
@@ -61,7 +68,7 @@ func CheckNames(names []string) error {
 			continue
 		}
 		upper := strings.ToUpper(name)
-		if slices.Contains(known, name) {
+		if slices.Contains(known, name) || slices.Contains(retired, name) {
 			continue
 		}
 		if slices.Contains(known, upper) || hasOwnedPrefix(upper) {

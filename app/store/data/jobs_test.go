@@ -163,19 +163,18 @@ func TestTheJobSetRegistersOnlyTheRunnableJobs(t *testing.T) {
 	}
 }
 
-func TestThePreServePassRunsOnlyTheJobsMarkedForIt(t *testing.T) {
-	var pre, rest atomic.Int32
+func TestTheStartupPassSkipsTheJobsThatWaitForTheirCron(t *testing.T) {
+	var startup, rest atomic.Int32
 	set := NewJobSet([]Job{
-		{Name: "vacuum", BeforeServe: true, Run: func(context.Context) error { pre.Add(1); return nil }},
-		{Name: "optimize", Cron: "@daily", Run: func(context.Context) error { rest.Add(1); return nil }},
+		{Name: "vacuum", Cron: "@daily", SkipStartup: true, Run: func(context.Context) error { startup.Add(1); return nil }},
+		{Name: "housekeeping", Cron: "@daily", Run: func(context.Context) error { rest.Add(1); return nil }},
 	}, true, context.Background(), &tests.Log{}, time.Now)
-	set.RunBeforeServe()
-	if pre.Load() != 1 || rest.Load() != 0 {
-		t.Fatalf("before serve: pre=%d rest=%d", pre.Load(), rest.Load())
-	}
 	set.RunStartup()
-	if pre.Load() != 1 || rest.Load() != 1 {
-		t.Fatalf("start-up repeated the pre-serve job: pre=%d rest=%d", pre.Load(), rest.Load())
+	if startup.Load() != 0 || rest.Load() != 1 {
+		t.Fatalf("start-up: skipped=%d ran=%d", startup.Load(), rest.Load())
+	}
+	if st, _ := set.Status("vacuum"); st.Runs != 0 {
+		t.Fatalf("the vacuum recorded a start-up run: %+v", st)
 	}
 }
 
@@ -207,6 +206,7 @@ func TestTheStartLogNamesEveryJobAndItsNextRun(t *testing.T) {
 	if lines := off.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "schedule disabled") {
 		t.Fatalf("disabled log = %v", lines)
 	}
+
 }
 
 // A per-instance job keeps its own cron with the scheduler off, because the

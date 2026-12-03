@@ -148,7 +148,7 @@ export const settingsMethods = {
           return;
         }
       }
-      const body = { name: this.nodeForm.name, prefix: this.nodeForm.prefix, baseUrl: this.nodeForm.baseUrl, type: this.node.type };
+      const body = { name: this.nodeForm.name, prefix: this.nodeForm.prefix.trim(), baseUrl: this.nodeForm.baseUrl, type: this.node.type };
       if (this.node.type === "openai-compatible") {
         body.apiType = this.nodeForm.apiType;
       }

@@ -10,6 +10,24 @@ import (
 	"github.com/goravel/framework/contracts/log"
 
 	"rllmx/app/access/auth"
+	apphttp "rllmx/app/http"
+)
+
+// The name, full-name and email bounds are the ones the repository stores; a
+// password is bounded by what bcrypt hashes.
+var (
+	userCreateRules = map[string]any{
+		"name":     "bail|required|string|max_bytes:64|printable",
+		"fullName": "bail|sometimes|string|max_bytes:128|printable",
+		"email":    "bail|sometimes|string|max_bytes:320|printable",
+		"password": "bail|required|string|max_bytes:72",
+	}
+	userUpdateRules = map[string]any{
+		"name":     "bail|sometimes|nullable|string|max_bytes:64|printable",
+		"fullName": "bail|sometimes|nullable|string|max_bytes:128|printable",
+		"email":    "bail|sometimes|nullable|string|max_bytes:320|printable",
+		"password": "bail|sometimes|string|max_bytes:72",
+	}
 )
 
 // UsersController manages the dashboard's standard users. Every route is for
@@ -81,6 +99,9 @@ func (c *UsersController) Create(ctx contractshttp.Context) contractshttp.Respon
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, &b, userCreateRules, nil) {
+		return nil
+	}
 	name, email, err := auth.CleanUser(b.Name, b.Email)
 	if err != nil {
 		return userRefused(ctx, err)
@@ -120,6 +141,9 @@ func (c *UsersController) Update(ctx contractshttp.Context) contractshttp.Respon
 	}
 	if err := bindJSON(ctx, &b); err != nil {
 		return flat(ctx, nethttp.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &b, userUpdateRules, nil) {
+		return nil
 	}
 	if b.Name != nil {
 		u.Username = *b.Name

@@ -45,16 +45,3 @@ func (s *Store) IncrementalVacuum(ctx context.Context, pages int) error {
 	}
 	return s.db.WithContext(ctx).Statement(fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, pages))
 }
-
-// Analyze refreshes PostgreSQL planner statistics on the usage tables.
-func (s *Store) Analyze(ctx context.Context) error {
-	if s.Dialect() != dialect.Postgres {
-		return nil
-	}
-	for _, t := range []string{"requests", "rollupHourly", "rollupDaily"} {
-		if err := s.db.WithContext(ctx).Statement(`ANALYZE "` + t + `"`); err != nil {
-			return err
-		}
-	}
-	return nil
-}

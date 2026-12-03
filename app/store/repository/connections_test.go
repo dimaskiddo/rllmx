@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"rllmx/tests"
 )
 
 func TestConnectionCreateAssignsPriorityAndWhitelistsFields(t *testing.T) {
@@ -636,6 +638,33 @@ func TestAClearLocksBoundaryLockExpiringExactlyNowIsExpired(t *testing.T) {
 	}
 	if v, _ := d.GetString("modelLock_later-model"); v == "" {
 		t.Errorf("a lock one millisecond in the future must stay: %s", got.Data)
+	}
+}
+
+// A success is the common case and clears nothing. It must not queue behind the
+// single writer, so the read-ahead has to answer without a write transaction.
+func TestACleanSuccessTakesNoWriterLock(t *testing.T) {
+	tests.RequireSQLite(t)
+	s := newMigrated(t)
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "x"})
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.SQ.DB.Transaction(func(tx contractsdb.Tx) error {
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	<-started
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	err := s.Connections().ClearLocks(ctx, a.ID, "model", time.Now(), time.Time{})
+	close(release)
+	<-done
+	if err != nil {
+		t.Fatalf("a clean success waited for the writer: %v", err)
 	}
 }
 

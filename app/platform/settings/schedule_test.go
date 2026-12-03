@@ -14,9 +14,9 @@ func scheduleValues(over map[string]any) tests.Config {
 	return tests.Config{Values: m}
 }
 
-func TestTheSchedulerDefaultsAreTwoHourlyAndDaily(t *testing.T) {
+func TestTheSchedulerDefaultsAreNightly(t *testing.T) {
 	s := LoadSchedule(scheduleValues(nil))
-	if !s.Enabled || s.Housekeeping != "0 */2 * * *" || s.Retention != "0 3 * * *" || s.Vacuum != "0 2 * * *" {
+	if !s.Enabled || s.Housekeeping != "0 2 * * *" || s.Retention != "0 3 * * *" {
 		t.Fatalf("defaults = %+v", s)
 	}
 	if !s.AgentVersions || s.AgentVersion != "0 */6 * * *" {
@@ -37,9 +37,8 @@ func TestEveryCronTheFacadeRunsIsAccepted(t *testing.T) {
 	} {
 		s := LoadSchedule(scheduleValues(map[string]any{
 			"scheduled.cron_housekeeping": expr,
-			"scheduled.cron_vacuum":       expr,
 		}))
-		if s.Housekeeping != expr || s.Vacuum != expr {
+		if s.Housekeeping != expr {
 			t.Errorf("%q was replaced: %+v", expr, s)
 		}
 		if len(s.Warnings) != 0 {
@@ -77,13 +76,16 @@ func TestABadCronFallsBackToItsDefaultAndIsReported(t *testing.T) {
 	}
 }
 
-func TestAnEmptyVacuumCronUsesTheDefaultAndABadOneIsReported(t *testing.T) {
-	if s := LoadSchedule(scheduleValues(map[string]any{"scheduled.cron_vacuum": ""})); s.Vacuum != DefaultVacuum || len(s.Warnings) != 0 {
-		t.Fatalf("empty vacuum = %+v", s)
+func TestARetiredVacuumCronIsReportedNotUsed(t *testing.T) {
+	s := LoadSchedule(scheduleValues(map[string]any{"SCHEDULED_CRON_VACUUM": "0 4 * * *"}))
+	if s.Housekeeping != DefaultHousekeeping {
+		t.Fatalf("the retired variable moved the upkeep: %+v", s)
 	}
-	s := LoadSchedule(scheduleValues(map[string]any{"scheduled.cron_vacuum": "nope"}))
-	if s.Vacuum != DefaultVacuum || len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "SCHEDULED_CRON_VACUUM") || !strings.Contains(s.Warnings[0], DefaultVacuum) {
-		t.Fatalf("bad vacuum = %+v", s)
+	if len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "SCHEDULED_CRON_VACUUM") || !strings.Contains(s.Warnings[0], "no longer used") {
+		t.Fatalf("warnings = %v", s.Warnings)
+	}
+	if s := LoadSchedule(scheduleValues(map[string]any{"SCHEDULED_CRON_VACUUM": ""})); len(s.Warnings) != 0 {
+		t.Fatalf("an empty retired value warned: %v", s.Warnings)
 	}
 }
 

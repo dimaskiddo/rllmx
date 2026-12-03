@@ -25,6 +25,23 @@ const (
 	statusLocked   = http.StatusServiceUnavailable
 )
 
+// The password bounds match what bcrypt will hash, so a value over them could
+// never have been stored.
+var (
+	loginRules = map[string]any{
+		"username": "bail|required|string|max_bytes:64|printable",
+		"password": "bail|required|string|max_bytes:72",
+		"captcha":  "bail|sometimes|string|max_bytes:4096|printable",
+	}
+	changePasswordRules = map[string]any{
+		"currentPassword": "bail|sometimes|string|max_bytes:72",
+		"newPassword":     "bail|required|string|max_bytes:72",
+	}
+	logoutRules = map[string]any{
+		"everywhere": "bail|sometimes|boolean",
+	}
+)
+
 // AuthController answers the dashboard login routes.
 type AuthController struct {
 	Auth  *auth.Authenticator
@@ -70,6 +87,9 @@ func (c *AuthController) Login(ctx contractshttp.Context) contractshttp.Response
 	if err := ctx.Request().Bind(&body); err != nil {
 		return flat(ctx, http.StatusBadRequest, "Invalid request body")
 	}
+	if !apphttp.Check(ctx, &body, loginRules, nil) {
+		return nil
+	}
 
 	if !c.Auth.Mode(r.Context()).Password {
 		return flat(ctx, http.StatusForbidden, "Password login is disabled. Use single sign-on.")
@@ -84,9 +104,6 @@ func (c *AuthController) Login(ctx contractshttp.Context) contractshttp.Response
 	}
 
 	name := strings.TrimSpace(body.Username)
-	if name == "" {
-		return flat(ctx, http.StatusBadRequest, "A username is required")
-	}
 	if strings.EqualFold(name, c.Auth.Admin()) {
 		return c.loginAdmin(ctx, r, body.Password, key)
 	}
@@ -208,6 +225,9 @@ func (c *AuthController) Logout(ctx contractshttp.Context) contractshttp.Respons
 		Everywhere bool `json:"everywhere"`
 	}
 	_ = ctx.Request().Bind(&body)
+	if !apphttp.Check(ctx, &body, logoutRules, nil) {
+		return nil
+	}
 
 	// The epoch is shared by every session, so only the admin may move it: a
 	// standard user doing so would sign the admin out at will.
@@ -283,6 +303,9 @@ func (c *AuthController) ChangePassword(ctx contractshttp.Context) contractshttp
 	}
 	if err := ctx.Request().Bind(&body); err != nil {
 		return flat(ctx, http.StatusBadRequest, "Invalid request body")
+	}
+	if !apphttp.Check(ctx, &body, changePasswordRules, nil) {
+		return nil
 	}
 	if err := auth.Judge(body.NewPassword); err != nil {
 		return flat(ctx, http.StatusBadRequest, err.Error())

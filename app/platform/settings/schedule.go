@@ -9,15 +9,12 @@ import (
 )
 
 const (
-	// DefaultHousekeeping is when the upkeep jobs run: optimize, checkpoint,
-	// statistics and the free-page return, every two hours.
-	DefaultHousekeeping = "0 */2 * * *"
-	// DefaultRetention is when old usage rows are pruned: daily, in its own
-	// window.
+	// DefaultHousekeeping is when the upkeep runs, the vacuum included: nightly,
+	// in the quiet hour.
+	DefaultHousekeeping = "0 2 * * *"
+	// DefaultRetention is when old usage rows are pruned: daily, an hour after
+	// the upkeep.
 	DefaultRetention = "0 3 * * *"
-	// DefaultVacuum is when the main SQLite file is rebuilt: daily, before the
-	// housekeeping jobs of that hour.
-	DefaultVacuum = "0 2 * * *"
 	// DefaultAgentVersion is how often every agent CLI fingerprint is refreshed
 	// from the registry. The reference uses the same six hours for Claude Code.
 	DefaultAgentVersion = "0 */6 * * *"
@@ -39,11 +36,10 @@ type Schedule struct {
 	// Enabled registers the periodic events. false leaves the start-up pass,
 	// which is what an extra instance of a shared database wants.
 	Enabled bool
-	// Housekeeping, Retention and Vacuum are cron expressions. Vacuum rebuilds
-	// the main file, so it sits in the quiet hour before housekeeping.
+	// Housekeeping times every upkeep job of both stores, the conditional
+	// vacuum included. Retention times the usage store's prune.
 	Housekeeping string
 	Retention    string
-	Vacuum       string
 	// AgentVersion is when the agent CLI fingerprints are refreshed.
 	AgentVersion string
 	// AgentVersions false registers no refresh and leaves every build floor in
@@ -58,7 +54,11 @@ func LoadSchedule(cfg config.Config) *Schedule {
 	s.Enabled = switchOf(cfg, "scheduled.enabled", "SCHEDULED_ENABLED", true, &s.Notices)
 	s.Housekeeping = cronOr(cfg, "scheduled.cron_housekeeping", "SCHEDULED_CRON_HOUSEKEEPING", DefaultHousekeeping, &s.Notices)
 	s.Retention = cronOr(cfg, "scheduled.cron_analytics_retention", "SCHEDULED_CRON_ANALYTICS_RETENTION", DefaultRetention, &s.Notices)
-	s.Vacuum = cronOr(cfg, "scheduled.cron_vacuum", "SCHEDULED_CRON_VACUUM", DefaultVacuum, &s.Notices)
+	// No config key holds it any more, so it is read by its variable name, which
+	// is how the framework resolves the environment.
+	if v := cfg.Get("SCHEDULED_CRON_VACUUM"); v != nil && strings.TrimSpace(fmt.Sprint(v)) != "" {
+		s.retired("SCHEDULED_CRON_VACUUM", "SCHEDULED_CRON_HOUSEKEEPING now times the vacuum")
+	}
 	s.AgentVersion = cronOr(cfg, "scheduled.cron_agent_version", "SCHEDULED_CRON_AGENT_VERSION", DefaultAgentVersion, &s.Notices)
 	s.AgentVersions = switchOf(cfg, "scheduled.agent_versions", "SCHEDULED_AGENT_VERSIONS", true, &s.Notices)
 	return s

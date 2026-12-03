@@ -23,9 +23,10 @@ One listener on `APP_HOST` (default `127.0.0.1`; the container sets `0.0.0.0`) a
 
 ### Middleware Order
 
-Outermost first: path check and rewrite, recover, request id, access log, security headers, CORS, deadlines, body limit, cross-site guard, access guard (design doc 2), handler.
+Outermost first: path check and rewrite, body cap and multipart hand-off, recover, request id, access log, security headers, CORS, deadlines, body limit, cross-site guard, access guard (design doc 2), handler.
 
 - The first stage wraps the engine (`Route.ServeHTTP`) because Gin routes before its own middleware.
+- The body cap sits in the net/http stage, not only in `BodyLimit`, because the driver's request accessor reads a JSON body when the first middleware touches the request.
 - The rest are global middleware in `bootstrap/app.go` and the guarded group in `routes/`.
 - The framework's timeout and CORS middleware are replaced by ours.
 
@@ -34,8 +35,18 @@ Outermost first: path check and rewrite, recover, request id, access log, securi
 | `SecurityHeaders` | `X-Content-Type-Options: nosniff` everywhere; `Cache-Control: no-store` on `/api`; a page gets `Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'` and `Referrer-Policy: no-referrer`; a page and `/api` get `Permissions-Policy` (every capability the dashboard does not use), `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin` and `X-Frame-Options: DENY`. The client API gets none of the isolation headers, because its CORS is open on purpose. HSTS once TLS reached this process or a trusted proxy said it did |
 | `CORS` | Fixed policy, no config block: `/v1` and `/v1beta` get `*` origin and the expose list, `/api` gets nothing, credentials are never allowed. An `OPTIONS` naming `Access-Control-Request-Method` is answered 204 here; any other `OPTIONS` goes on to the guard |
 | `Deadlines` | Through `http.NewResponseController(stream.WriterOf(ctx))`, which is the only way past the driver's `*gin.BodyWriter`. `/api` read 30 s and write 60 s; the client API a 10 min read deadline when it carries a body, no write deadline. A read deadline is set only for a request that has a body and is lifted when the body ends (D440): Go's server watches the socket for a hangup while a handler runs, and a deadline still armed there cancels the request's context. A writer that cannot take one is tolerated |
-| `BodyLimit` | `SERVER_MAX_BODY_MB` for the client API, 16 MiB elsewhere. A declared length over the cap is refused 413 in the path's error format; a body with no declared length stops at the cap on the first oversized read |
+| `BodyLimit` | `SERVER_MAX_BODY_MB` for the client API, 16 MiB elsewhere. A declared length over the cap is refused 413 in the path's error format; a body with no declared length stops at the cap on the first oversized read. The same cap is already on the body when it reaches the router (see below), so this stage answers the declared length early and nothing more |
 | `SameOrigin` | A `POST`/`PUT`/`PATCH`/`DELETE` under `/api` needs `Sec-Fetch-Site` `same-origin` or `none`, or `Origin` equal to `Host`, or neither header. `same-site` is refused. One exact exemption, the SAML ACS (design doc 2) |
+
+### Request Bodies and Validation
+
+The cap is applied in `Server.handler`, before the router, because the driver's request accessor reads a JSON body whole when the first middleware touches the request — before `BodyLimit`, before `Deadlines`, and before the guard. Both stages ask one function, `BodyCap`, so they cannot disagree.
+
+A multipart body is left for its handler. The server sets its `ContentLength` to zero before the router, so the driver skips its parse; `parseUpload` streams the parts under `MaxAudioBytes` and its own field caps. The driver's parse would consume the body and spill to the system temp dir.
+
+A dashboard write body is checked with Goravel rules. The handler decodes as before, then `apphttp.Check` runs a rule table over the decoded value and answers 400 with the framework's message, using attributes that read as the form names the field. Rules cover shape only: required, byte length (`max_bytes`, because the framework's own length rules count runes and every cap here is bytes), numeric range, enum membership, and control characters. A check that needs another package or a decision — a provider the registry knows, an owner that exists, an address's structure, a quota's shape, a password's strength — stays where it is. `PATCH /api/settings` keeps its own per-key engine, whose keys include skills this build has installed.
+
+A rule string or a body shape the engine cannot read is a defect in the handler, so `Check` answers 500 for it and a test runs every rule table through the engine. A body field that carries raw JSON is cleared on the copy the rules read, because the framework would turn each of its bytes into a boxed value. The rules and the validator are built once in `app/rules`. The engine is constructed there rather than registered through the application builder, because a controller test runs a driver route without an application; the framework's embedded English messages are the fallback when no translator is bound.
 
 ### Routes
 
@@ -217,3 +228,9 @@ One row per lesson; the decision is what the code does because of it.
 | The CORS policy is fixed (`*`, never credentials), so six knobs were read by nothing. | `config/cors.go` was deleted rather than promising configuration the product does not have. |
 | A stream's sink flushes through the innermost writer, which steps past this wrapper, so net/http sent the status line and a later write here sent it again; the same buffering held each small frame until 1 KiB. | The status is decided and sent at header time for an answer that can never be encoded, and a flush switches to pass-through with no length. |
 | 4.41: the framework query logger writes the statement with every bound value inlined — a failed or slow write shows the whole connection document — and the redactor only knew shaped secrets. | A message that carries the query logger's prefix (`[n ms] [rows:…]`, `[SLOW]` included) has every single-quoted literal replaced before any sink sees it; table and column names, the timing and the error text stay. |
+| 4.132: the driver's request accessor reads a JSON body whole (`io.ReadAll`) when the first middleware touches the request, so `BodyLimit`, `Deadlines` and the guard all ran after the memory was spent — an anonymous body of any size was buffered. | The cap is on the body in `Server.handler`, before the router; `BodyLimit` keeps the declared-length 413. |
+| 4.132: the same accessor calls `ParseMultipartForm`, which consumes the body and spills to the system temp dir. `parseUpload`'s `MultipartReader` then failed, so an authenticated transcription upload answered 400. | A multipart body's `ContentLength` is zeroed before the router, so the driver skips it and the handler streams the parts under its own caps. |
+| 4.132: a malformed JSON body was logged in full by the driver (`decode json [%v] error`), and the redactor keeps text that is not a shaped secret. | Every logged message is cut at 4096 bytes before any sink, the file and the console ring alike. |
+| 4.132: the driver's `FormRequest` binding maps by `form` tag only, and its validation facade does not exist outside the application, so neither fits a controller test that builds a driver route. | Dashboard bodies are checked with rules over the decoded value, through an engine built in `app/rules`. |
+| 4.135: the framework's struct-to-map step boxes every byte of a `json.RawMessage`, so a 4 MiB raw field cost 543 MB while the rules ran, reachable by a standard user through a key update. | The rules read a copy of the body with its raw fields cleared; `Check` says so, and a test pins the allocation. |
+| 4.135: a rule string the engine cannot read would have answered every request 400 and logged nothing. | `Check` answers 500 for it, and a test runs every rule table through the engine. |

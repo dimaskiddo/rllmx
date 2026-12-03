@@ -186,9 +186,8 @@ The server's own upkeep runs in the server process and stops with it: optimize a
 | Variable | Default | Detail |
 |---|---|---|
 | `SCHEDULED_ENABLED` | `true` | `false` registers no periodic job. The start-up pass still runs once, so a second instance of a shared database does no repeat upkeep. The agent version lookup still runs: each instance keeps its own copy in memory. |
-| `SCHEDULED_CRON_HOUSEKEEPING` | `0 */2 * * *` | When optimize, checkpoint, statistics and the free-page return run on both store files (every two hours). |
+| `SCHEDULED_CRON_HOUSEKEEPING` | `0 2 * * *` | When the statistics pass runs (02:00 daily) on both SQLite files, together with the vacuum of the main file when more than 5% of its pages are free. A restart runs the statistics pass only; the vacuum waits for this window. PostgreSQL keeps its own statistics through autovacuum and has nothing to do here. |
 | `SCHEDULED_CRON_ANALYTICS_RETENTION` | `0 3 * * *` | When old usage rows are pruned (03:00 daily), a separate window from housekeeping. |
-| `SCHEDULED_CRON_VACUUM` | `0 2 * * *` | A full vacuum of the main SQLite file (02:00 daily, before that hour's housekeeping). It blocks the file's writers while it runs, and it always runs once at start, before the server serves. PostgreSQL never runs it (autovacuum does). |
 | `SCHEDULED_AGENT_VERSIONS` | `true` | `false` registers no lookup and leaves every fingerprint and the Edge user agent at their build values, for a host with no way out. |
 | `SCHEDULED_CRON_AGENT_VERSION` | `0 */6 * * *` | When every agent CLI version the router imitates is read from the npm registry (Claude Code, Codex, Gemini CLI, OpenCode, Qoder, CodeBuddy, Command Code), and when the Edge user agent is read from Microsoft's Stable release feed. A published value never drops below the build's own, and an unreachable host keeps the last one. The refreshed version replaces the one in every header a request carries, an operator's saved overrides included. The Edge agent goes on everything that is not an LLM provider call: the npm registry, the models.dev catalog, a GitHub release or tarball. |
 
