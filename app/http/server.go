@@ -111,11 +111,13 @@ func (s *Server) handler() nethttp.Handler {
 	})
 }
 
-// boundBody caps what the router may read and keeps the driver from consuming a
-// multipart body. The driver's request accessor reads a JSON body whole when the
-// first middleware touches the request, which is before BodyLimit runs, so the
-// cap has to be here. It parses multipart too, leaving the handler unable to
-// read the parts and spilling to the system temp dir.
+// boundBody caps what the router may read and keeps the driver from reading a
+// body. The driver's request accessor reads a JSON body whole, once for every
+// middleware and handler that touches the request, and it parses multipart too,
+// leaving the handler unable to read the parts and spilling to the system temp
+// dir. Nothing here uses what it parses, so the declared length is zeroed and
+// the accessor returns at once; BodyLimit reads the Content-Length header for
+// its early refusal.
 func boundBody(w nethttp.ResponseWriter, r *nethttp.Request, clientMB int) {
 	if r.Body == nil || r.Body == nethttp.NoBody {
 		return
@@ -123,9 +125,7 @@ func boundBody(w nethttp.ResponseWriter, r *nethttp.Request, clientMB int) {
 	if limit := BodyCap(r.URL.Path, int64(clientMB)<<20); limit > 0 {
 		r.Body = nethttp.MaxBytesReader(w, r.Body, limit)
 	}
-	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
-		r.ContentLength = 0
-	}
+	r.ContentLength = 0
 }
 
 // BodyCap is the most a body on path may carry: the operator's client API cap,

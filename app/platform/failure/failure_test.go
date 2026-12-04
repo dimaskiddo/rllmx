@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -378,6 +379,8 @@ func TestReadStatus(t *testing.T) {
 		{fmt.Errorf("wrapped: %w", &http.MaxBytesError{Limit: 1}), 413},
 		{tests.TimeoutError{}, 408},
 		{fmt.Errorf("wrapped: %w", tests.TimeoutError{}), 408},
+		{io.ErrUnexpectedEOF, 499},
+		{fmt.Errorf("wrapped: %w", io.ErrUnexpectedEOF), 499},
 		{errors.New("reset"), 400},
 	}
 	for _, c := range cases {

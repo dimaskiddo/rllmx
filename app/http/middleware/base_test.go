@@ -284,6 +284,19 @@ func TestBodyLimitRefusesADeclaredOversizeBodyInThePathFormat(t *testing.T) {
 	}
 }
 
+func TestBodyLimitReadsTheDeclaredLengthFromTheHeaderWhenTheFieldIsZeroed(t *testing.T) {
+	r := newRoute(t, &BodyLimit{ClientMax: 1024})
+	r.Post("/v1/messages", func(ctx contractshttp.Context) contractshttp.Response { return ctx.Response().String(200, "ok") })
+	req := httptest.NewRequest(nethttp.MethodPost, "/v1/messages", strings.NewReader("x"))
+	req.ContentLength = 0
+	req.Header.Set("Content-Length", "2048")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != nethttp.StatusRequestEntityTooLarge {
+		t.Fatalf("a declared 2048 over a cap of 1024 = %d", rec.Code)
+	}
+}
+
 func TestBodyLimitStopsABodyWithNoDeclaredLengthAtTheCap(t *testing.T) {
 	var got int
 	read := func(ctx contractshttp.Context) contractshttp.Response {

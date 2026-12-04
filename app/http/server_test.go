@@ -18,6 +18,7 @@ import (
 	"time"
 
 	contractshttp "github.com/goravel/framework/contracts/http"
+	goravelgin "github.com/goravel/gin"
 
 	"rllmx/app/platform/settings"
 	"rllmx/tests"
@@ -166,6 +167,64 @@ func TestABodyOverTheDashboardCapStopsAtTheCap(t *testing.T) {
 	if read != DashboardBodyBytes {
 		t.Fatalf("the handler read %d bytes, want the cap of %d", read, DashboardBodyBytes)
 	}
+}
+
+func TestADroppedUploadIsReadOnceByTheHandlerAndLoggedByNoOne(t *testing.T) {
+	drv := &tests.Log{}
+	prev := goravelgin.LogFacade
+	goravelgin.LogFacade = drv
+	defer func() { goravelgin.LogFacade = prev }()
+
+	var got []byte
+	var readErr error
+	var declared int64 = -1
+	r := tests.NewRoute(t)
+	r.SetGlobalMiddleware([]contractshttp.Middleware{touch{}, touch{}})
+	r.Post("/v1/chat/completions", func(ctx contractshttp.Context) contractshttp.Response {
+		declared = ctx.Request().Origin().ContentLength
+		got, readErr = io.ReadAll(ctx.Request().Origin().Body)
+		return nil
+	})
+	s, _, base := newServer(t, Rewrite(r), nil)
+	done := runInBackground(s)
+	defer func() {
+		_ = s.Shutdown()
+		<-done
+	}()
+
+	waitFor(t, "the server to answer", func() bool {
+		c, err := net.Dial("tcp", strings.TrimPrefix(base, "http://"))
+		if err != nil {
+			return false
+		}
+		_, _ = io.WriteString(c, "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"a\":1")
+		_ = c.(*net.TCPConn).CloseWrite()
+		_, _ = io.Copy(io.Discard, c)
+		_ = c.Close()
+		return readErr != nil
+	})
+	if !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		t.Fatalf("the handler's read ended with %v", readErr)
+	}
+	if declared != 0 {
+		t.Fatalf("the router saw a declared length of %d: the driver would read the body in every layer", declared)
+	}
+	for _, line := range drv.Lines() {
+		if strings.Contains(line, "retrieve json") {
+			t.Fatalf("the driver read the body: %q", line)
+		}
+	}
+	_ = got
+}
+
+// touch is a middleware that builds the driver's request accessor, as every
+// real one does.
+type touch struct{}
+
+func (touch) Signature() string { return "touch" }
+func (touch) Handle(ctx contractshttp.Context) {
+	_ = ctx.Request().Info()
+	ctx.Request().Next()
 }
 
 func TestAMultipartBodyIsLeftForTheHandler(t *testing.T) {

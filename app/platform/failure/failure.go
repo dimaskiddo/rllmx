@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -239,7 +240,8 @@ func render(f Format, status int, msg string, e entry) []byte {
 }
 
 // ReadStatus maps a failed request body read to its status: 413 over the
-// limit, 408 on a read timeout, else 400.
+// limit, 408 on a read timeout, 499 for a client that closed before its body
+// ended, else 400.
 func ReadStatus(err error) int {
 	var tooBig *http.MaxBytesError
 	var netErr net.Error
@@ -248,6 +250,8 @@ func ReadStatus(err error) int {
 		return http.StatusRequestEntityTooLarge
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return http.StatusRequestTimeout
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return StatusClientClosed
 	}
 	return http.StatusBadRequest
 }

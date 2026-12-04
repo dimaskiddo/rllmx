@@ -156,6 +156,12 @@ func (g *Guard) Protect(ctx contractshttp.Context) {
 			}
 		}
 		res := g.auth.APIKey(r)
+		// A caller that hung up mid-request fails the lookup on its dead context;
+		// that is no wrong key, so it neither counts toward the lock nor gets 401.
+		if res.Status != identity.KeyValid && r.Context().Err() != nil {
+			ctx.Request().Abort(failure.StatusClientClosed)
+			return
+		}
 		if throttled && res.Status == identity.KeyInvalid {
 			limiter.KeyFailed(r)
 		}

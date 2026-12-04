@@ -226,6 +226,24 @@ func TestARemoteCallerGuessingKeysIsLocked(t *testing.T) {
 	}
 }
 
+func TestACallerWhoHungUpIsNotCountedAsAKeyGuess(t *testing.T) {
+	a := &throttledAuth{fakeAuth: fakeAuth{invalid: true}, limit: 3, fails: map[string]int{}}
+	s := guardApp(t, a, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil).WithContext(ctx)
+	req.RemoteAddr, req.Host = remotePeer.remote, remotePeer.host
+	req.Header.Set("Authorization", "Bearer sk-any")
+	rec := httptest.NewRecorder()
+	s.h.ServeHTTP(rec, req)
+	if rec.Code == 401 {
+		t.Fatalf("a request whose caller left got %d", rec.Code)
+	}
+	if a.fails[remotePeer.remote] != 0 {
+		t.Fatalf("a hang-up counted as %d failed keys", a.fails[remotePeer.remote])
+	}
+}
+
 func TestALockedCallerGetsNoAnswerForAValidKey(t *testing.T) {
 	a := &throttledAuth{fakeAuth: fakeAuth{key: true}, limit: 1, fails: map[string]int{remotePeer.remote: 1}}
 	rec := guardApp(t, a, true).call(remotePeer, "POST", "/v1/chat/completions", map[string]string{"Authorization": "Bearer sk-real"})
