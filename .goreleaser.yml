@@ -2,7 +2,7 @@ before:
   hooks:
     - make deps
 builds:
-  - main: .
+  - main: ./cmd/rllmx
     binary: rllmx
     env:
       - CGO_ENABLED=0
@@ -14,7 +14,7 @@ builds:
     flags:
       - -trimpath
       - -a
-      - -tags=nomsgpack
+      - -tags=nomsgpack,sonic
     goos:
       - darwin
       - linux

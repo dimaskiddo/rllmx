@@ -16,7 +16,7 @@ RUN go mod download \
         GOOS=linux \
         go build \
           -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
-          -trimpath -a -tags nomsgpack -o main .
+          -trimpath -a -tags nomsgpack,sonic -o main ./cmd/rllmx
 
 RUN mkdir -p \
       /out/storage/app \
@@ -49,6 +49,6 @@ EXPOSE 20128 1455
 VOLUME ["/usr/local/rllmx/storage"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD ["/usr/local/rllmx/rllmx", "artisan", "health"]
+  CMD ["/usr/local/rllmx/rllmx", "health"]
 
 CMD ["/usr/local/rllmx/rllmx"]

@@ -1,8 +1,8 @@
 // Package llm gives executor and oauth tests the request shapes they build by
-// hand. It is a sub-package because it imports app/llm/upstream.
+// hand. It is a sub-package because it imports internal/llm/upstream.
 package llm
 
-import "rllmx/app/llm/upstream"
+import "github.com/dimaskiddo/rllmx/internal/llm/upstream"
 
 // Bearer is the usual bearer authorization block.
 func Bearer() *upstream.Auth {

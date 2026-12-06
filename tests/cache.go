@@ -5,18 +5,14 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/goravel/framework/contracts/cache"
 )
 
 // ErrCacheDown is what a CacheStore returns while it is switched off.
 var ErrCacheDown = errors.New("cache store is down")
 
-// CacheStore is a cache.Driver kept in a map, with a switch that makes every
-// call fail, the way a stopped Redis does. Methods the product code does not
-// call panic through the nil embedded interface.
+// CacheStore is a cache.Store kept in a map, with a switch that makes every
+// call fail, the way a stopped Redis does.
 type CacheStore struct {
-	cache.Driver
 	mu   sync.Mutex
 	data map[string]any
 	ttl  map[string]time.Duration
@@ -99,15 +95,12 @@ func (s *CacheStore) Add(key string, value any, t time.Duration) bool {
 	return true
 }
 
-func (s *CacheStore) Get(key string, def ...any) any {
+func (s *CacheStore) Get(key string) any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.call("Get")
 	if v, ok := s.data[key]; ok && !s.down {
 		return v
-	}
-	if len(def) > 0 {
-		return def[0]
 	}
 	return nil
 }
@@ -131,38 +124,32 @@ func (s *CacheStore) Forget(key string) bool {
 	return true
 }
 
-func (s *CacheStore) Increment(key string, value ...int64) (int64, error) {
+func (s *CacheStore) Increment(key string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.call("Increment")
 	if s.down {
 		return 0, ErrCacheDown
 	}
-	by := int64(1)
-	if len(value) > 0 {
-		by = value[0]
-	}
 	cur, _ := s.data[key].(int64)
-	s.data[key] = cur + by
-	return cur + by, nil
+	s.data[key] = cur + 1
+	return cur + 1, nil
 }
 
-func (s *CacheStore) GetInt64(key string, def ...int64) int64 {
+func (s *CacheStore) GetInt64(key string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.call("GetInt64")
 	if v, ok := s.data[key].(int64); ok && !s.down {
 		return v
 	}
-	if len(def) > 0 {
-		return def[0]
-	}
 	return 0
 }
 
-// Cache is a cache.Cache over named stores.
+// Cache is the fake over named stores. As a Store it reads and writes
+// the shared one, so a caller may pass it wherever the grouped cache takes a
+// shared store and still inspect both by name.
 type Cache struct {
-	cache.Driver
 	def    *CacheStore
 	stores map[string]*CacheStore
 }
@@ -177,11 +164,15 @@ func NewCache() *Cache {
 // StoreNamed returns a store for assertions.
 func (c *Cache) StoreNamed(name string) *CacheStore { return c.stores[name] }
 
-// Store returns the named driver, or nil for a name that was never set up,
-// which is what the facade does when a store cannot be built.
-func (c *Cache) Store(name string) cache.Driver {
-	if s, ok := c.stores[name]; ok {
-		return s
-	}
-	return nil
-}
+// Store returns the named store, or nil for a name that was never set up.
+func (c *Cache) Store(name string) *CacheStore { return c.stores[name] }
+
+func (c *Cache) Get(key string) any                           { return c.redis().Get(key) }
+func (c *Cache) Put(key string, v any, t time.Duration) error { return c.redis().Put(key, v, t) }
+func (c *Cache) Add(key string, v any, t time.Duration) bool  { return c.redis().Add(key, v, t) }
+func (c *Cache) Has(key string) bool                          { return c.redis().Has(key) }
+func (c *Cache) Forget(key string) bool                       { return c.redis().Forget(key) }
+func (c *Cache) Increment(key string) (int64, error)          { return c.redis().Increment(key) }
+func (c *Cache) GetInt64(key string) int64                    { return c.redis().GetInt64(key) }
+
+func (c *Cache) redis() *CacheStore { return c.stores["redis"] }

@@ -1,17 +1,15 @@
 package tests
 
 import (
-	"context"
 	"fmt"
 	"sync"
 
-	"github.com/goravel/framework/contracts/log"
+	"github.com/dimaskiddo/rllmx/internal/platform/redactor"
 )
 
-// Log is a log.Log that keeps what the Info, Warning and Error calls write.
-// Any other method panics, which is how a test notices a call it did not expect.
+// Log keeps what the logger writes, for a test that asserts on a line. It has
+// the methods redactor.Log declares, by shape, so it needs no import of it.
 type Log struct {
-	log.Log
 	mu    sync.Mutex
 	lines []string
 }
@@ -29,15 +27,20 @@ func (l *Log) Lines() []string {
 	return append([]string(nil), l.lines...)
 }
 
-func (l *Log) Info(args ...any)               { l.add(fmt.Sprint(args...)) }
-func (l *Log) Infof(f string, args ...any)    { l.add(fmt.Sprintf(f, args...)) }
-func (l *Log) Warning(args ...any)            { l.add(fmt.Sprint(args...)) }
-func (l *Log) Warningf(f string, args ...any) { l.add(fmt.Sprintf(f, args...)) }
-func (l *Log) Error(args ...any)              { l.add(fmt.Sprint(args...)) }
-func (l *Log) Errorf(f string, args ...any)   { l.add(fmt.Sprintf(f, args...)) }
-func (l *Log) Debugf(f string, args ...any)   { l.add(fmt.Sprintf(f, args...)) }
-func (l *Log) Panicf(f string, args ...any)   { panic(fmt.Sprintf(f, args...)) }
+func (l *Log) Debug(args ...any)            { l.add(fmt.Sprint(args...)) }
+func (l *Log) Info(args ...any)             { l.add(fmt.Sprint(args...)) }
+func (l *Log) Warn(args ...any)             { l.add(fmt.Sprint(args...)) }
+func (l *Log) Error(args ...any)            { l.add(fmt.Sprint(args...)) }
+func (l *Log) Debugf(f string, args ...any) { l.add(fmt.Sprintf(f, args...)) }
+func (l *Log) Infof(f string, args ...any)  { l.add(fmt.Sprintf(f, args...)) }
+func (l *Log) Warnf(f string, args ...any)  { l.add(fmt.Sprintf(f, args...)) }
+func (l *Log) Errorf(f string, args ...any) { l.add(fmt.Sprintf(f, args...)) }
 
-// WithContext returns the same Log: the database logger calls it before every
-// write and the lines still land in one place.
-func (l *Log) WithContext(context.Context) log.Log { return l }
+// With carries the field into the line, so a test reading Lines still sees it.
+func (l *Log) With(key string, value any) redactor.Log {
+	l.add(key + "=" + fmt.Sprint(value))
+	return l
+}
+
+// In names no module here: the fake records the line as it came.
+func (l *Log) In(module string) redactor.Log { return l }

@@ -2,15 +2,13 @@ package tests
 
 import (
 	"fmt"
+	"net/url"
 	"os"
-	"strings"
 	"sync/atomic"
 	"testing"
 
-	contractsdriver "github.com/goravel/framework/contracts/database/driver"
-	"github.com/goravel/postgres"
-
-	"rllmx/app/store/dialect"
+	"github.com/dimaskiddo/rllmx/internal/store/dialect"
+	"github.com/dimaskiddo/rllmx/internal/store/sqldb"
 )
 
 // PGDSN names the PostgreSQL server the storage suite runs against. It is read
@@ -53,35 +51,26 @@ func OpenPostgres(t testing.TB) *Conn {
 		t.Skip(PGDSN + " is not set; the PostgreSQL run needs a server")
 	}
 	n := pgSeq.Add(1)
-	name := fmt.Sprintf("postgres_test_%d", n)
 	schema := fmt.Sprintf("rllmx_test_%d", n)
 	logger := &Log{}
 
-	// search_path has to be in the DSN: the driver passes a set DSN through
-	// unchanged, and the stores' unqualified DDL lands wherever it points.
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
+	// search_path has to be in the DSN: the stores' unqualified DDL lands
+	// wherever it points.
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("tests: parse %s: %v", PGDSN, err)
 	}
-	key := "database.connections." + name
-	cfg := Config{Values: map[string]any{
-		"database.default":             name,
-		key + ".driver":                postgres.Name,
-		key + ".dsn":                   dsn + sep + "search_path=" + schema,
-		key + ".schema":                schema,
-		"database.pool.max_open_conns": 4,
-		"database.pool.max_idle_conns": 4,
-	}}
-	driver := postgres.NewPostgres(cfg, logger, nil, name)
-	cfg.Values[key+".via"] = func() (contractsdriver.Driver, error) { return driver, nil }
-	s, err := assemble(t, cfg, name, driver, logger)
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	handle, err := sqldb.Open(sqldb.Postgres, u.String(), 0)
 	if err != nil {
 		t.Fatalf("tests: open postgres: %v", err)
 	}
-	s.PGSchema = schema
+	s := &Conn{DB: handle, Log: logger, PGSchema: schema, Name: fmt.Sprintf("postgres_test_%d", n)}
 	// The schema must exist before anything writes into it: the main store
 	// never creates one.
-	if err := s.DB.Statement(`CREATE SCHEMA "` + schema + `"`); err != nil {
+	if err := s.DB.Statement(`CREATE SCHEMA IF NOT EXISTS "` + schema + `"`); err != nil {
 		t.Fatalf("tests: create schema: %v", err)
 	}
 	conn := s.DB

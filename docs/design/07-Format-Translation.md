@@ -1,13 +1,13 @@
-# Design 07 — Format Translation (`app/llm/translate/`)
+# Design 07: Format Translation (`internal/llm/translate/`)
 
 **Status:** done
 
-OpenAI Chat is the hub: `app/llm/translate`, whose hub is a typed Go value (`Request`, `Message`, `Part`, `Response`, `Chunk`), never a map.
+OpenAI Chat is the hub: `internal/llm/translate`, whose hub is a typed Go value (`Request`, `Message`, `Part`, `Response`, `Chunk`), never a map.
 
 - A codec per format reads a body into the hub and writes the hub back (`ReadRequest`, `WriteRequest`, `ReadResponse`, `WriteResponse`), registered by name.
 - Every conversion goes `source -> hub -> target`. Direct pairs are not built; a new format needs one codec.
 - Each codec has a stream half: `NewStreamReader` turns its events into hub `Chunk`s, `NewStreamWriter` turns chunks into frames (`stream_<format>.go`).
-- `app/llm/stream` runs them (design doc 9), and `gateway/pipeline` is the only caller.
+- `internal/llm/stream` runs them (design doc 9), and `gateway/pipeline` is the only caller.
 
 Formats: `openai`, `openai-responses`, `claude`, `gemini`, `gemini-cli`, `vertex`, `codex`, `antigravity`, `kiro`, `cursor`, `ollama`, `commandcode`.
 
@@ -48,9 +48,9 @@ The reference translators were compared with base 9router 0.5.116 and the improv
 | Usage | Normalized per provider into prompt, completion, cached, cache-creation and reasoning tokens |
 | Stream state | Each stream holds a state value (message id, tool calls by index, finish reason, usage, content block indices; Responses adds sequence numbers and text/argument buffers). A `nil` chunk means flush: translators close open blocks |
 
-### Capabilities (`app/llm/upstream/capabilities.go`, built)
+### Capabilities (`internal/llm/upstream/capabilities.go`, built)
 
-Four embedded files under `data/capabilities/` — `capabilities.json`, `thinking.json`, `vision.json`, `params.json` — decoded strictly, size capped and validated at start.
+Four embedded files under `data/capabilities/` (`capabilities.json`, `thinking.json`, `vision.json`, `params.json`) are decoded strictly, size capped and validated at start.
 
 | Call | Resolution |
 |---|---|
@@ -62,7 +62,7 @@ Four embedded files under `data/capabilities/` — `capabilities.json`, `thinkin
 
 The `qwen` rows are the reference's own, by hand: the seven `qwencloud` model rows carry the format, then the patterns `*qwen*-vl-*`, `*qwen*omni*`, `*qwen*coder*`, `*qwen*max*`, `*qwen3.5*`, `*qwen3.6*`, `*qwen3.7*`, `*qwen*plus*`, `*qwen*235b*`, `*qwq*` (which cannot switch off) and `*qwen*` sit before the GLM rows. The vision of the `vl` pattern is left to the name rule, so an embedding model whose name carries `vl` stays text-only. Nothing is set on a gateway's copy of a Qwen model unless the provider sets the shape itself (D448). The Claude and Gemini placeholder thinking signatures are data in `thinking.json`. A registry model may state its own `contextLength`: the window its gateway truncates to, where it differs from the vendor's. It only stops a catalog sync from writing a context delta; the capability answer still comes from the tables.
 
-**The synced catalog.** `DATA_DIR/model-catalog.json` holds deltas from models.dev. A runner loads it at start, and refreshes it every 24 hours only with `CATALOG_SYNC=true`, the default being off (`app/providers/catalog_sync.go`), and `POST /api/models/catalog-sync` refreshes it on demand. The file carries its own version, so a copy this build did not write is ignored and rebuilt.
+**The synced catalog.** `DATA_DIR/model-catalog.json` holds deltas from models.dev. A runner loads it at start, and refreshes it every 24 hours only with `CATALOG_SYNC=true`, the default being off (`internal/providers/catalog_sync.go`), and `POST /api/models/catalog-sync` refreshes it on demand. The file carries its own version, so a copy this build did not write is ignored and rebuilt.
 
 - `models["<provider>:<baseId>"]` lists the input modalities models.dev declares for that gateway. A model is filed under every local id requests arrive with and under the upstream id, and a base id drops a `vendor/` prefix and a `:suffix` and is lower-cased. Modalities only ever turn a capability on.
 - `providers[<provider>][<model>]` holds the gateway's own window and answer cap where either differs from the tables by more than 10 %, judged by `Base`. A stated `contextLength` never yields a context delta.
@@ -83,7 +83,7 @@ The upstream JSON is about 4.3 MB. It is decoded one provider at a time under a 
 
 A request is adapted when all of these hold: the upstream format is Claude, the connection is a login of a provider whose data sets `disguise`, its token begins `sk-ant-oat`, and the client is not Claude Code (a Claude Code client's shape is already right; only its billing line, which the hub text drops, is put back on the finished body, so the upstream still sees the client's own). Then, in this order, on the finished body:
 1. a billing block becomes `system[0]` (a string system becomes two blocks; nothing is added if `system[0]` already starts with the prefix). Its `cch` is the first five hex characters of SHA-256 over the body as it stood before this step, the build part is three random hex characters, and the version is the one this router advertises (`UPSTREAM_CLAUDE_CLI_VERSION`, else the latest published Claude Code, never below the build's floor `.322`); the same rewrite moves every other agent CLI version a header carries;
-2. `metadata.user_id` is added when the client sent none: `{"device_id":…,"account_uuid":…,"session_id":…}`, the ids derived from the token and the session from `app/gateway/conversation` with any `claude:` prefix removed;
+2. `metadata.user_id` is added when the client sent none: `{"device_id":…,"account_uuid":…,"session_id":…}`, the ids derived from the token and the session from `internal/gateway/conversation` with any `claude:` prefix removed;
 3. every `tool_result` carries `is_error`, true when the client reported a failure and false otherwise, because the Zed wire refuses a block without it;
 4. every client tool without a `type` is renamed with the suffix `_ide`, in the tool list, in every `tool_use` of the history and in a forced `tool_choice` that names a renamed tool; twenty placeholder tools follow. A body with no tools gets steps 1, 2 and 3 only.
 
@@ -99,7 +99,7 @@ A request is adapted when all of these hold: the upstream format is Claude, the 
 
 ### Thinking Writers for OpenAI-Format Upstreams
 
-The OpenAI codec writes thinking by the model's `thinkingFormat` (`app/llm/translate/openai`, `WriteOpenAIThinking`). A format the data does not name keeps `reasoning_effort` with the level as the client asked.
+The OpenAI codec writes thinking by the model's `thinkingFormat` (`internal/llm/translate/openai`, `WriteOpenAIThinking`). A format the data does not name keeps `reasoning_effort` with the level as the client asked.
 
 | Format | Written (the reference's rule, `thinkingUnified.js`) | Levels |
 |---|---|---|
@@ -110,7 +110,7 @@ The OpenAI codec writes thinking by the model's `thinkingFormat` (`app/llm/trans
 
 A model that cannot switch thinking off is asked for `minimal` instead of `none`, in `nous`, `zai`, `kimi` and `qwen` alike. A Command Code model whose capability row says `thinkingRequired` is the exception: a request that decides nothing is asked for the first level the model serves (`low` for `deepseek-v4.1-flash`), because its upstream refuses a call without an effort, and an explicit level is held to the set the model serves (`commandCodeEffort`). The levels are the `thinking.json` row, so the default is the first entry there. No other Command Code model changes.
 
-An OpenAI-compatible node (`openai-compatible-*`) is written in its own vocabulary: an effort is clamped to the levels it reads (`auto` is `high`, `minimal` is `low`, an unknown level is dropped), a budget is the explicit `thinking` object, and thinking off is `off` — the value its level list carries where the plain OpenAI wire says `none`.
+An OpenAI-compatible node (`openai-compatible-*`) is written in its own vocabulary: an effort is clamped to the levels it reads (`auto` is `high`, `minimal` is `low`, an unknown level is dropped), a budget is the explicit `thinking` object, and thinking off is `off`: the value its level list carries where the plain OpenAI wire says `none`.
 
 - The rows are data: `providers.nous` per model id; `providers.kimi` per model id with `thinkingCanDisable: false` for `kimi-k3`, `k3`, `kimi-for-coding*` and `kimi-k2.7-code*`.
 - A Responses-format upstream such as Muse keeps the Responses writer.
@@ -126,7 +126,7 @@ What each writer leaves out even when the model behind it could use it is the ta
 | Writer | Leaves out |
 |---|---|
 | `openai` | `top_k` |
-| `claude` | audio, earlier reasoning, `seed`, penalties |
+| `claude` | audio, unsigned earlier reasoning, `seed`, penalties |
 | `openai-responses` | audio, `top_k`, `seed`, penalties, stop sequences |
 | `gemini`, `gemini-cli`, `vertex` | hosted tools |
 | `ollama` | audio, documents, hosted tools |
@@ -136,17 +136,19 @@ What each writer leaves out even when the model behind it could use it is the ta
 
 Beyond the writer, a model's capability row decides images, audio, documents and video. A hosted tool is a declaration for the wire it came from, so it stays inside one family (Anthropic's, or OpenAI's two APIs) and is removed on any other.
 
+Claude's reasoning entry is the unsigned case: the writer re-emits a signed thinking block unchanged, and `repairClaudeHistory` drops only one without a signature. `Losses` reads the signature before it reports the kind.
+
 **Default behaviour is unchanged:** the content is dropped, the request runs, and the route log carries one content-free note (`· DROPPED hosted tools, top_k`) naming the kinds.
 
 **Strict mode** refuses instead. It is on when the settings row's `strictTranslationEnabled` is true (the Settings page's Routing card) or the request carries `X-Rllm-Strict: on`. The header can only tighten: `off` is ignored, so a client never loosens the operator's setting. A strict request that loses a refusable kind is answered 400 `invalid_request`, in the client's own format, with `<provider>/<model> cannot carry <kinds>; resend without it, or use a model that supports it`. The message names the kinds and never repeats the content, and no upstream is called. A hint kind is reported and never refused. A combo skips a member that cannot carry the request and answers with the refusal only when every member does; the capability adapters (vision, audio) still run first, so a combo with an adapter keeps serving. The router's own calls (the plan, a probe, a smart choice) are never strict.
 
 A body that cannot be written for the chosen model now says which model and which format, not only "Invalid request body".
 
-**Preserved, not dropped.** A Responses body keeps its `text` object (structured output and verbosity) and `parallel_tool_calls` on the Responses wire; `text.format` is also read as the hub's `response_format`, and a chat client's `response_format` is written to a Responses upstream as `text.format`. A Gemini body keeps its own `safetySettings`.
+**Kept on the wire.** A Responses body keeps its `text` object (structured output and verbosity) and `parallel_tool_calls` on the Responses wire; `text.format` is also read as the hub's `response_format`, and a chat client's `response_format` is written to a Responses upstream as `text.format`. A Gemini body keeps its own `safetySettings`.
 
 ### Provider Thinking Override
 
-`providerThinking` is `{<provider id>: {mode: <level>}}` in the settings row; the provider page writes it and the pipeline reads it for the destination provider of every request and every combo member (`app/gateway/pipeline/thinking.go`). The order is the model's fixed value, the name suffix, the provider level, the client's field, the model default; a model that does not reason gets none. `auto` is not a decision: named by the model's fixed value, the suffix or the client's own field it holds no level, so the search goes on; with no provider level, the client's level, budget or off is used, a level moved with `ClampLevel` into what the model serves, and only a request with nothing else named stays auto, where each writer makes its own automatic choice. The level is moved to what the model serves with `translate.ClampLevel`: a served level stays, `max` and `ultra` read as the highest served, any other falls to the highest served level below it, a level under the floor rises to it. The page offers Auto, `none` and six levels; a stored value outside them (an imported `on`, `off`, `thinking`, `auto`) is no override. A stored `none` ends thinking wherever the format's writer has an off form, and a model that cannot switch off keeps its own clamp (the Command Code floor below). The response cache key already holds the effective thinking.
+`providerThinking` is `{<provider id>: {mode: <level>}}` in the settings row; the provider page writes it and the pipeline reads it for the destination provider of every request and every combo member (`internal/gateway/pipeline/thinking.go`). The order is the model's fixed value, the name suffix, the provider level, the client's field, the model default; a model that does not reason gets none. `auto` is not a decision: named by the model's fixed value, the suffix or the client's own field it holds no level, so the search goes on; with no provider level, the client's level, budget or off is used, a level moved with `ClampLevel` into what the model serves, and only a request with nothing else named stays auto, where each writer makes its own automatic choice. The level is moved to what the model serves with `translate.ClampLevel`: a served level stays, `max` and `ultra` read as the highest served, any other falls to the highest served level below it, a level under the floor rises to it. The page offers Auto, `none` and six levels; a stored value outside them (an imported `on`, `off`, `thinking`, `auto`) is no override. A stored `none` ends thinking wherever the format's writer has an off form, and a model that cannot switch off keeps its own clamp (the Command Code floor below). The response cache key already holds the effective thinking.
 
 ### Wire Format by Model
 
@@ -218,7 +220,7 @@ All go through the OpenAI hub; no direct pairs (design doc 7). References under 
 | openai to/from openai-responses | `request/openai-responses.js`, `response/openai-responses.js`, `formats/responsesApi.js` | done (request, body and stream, both ways; D119-120) |
 | openai to/from ollama | `*/*ollama*.js` | done (all four directions; D136) |
 | Concerns: thinking, tool calls, usage, finish reasons, images, modality, params | `concerns/*` | done (also same-format, D138; param rules in `params.json`: claude temperature, groq, openai, GitHub; OpenAI-shaped bodies drop `developer`, foreign blocks, blank messages as `filterToOpenAIFormat`; audit 2 fixes D183-D188) |
-| Capability, thinking-level and vision tables, and the models.dev catalog overlay (`/api/models/catalog-sync`) | `providers/{capabilities,thinkingLevels,visionPatterns}.js`, `lib/modelCatalog/sync.js`, `providers/catalogOverride.js` | done (`app/llm/upstream`, `data/capabilities/*.json`; diverged 381 to 386) |
+| Capability, thinking-level and vision tables, and the models.dev catalog overlay (`/api/models/catalog-sync`) | `providers/{capabilities,thinkingLevels,visionPatterns}.js`, `lib/modelCatalog/sync.js`, `providers/catalogOverride.js` | done (`internal/llm/upstream`, `data/capabilities/*.json`; diverged 381 to 386) |
 | Provider thinking level (`providerThinking`: the provider page's thinking select) | `open-sse/handlers/chatCore.js` (injection), `src/app/(dashboard)/dashboard/providers/[id]/page.js` | diverged (D472) |
 | gemini-cli, antigravity (from openai, and the answer back) | `request/openai-to-gemini.js`, `response/gemini-to-openai.js` | done |
 | openai to vertex | `request/openai-to-vertex.js` | done |
@@ -234,13 +236,13 @@ All go through the OpenAI hub; no direct pairs (design doc 7). References under 
 - [x] The OpenAI hub and the OpenAI, Claude, Responses, Gemini and Ollama codecs for request and non-stream answer
 - [x] Claude preparation: cache markers (at most four, tool-call prefixes byte-stable), history repair, thinking-block signatures, `max_tokens` cap, tool-choice relaxing
 - [x] The concerns: tool-call ids and results, finish reasons, usage invariants, modality, thinking, parameter rules applied last
-- [x] The capability tables in `app/llm/upstream`, and the models.dev catalog overlay (`overlay.go`, `overlay_sync.go`; the runner and the file in `app/providers`)
+- [x] The capability tables in `internal/llm/upstream`, and the models.dev catalog overlay (`overlay.go`, `overlay_sync.go`; the runner and the file in `internal/providers`)
 - [x] The stream direction of every codec: readers and writers for OpenAI, Claude, Responses, Gemini and Ollama; hold-for-usage; the `<think>` tag split for Responses; Claude `Read` tool argument repair
-- [x] Image prefetch (`app/gateway/prefetch`,): Gemini and Ollama targets only, magic bytes decide the type
+- [x] Image prefetch (`internal/gateway/prefetch`,): Gemini and Ollama targets only, magic bytes decide the type
 - [x] The Claude request shape: tool suffix, placeholder tools, billing block, user id, restore on body and stream
 - [x] Built: gemini-cli, antigravity and vertex (`CloudCodeCodec`, `VertexCodec`; the Gemini writer takes a placeholder signature and the safety settings through `Ctx`)
 - [x] Built: the kiro format (`translate/kiro.go`, `kiro_wire.go`, `kiro_canon.go`, `kiro_stream.go`, `kiro_alias.go`) Built
-- [x] Built: the cursor and commandcode codecs (`app/llm/translate/cursor`, `.../commandcode`), both upstream-only and blank-imported by the pipeline
+- [x] Built: the cursor and commandcode codecs (`internal/llm/translate/cursor`, `.../commandcode`), both upstream-only and blank-imported by the pipeline
 - [x] Layout: one package per client format (`translate/openai`, `claude`, `gemini`, `responses`, `ollama`), beside the upstream-only `kiro`, `commandcode` and `cursor`. The root keeps the hub, the registry, `Ctx`, the frames and the concerns; the helpers two formats share are exported there rather than copied, and the per-format usage readers stay in the root's `usage_events.go` because they need nothing from a codec
 
 ---
@@ -320,9 +322,10 @@ One row per lesson; the decision is what the code does because of it.
 | The hub kept thinking mode, level and budget but not `display`. | `display` is carried now and joins the response-cache key. |
 | 4.47: an agent client's picture could vanish before the hub saw it. The OpenAI reader took only `image_url`/`input_image`, so Ollama's and Hermes' message-level `images`, the AI SDK's `attachments`/`experimental_attachments`, and a `type: "image"` block were dropped at parse time and `DetectNeeds` saw nothing. | All four shapes become `PartImage`, an attachment that is not an image is not a part, and a bare base64 string is bytes with a media type as the Ollama reader already reads them. |
 | 4.47: a stripped image left no trace, so a turn that held only the image went out empty and the upstream answered about nothing. | `StripUnreadable` leaves one line per omitted kind, the reference's words: the current turn names the reason, an older turn says the content was left out of the context. |
-| 4.52: the tables answered vision for only a fraction of the shared families, so Kimi, MiniMax M3, the dotted DeepSeek V4 releases, Alibaba's intl plan and several Starlette-style resellers were stripped or lost their thinking mode. | The family rows are hand-authored from the reference family by family — Kimi K2.5 and later, MiniMax M3 versus M2, the Claude 3 line, Grok's code and image lines, `gpt-oss`, `llama-4`, `muse-spark`, `laguna`, `nemotron`, `hunyuan` — each provider row repeated where a provider answers a shared name differently. |
+| 4.52: the tables answered vision for only a fraction of the shared families, so Kimi, MiniMax M3, the dotted DeepSeek V4 releases, Alibaba's intl plan and several Starlette-style resellers were stripped or lost their thinking mode. | The family rows are hand-authored from the reference family by family (Kimi K2.5 and later, MiniMax M3 versus M2, the Claude 3 line, Grok's code and image lines, `gpt-oss`, `llama-4`, `muse-spark`, `laguna`, `nemotron`, `hunyuan`), each provider row repeated where a provider answers a shared name differently. |
 | 4.52: the reference's own model rows say Alibaba's Max line is text-only and `o1-mini` has no vision, while its broad `*qwen*max*` and `o1*` patterns claimed both. | The Max pattern and an `o1-mini` row now say text-only; the Qwen test pins it. |
 | 4.49: the strip treated "we never heard of this model" as "it cannot read images", which is the one case where a picture can be lost for no reason. | `VisionSet` records whether a table, the catalog or an operator said anything about vision; only a known `false` strips, an unset model is tried with the image, and `Needs.Met` counts it as capable so ordering and the adapter leave it in front. |
 | 4.92: `Extra` reached every writer whatever the target format, so a Claude client's `context_management` or `output_config` was sent to OpenAI and Gemini upstreams. | `Prepare` and `Convert` clear `Extra` when the client and target formats differ; the Claude writer keeps its own quirk filter for the same-format case. |
 | 4.96: the router could drop an image, audio, a document, a hosted tool, `response_format` or a stop list without saying so, and the Responses `text` and `parallel_tool_calls` and Gemini `safetySettings` were lost even between two ends of one format. | `translate.Losses` and a measured per-writer table, a route-line note, strict mode (setting plus a tightening header) refused with a 400 naming the kinds, member skipping in a combo, and the three fields kept on their own wire (design doc 07). |
 | 4.107: the Command Code writer sent `params.reasoning_effort` only when the hub held a level, so a request that asked for nothing, `none`, `auto` or a budget reached `deepseek-v4.1-flash` with no effort and the upstream refused it; `none` was also refused by the provider page and rewritten away, so an operator had no way to switch thinking off anywhere. | The requirement is data: the capability row marks the model as requiring an effort, the default is the first level in its `thinking.json` row, and the writer holds an explicit level to the same set. The page now offers `none` and every writer applies its own off form, so the select means the same thing on every provider. |
+| 4.145: a Claude history that resends signed thinking blocks was reported as losing "earlier reasoning" on every turn, because the loss table was measured with an unsigned block and the route line did not read the signature. | Claude's writer re-emits a signed block and drops only an unsigned one; `Losses` decides reasoning per message, so the note names a loss only when the block will really be left out. |

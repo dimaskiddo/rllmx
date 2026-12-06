@@ -44,7 +44,7 @@ RTK tool-output filters, the built-in prompt styles, Allow REA and the watermark
 
 ![The Skills page with the skill registry and the synced catalog](images/07-Skills.png)
 
-The skill registry, Skills Studio rules and the synced catalog. Skills are data, never code.
+The skill registry, Skills Studio rules and the synced catalog. Skills are data and are never executed as code.
 
 ### API key settings
 
@@ -66,7 +66,7 @@ A combo's members, reordered by dragging or with the arrows. The name is the mod
 
 ![The Usage page with request rows, tokens and cost](images/08-Usage.png)
 
-One metadata-only row per request: key, provider, model, tokens, cost and latency. No prompts, no bodies.
+One metadata-only row per request: key, provider, model, tokens, cost and latency, with no prompts and no bodies.
 
 ### Quota tracker
 

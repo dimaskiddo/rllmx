@@ -1,4 +1,4 @@
-# Router-LLM — Design Documents
+# Router-LLM: Design Documents
 
 One file per area. Each carries its status, the design, its parity table against the reference, its deliberate differences (**Divergences**), and a **Findings** section for what was learned while building it.
 
@@ -37,7 +37,7 @@ One file per area. Each carries its status, the design, its parity table against
 
 | File | Holds |
 |---|---|
-| `../AGENTS.md` | Scope, Go rules (concurrency, memory, security, clean code), Goravel and build constraints, the compatibility contract |
+| `../AGENTS.md` | Scope, Go rules (concurrency, memory, security, clean code), framework and build constraints, the compatibility contract |
 | `../ARCHITECTURE.md` | Module map, key design decisions, approved modules, terminal commands |
 | `../WORKFLOWS.md` | Startup order and operator procedures |
 | `../MIGRATING.md` | Moving from 9Router to Router-LLM and back, step by step |

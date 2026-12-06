@@ -10,7 +10,7 @@ Flow: env load, store open, authenticate, resolve, select account, translate, ex
 
 ```mermaid
 flowchart TD
-    Start([rllmx]) --> Route{artisan command?}
+    Start([rllmx]) --> Route{a command was named?}
     Route -- "none: start the server" --> Boot
     Route -- "keys / password (1.6)" --> Prompt[ask password, verify]
     Prompt --> Ops[local command on the store]
@@ -61,7 +61,7 @@ flowchart TD
 
 ## Stage Details
 
-### 1. Startup (`bootstrap/providers.go`)
+### 1. Startup (`internal/bootstrap/`, `internal/providers/`)
 
 ```mermaid
 sequenceDiagram
@@ -83,32 +83,34 @@ sequenceDiagram
 
 | # | Behavior |
 |---|---|
-| 1 | `.env` from working directory, process environment over it; set-but-empty = unset. Our checks (unknown name, size cap, bad value) fail startup naming the variable. `.env` syntax error or bad `APP_KEY` stops the framework first, in its own words (design doc 17) |
-| 2 | `LOG_CHANNEL` (`single`, `daily`, `stack`) picks the file `storage/logs/rllmx.log`, text or JSON per its `formatter`, behind the redacting `custom` channel; `LOG_OUTPUT` (`both`) adds the standard output as a second sink or moves the entry there |
-| 3 | `config.Boot` already made `DATA_DIR/db` (`0700`) and empty `data.sqlite` (`0600`) for every process. Data runner checks `DB_ENCRYPTION_SECRET` (64 hex; `version`, `health` work without it), takes `rllmx.lock`, holds until exit. Second server, `db:vacuum`, either import on the directory: refuses |
+| 1 | `.env` from working directory, process environment over it; set-but-empty = unset. Our checks (unknown name, size cap, bad value) fail startup naming the variable. A `.env` syntax error stops the start with one line (design doc 17) |
+| 2 | The `log/slog` handler opens `storage/logs/rllmx-YYYY-MM-DD.log` (`LOG_OUTPUT=file` or `both`) and/or the standard output (`stdout` or `both`); `LOG_LEVEL` filters, every line and field is scrubbed, the standard library's `log` goes through the same handler, and the console ring keeps the last 500 for the dashboard |
+| 3 | `config.Load` already made `DATA_DIR/db` (`0700`) and empty `data.sqlite` (`0600`) for every process. Data runner checks `DB_ENCRYPTION_SECRET` (64 hex; `version`, `health` work without it), takes `rllmx.lock`, holds until exit. Second server, `db:vacuum`, either import on the directory: refuses |
 | 4 | HTTP runner opens socket first (busy port fails before any database touched), serves only when data runner ready. Port silent until then, so `health` times out during a long migration. All runners start at once; this wait orders them |
 | 5 | Load or create `jwt-secret` and `machine-id` (`0600`) in `DATA_DIR`, through `file.WritePrivate`. A short existing `jwt-secret` is an error, never replaced |
-| 6 | Connect, `SELECT 1`, plan. Nothing missing plus check row: no write, no backup. Otherwise one backup (failure aborts), migrator, sealing (design doc 15) |
+| 6 | Connect, `SELECT 1`, plan. Nothing missing plus check row: no write, no backup. Otherwise one backup (failure aborts), the additive plan and its repair, sealing (design doc 15) |
 | 7 | Default when stored hash matches `123456`, or no hash and `AUTH_INITIAL_PASSWORD` unset, `123456` or `change-me`. Stored hash decides alone. Warn; `AUTH_REFUSE_DEFAULT_PASSWORD=true` exits before serving, releasing lock and port |
 | 8 | Open `db/analytics.sqlite` or schema `rllmx_analytics` (or `DB_DATABASE_ANALYTICS`), create what is missing, start usage writer |
 | 9 | `PRAGMA optimize` on both SQLite files, and the full vacuum of the main file only when more than 5% of its pages are free. The start-up pass runs the optimize once, and repeats it on `SCHEDULED_CRON_HOUSEKEEPING` (02:00 daily), in local time; the vacuum runs only in that window, the prune on `SCHEDULED_CRON_ANALYTICS_RETENTION` (03:00 daily) with the free-page return only when the usage file is mostly free, and the agent version and Edge user agent refresh on `SCHEDULED_CRON_AGENT_VERSION` (every six hours). Neither the vacuum nor the prune runs at start. `SCHEDULED_ENABLED=false` leaves only the start-up pass and the per-instance version refresh (design doc 15) |
 | 10 | Memory, or Redis when configured. Unreachable Redis logs once; every lookup misses |
-| 11 | Load and validate embedded provider data (unique ids, known executors); read settings row, merge defaults, keep unknown keys. `ServerServiceProvider` loads the registry (`upstream.Default`) when it binds, so a bad data file stops the start with the file and field named; a test also fails the build on bad data |
-| 12 | Token refresh (`OAUTH_BACKGROUND_REFRESH`), the model catalog sync (`CATALOG_SYNC`, `app/providers/catalog_runner.go`) and the maintenance jobs (`app/store/data`), the quota auto-ping and the model probe |
+| 11 | Load and validate embedded provider data (unique ids, known executors); read settings row, merge defaults, keep unknown keys. The HTTP wiring loads the registry (`upstream.Default`) when it is built, so a bad data file stops the start with the file and field named; a test also fails the build on bad data |
+| 12 | Token refresh (`OAUTH_BACKGROUND_REFRESH`), the model catalog sync (`CATALOG_SYNC`, `internal/providers/catalog_runner.go`) and the maintenance jobs (`internal/store/data`), the quota auto-ping and the model probe |
 | 13 | Route table checked first: route outside guarded group fails the start |
 | 14 | `GET /api/health` on configured host (wildcard dialled as loopback): 3 s, no proxy, at most three redirects inside those 3 s, exit 0 only for `200` with `{"ok":true}` |
 
-Our own providers live in `bootstrap/providers.go`, after the framework's.
+The same listener answers `GET /health` for a probe outside the API prefix: `{"ok":true,"version","commit"}`, or `{"ok":true}` alone when `HTTP_HEALTH_BUILD_INFO=false`.
 
-| Provider | Runs |
+The wiring is plain construction: `providers.New` builds the cache and the data, `providers.NewHTTP` the listener and the guards, and `bootstrap.Build` collects the runners from the data runner through the HTTP ones; `App.Run` starts them at once and shuts them down in reverse, so the server stops before the stores close.
+
+| Piece | Runs |
 |---|---|
-| `CommandsServiceProvider` | The command allowlist |
-| `CacheServiceProvider` | The cache wrapper |
-| `DataServiceProvider` | Lock, listeners, stores and jobs (steps 3 to 12) |
-| `ServerServiceProvider` | The server runner (step 4) |
+| `cmd/rllmx` | The command files, one per command |
+| `internal/providers` | The cache, the guarded clients, the registry and the HTTP pieces |
+| `internal/store/data` | Lock, listeners, stores and jobs (steps 3 to 12) |
+| `internal/server` (via `internal/providers`) | The server runner (step 4) |
 
-- `Register` binds only; `Boot` wires cheap things only, because the framework boots every provider for every Artisan command.
-- The steps that listen, lock and serve run in a runner's `Run`, which no command starts. `rllmx artisan health` therefore takes no lock and opens no port.
+- Construction binds only; nothing is opened or listened to until a runner's `Run`.
+- The steps that listen, lock and serve run in a runner's `Run`, which no command starts. `rllmx health` therefore takes no lock and opens no port.
 - A part-way start-up undoes earlier steps in reverse through the same runners. Shutdown order is in design doc 1.
 
 ### 2. Terminal Commands
@@ -286,7 +288,7 @@ flowchart TD
 
 - Never run both against one database.
 - 9router variable names are not read. Copy the **values** of `API_KEY_SECRET`, `MACHINE_ID_SALT`, `JWT_SECRET` into `AUTH_API_KEY_SECRET`, `AUTH_MACHINE_ID_SALT`, `JWT_SECRET` (names differ: design doc 17).
-- To go back: stop rllmx, then either restore `pre-encryption-*` (untouched original) or run `rllmx artisan db:export-plain` and use the copy under `db/backups/` (or `--out <dir>`). That copy holds plain credentials: delete after use.
+- To go back: stop rllmx, then either restore `pre-encryption-*` (untouched original) or run `rllmx db:export-plain` and use the copy under `db/backups/` (or `--out <dir>`). That copy holds plain credentials: delete after use.
 
 **New deployment on an empty database.** Seed with `db:import-config` (stage 17), do not share a directory. Stop the old deployment afterwards: providers with rotating refresh tokens (Codex, xAI, MiniMax) would otherwise invalidate each other's tokens.
 
@@ -302,7 +304,7 @@ When the reference moves: read its changelog, classify each change, update the p
 
 ### 16. `db:import-analytics`
 
-`rllmx artisan db:import-analytics [--from <file>] [--drop-old]`. Source defaults to this data directory's main database.
+`rllmx db:import-analytics [--from <file>] [--drop-old]`. Source defaults to this data directory's main database.
 
 1. Copy source with `-wal` and `-shm` into a private directory under `DATA_DIR/db/import-tmp`, open the copy read-only. Original never opened. Copy deleted whatever the outcome.
 2. Read `usageHistory` by `id` in batches of 5,000.
@@ -316,11 +318,11 @@ When the reference moves: read its changelog, classify each change, update the p
 5. Rebuild hourly and daily rollups for the imported range.
 6. Verify against independent SQL sums over the source: row count, the five token sums exactly, cost within 1e-6. Mismatch exits 1. `usageDaily` totals not compared (local dates).
 7. Seed analytics lifetime counter once from `_meta.totalRequestsLifetime`, never below imported row count.
-8. Takes `rllmx.lock` (refuses while a server holds it). `--drop-old` needs a terminal and typed `DROP`, runs only after a verified import with **no unreadable rows**: a row already imported by an earlier run is not a reason to refuse, so a resumed or repeated run can still drop. Writes `db/backups/before-drop-...`, drops `usageHistory`, `usageDaily`, `requestDetails`. Extended fork's `proxyPoolFitness` and a `proxyPools` table left alone (divergences 202, 214). 9router can still open the file (its additive sync recreates the tables) but loses all usage history. Run `rllmx artisan db:vacuum` afterwards.
+8. Takes `rllmx.lock` (refuses while a server holds it). `--drop-old` needs a terminal and typed `DROP`, runs only after a verified import with **no unreadable rows**: a row already imported by an earlier run is not a reason to refuse, so a resumed or repeated run can still drop. Writes `db/backups/before-drop-...`, drops `usageHistory`, `usageDaily`, `requestDetails`. Extended fork's `proxyPoolFitness` and a `proxyPools` table left alone (divergences 202, 214). 9router can still open the file (its additive sync recreates the tables) but loses all usage history. Run `rllmx db:vacuum` afterwards.
 
 ### 17. `db:import-config`
 
-Seeds an empty SQLite file or PostgreSQL database for a new deployment: `rllmx artisan db:import-config --from <file or data dir> [--dry-run] [--yes] [--with-sso]`. Prepare the destination with `rllmx artisan db:migrate` first, or start the server once. Code: `app/store/importer`.
+Seeds an empty SQLite file or PostgreSQL database for a new deployment: `rllmx db:import-config --from <file or data dir> [--dry-run] [--yes] [--with-sso]`. Prepare the destination with `rllmx db:migrate` first, or start the server once. Code: `internal/store/importer`.
 
 1. `--from` names a 9router `data.sqlite` or its data directory (`db/data.sqlite` tried first). Source copied with any `-wal` and `-shm` into `DATA_DIR/db/import-tmp`, opened read-only (`repository.OpenSnapshot`). Copy and any directory the command created removed whatever the outcome.
 2. Plan: counts, settings keys skipped as login policy, keys this version does not know. Counts and key names only, never a value.
@@ -357,9 +359,9 @@ Source row whose JSON does not parse: skipped and counted.
 | Secrets | `DATA_DIR/jwt-secret`, `DATA_DIR/machine-id` (`0600`) |
 | Skills | `DATA_DIR/skills/<id>/manifest.json`, `prompt.txt` or `prompt.md`, `rules.json`; ECC catalog in `skills/ecc-imported/` |
 | Catalog cache | `DATA_DIR/model-catalog.json` |
-| Provider data | `app/llm/upstream/data/<providerId>.json`; capabilities in `data/capabilities/`, prices in `data/pricing/` |
-| Translators | `app/llm/translate/<format>/`, one package per client format (request, response, stream); the shared hub and concerns in `app/llm/translate/` |
-| Executors | `app/llm/executor/default.go`; a provider family's own in `app/llm/executor/<family>/` |
+| Provider data | `internal/llm/upstream/data/<providerId>.json`; capabilities in `data/capabilities/`, prices in `data/pricing/` |
+| Translators | `internal/llm/translate/<format>/`, one package per client format (request, response, stream); the shared hub and concerns in `internal/llm/translate/` |
+| Executors | `internal/llm/executor/default.go`; a provider family's own in `internal/llm/executor/<family>/` |
 | Dashboard | `web/static/pages/<page>.html`, `web/static/js/pages/<page>.js`, `web/static/i18n/<locale>.json` |
 | API key | `sk-{machineId}-{keyId}-{crc8}` |
 | Model lock field | `modelLock_<model>` and `modelLock___all` in `providerConnections.data` |
@@ -402,7 +404,8 @@ Source row whose JSON does not parse: skipped and counted.
 | SSRF guard denies a target | 400 for fetch, image prefetch skipped, validation error on node save |
 | Login failures | Limiter locks the client address in growing steps |
 | Config reload | Not supported: restart to change env; runtime settings apply live |
-| Shutdown during streams | Stop accepting, drain up to grace period, close |
+| Shutdown during streams | Stop accepting, drain up to grace period, wait for background runs, close |
+| Stop signal from a container runtime | The grace period, the background waits and the usage writer drain (30 s at most) can add up past Docker's default 10 s stop timeout; raise `stop_grace_period` (or `docker stop -t`) above them, or queued usage rows are lost to a SIGKILL |
 
 ---
 
@@ -414,8 +417,8 @@ Run before a release is tagged. The maintainer owns the release itself; every li
 2. **Storage on PostgreSQL.** `make test-pg` with `TEST_PG_DSN` set. Design doc 15 stays `unverified` until this has run against a real server.
 3. **The image.** `make test-docker`: the image builds, runs as uid 1000 without root on an empty bind mount, and refuses an unwritable one with a message that names the folder.
 4. **Status.** Each design document's `Status` line is true, the index (`docs/design/README.md`) matches, and `ROADMAP.md` says the same in its three words (`go test ./tests`). A feature that is built has its parity row marked and its tests named; one that is not has no row marked built.
-5. **Architecture.** A package added or removed under `app/` is in the module map (`docs/ARCHITECTURE.md`), and a command added or removed is in its Terminal Commands table and in `README.md`; `tests/docs_test.go` fails if not.
+5. **Architecture.** A package added or removed under `internal/` or `pkg/` is in the module map (`docs/ARCHITECTURE.md`), and a command added or removed is in its Terminal Commands table and in `README.md`; `tests/docs_test.go` fails if not.
 6. **Deployment text.** The container's user and the numbers in `README.md` and `docs/MIGRATING.md` are the Dockerfile's (`tests/docker_test.go`); every environment variable the code reads is in `.env.example` and `docs/ENVIRONMENT.md`.
-7. **Known limits.** `ROADMAP.md`'s limitations section and `docs/design/24-Multi-Instance.md` still describe what the build does.
+7. **Known limits.** The limits the design docs name (docs 15, 20, 24 and the per-area docs) still describe what the build does.
 8. **Browser pass.** Sign in, add a provider, route a request, open the Usage and Settings pages in both languages and a narrow window.
 9. **Divergences.** `docs/DIVERGENCES.md` counts match (`go test ./tests -run Divergence`), and a copied reference bug has a row instead.

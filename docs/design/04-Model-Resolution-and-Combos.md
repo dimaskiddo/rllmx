@@ -1,8 +1,8 @@
-# Design 04 — Model Resolution & Combos (`app/llm/routing/`)
+# Design 04: Model Resolution & Combos (`internal/llm/routing/`)
 
 **Status:** done
 
-Built: `app/llm/routing` (the resolver, the 5 s snapshot and the suffix grammar below) and `app/gateway/combo` (policy, order, rotation, sticky choice), called by `app/gateway/pipeline`. Built: the connection, node and override routes in the Parity table below. `app/gateway` also holds the pipeline, the catalog, the conversation store, prefetch and account selection; the capacity adapter is built (D337 retired). Every route in the parity table is built; the Kiro API-key and MiMo key importers are deferred (doc 22).
+Built: `internal/llm/routing` (the resolver, the 5 s snapshot and the suffix grammar below) and `internal/gateway/combo` (policy, order, rotation, sticky choice), called by `internal/gateway/pipeline`. Built: the connection, node and override routes in the Parity table below. `internal/gateway` also holds the pipeline, the catalog, the conversation store, prefetch and account selection; the capacity adapter is built (D337 retired). Every route in the parity table is built; the Kiro API-key and MiMo key importers are deferred (doc 22).
 
 ### Resolution (`Resolver.Resolve`, built)
 
@@ -17,7 +17,7 @@ Then:
 | Split at the first slash (the rest is the model, so `openrouter/anthropic/claude-x` works). The prefix is a provider id, alias or extra alias from the registry (`cc` is `claude`, `cx` is `codex`, `ocg` is `opencode-go`), or a local name (`el`, `jina`, `jina-ai`, `polly`, `aws-polly`, `xmtp`, `xiaomi-tokenplan`) |
 | Only a prefix that is **not** one of those is matched against user provider nodes, by exact prefix, trying node types `openai-compatible`, `anthropic-compatible`, `custom-embedding`. A node with an empty prefix matches nothing. The node id becomes the provider. A built-in name cannot be taken over by a node, and a built-in prefix never reads the node list. An unknown prefix passes on as the provider id |
 | Combo name (a combo name with a slash is never reached), then user alias (`kv` scope `modelAliases`, value `"provider/model"` or `{"provider","model"}`; the result is **not** looked up as an alias again, so aliases cannot chain or loop; any other shape is ignored), then the built-in alias `grok-build` to `gcli/grok-build`, then prefix inference |
-| Inference | On the lower-cased name, first match wins: `codex-auto-review`, `gpt-5.x`, `gpt-6-`, `gpt-daybreak-`, `gpt-reserve...` is codex; `claude-` anthropic; `us\|eu\|ap\|global` + `anthropic\|meta\|amazon\|mistral\|xai` bedrock; `gemini-` gemini; `gpt-`, `o1`, `o3`, `o4` openai; `deepseek-` openrouter; anything else openai |
+| Inference: the lower-cased name takes the first match. `codex-auto-review`, `gpt-5.x`, `gpt-6-`, `gpt-daybreak-`, `gpt-reserve...` is codex; `claude-` anthropic; `us\|eu\|ap\|global` + `anthropic\|meta\|amazon\|mistral\|xai` bedrock; `gemini-` gemini; `gpt-`, `o1`, `o3`, `o4` openai; `deepseek-` openrouter; anything else openai |
 | A name that resolves to `anthropic` with no active `anthropic` connection, when a `claude` connection is active, is served by `claude`: the reference sends a bare `claude-*` id there rather than failing with no credentials. An explicit `provider/model` prefix is never rewritten |
 | The resolver does not decide access. `routing.NewAllow` checks the resolved target afterwards, in the pipeline before the response cache and in the catalog for the listing |
 
@@ -34,7 +34,7 @@ A combo has a name and an ordered list of `provider/model` strings or other comb
 | `smart` | A router model picks the member; session-sticky; confidence threshold; policy in `smartPolicy` |
 | `fusion` | Ask a panel in parallel with tools stripped, wait for a quorum, then a judge model combines the answers |
 
-**Built.** `Resolver.Expand` flattens a combo into `routing.Member` values (`app/llm/routing/combo.go`). `combo.Read` and `combo.Order` apply the strategy (`app/gateway/combo`), and `call.comboRun` walks the members (`app/gateway/pipeline/combo.go`).
+**Built.** `Resolver.Expand` flattens a combo into `routing.Member` values (`internal/llm/routing/combo.go`). `combo.Read` and `combo.Order` apply the strategy (`internal/gateway/combo`), and `call.comboRun` walks the members (`internal/gateway/pipeline/combo.go`).
 
 - `comboStickyRoundRobinLimit` below one counts as one; the rotation happens before the first attempt and advances whatever the outcome.
 - A smart choice is remembered per combo and session for 2 h, at most 5,000 entries, and survives a router failure. `sessionSticky:false` or `smartPolicy:"per-turn"` asks again every turn; a confidence below the threshold keeps the declared order.
@@ -67,7 +67,7 @@ sequenceDiagram
 - A member may name another combo, and it runs as one: the inner combo keeps its own strategy, rotation key, session choice, judge and tuning, while the client's request keeps its name, its failover window and its one row. `ExpandNested` validates the whole tree with a visited set and a depth limit of 3, so a cycle is `ErrComboCycle` and a deeper chain `ErrComboDepth`, both a 400 before any account is tried (`D336`); the walk checks the path again at run time. A member that does not resolve is skipped; a combo with nothing reachable is `ErrComboEmpty`, also a 400.
 - Any failure of a member moves the walk to the next one, and a request-scoped 4xx never locks an account. A 502, 503 or 504 with a cooldown of at most 5 s is waited out; a longer one ends the search with that answer (`D388`). A page on a success status is a 502 that is nobody's account's fault, so it moves on too, and the next account is tried without a lock. Every member the walk leaves is named in one log line with its reason and the member it moves to, so a request answered by a later model says why in the console, and the `try` count on a member's route line starts at one for each member.
 - A failure before any content reaches the client moves the walk on, whether or not the upstream had already reported usage: the client's stream stays unopened until a frame carries text or a tool call, so a thinking model's reasoning, a role frame or a usage count never commits an answer that does not exist. Reasoning is held too; the hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or 256 KiB, whichever comes first, and a content-filtered finish releases it. A stream that opened to the client is never retried.
-- An empty answer is a stream that never finished, or one the upstream aborted (`FinishAborted`): it counts as a failure for every member but the last, where it is returned as it stands, and it is a 502 even on the last member and for a solo model (`D487`). A turn that reported a finish is an answer whatever it carries, so a model that ended its turn with no text — a Claude `end_turn` of reasoning alone, an empty completion — answers the request instead of sending the client's prompt to the next member (`D490`).
+- An empty answer is a stream that never finished, or one the upstream aborted (`FinishAborted`): it counts as a failure for every member but the last, where it is returned as it stands, and it is a 502 even on the last member and for a solo model (`D487`). A turn that reported a finish is an answer whatever it carries, so a model that ended its turn with no text (a Claude `end_turn` of reasoning alone, an empty completion) answers the request instead of sending the client's prompt to the next member (`D490`).
 - When every member fails: the first request-scoped answer verbatim, else the last failure, with `retryAfter` when one gave it. A member that found no account is not an answer, and a 404 is a fallback rather than a refusal of the request, so neither is ever the preferred answer.
 - One usage row per client request (`D335`): `comboName` names the combo, and the row's provider, model, connection and attempt belong to the member that answered, or to the member whose failure the walk returns when none answered.
 - `fusion` runs the panel with tools stripped, non-streaming, a quorum of two, 8 s for stragglers and 90 s overall, then sends the answers to the judge. The panel is the declared members in declared order: no adapter pool and no capability reorder. A combo named as a panel member runs as one member, with the same prose-only request, and a failed member's reported tokens still join the row. Tool turns become prose for the panel (`[Called tools: …]`, `[Tool result: …]`), the judge reads `[Source N]` blocks in declared order and keeps the client's tools, and the default judge is the first declared member.
@@ -81,33 +81,33 @@ sequenceDiagram
 
 | Endpoint | Package | Status |
 |---|---|---|
-| `/api/providers` (list, create), `/api/providers/{id}` (get, update, delete) | `app/http/controllers` | done |
-| `/api/providers/{id}/overrides` | `app/http/controllers` | done (D147; `builtinHeaders` is the provider's own set, merged in send order and stripped of the computed beta list, the internal keys and the credentials; the identity defaults are rewritten to the live claude-cli version) |
-| `GET /v1/models`, `/v1/models/info`, `/v1/models/{id}`, `GET /v1beta/models` | `app/gateway/catalog`, `app/http/controllers` | done (`/v1/models` also carries `thinking_levels` for a reasoning model) |
-| `GET /api/tags` (Ollama's model list) | `app/gateway/catalog`, `app/http/controllers` | done (the caller's own catalog, so a restricted key sees its allow list) |
-| `/api/providers/{id}/test`, `/api/providers/validate` | `app/http/controllers` | done for chat, API-key, node, cookie and deepseek-web probes; a key test checks the credential only and enqueues no model probe, model reachability being `/test-models` (chatgpt-web, gemini-web, muse-web, uc-web two-step, deepseek-web; a transport fault keeps the account with a warning); grok-web answers unknown-with-warning until a TLS-impersonating client exists (D459); AWS and pasted-token probes stay unsupported (D95-99, D215) |
-| `/api/providers/{id}/models` | `app/http/controllers` | done: a node reads its own `/models`; an OAuth provider's live list is read through the shared five-minute catalog guard (kiro, kiro-social, codex, cursor, kimchi), with custom models added, disabled ones dropped, and the embedded list as the fallback. The Codex read names the Codex client, so it carries `codex_cli_rs/<live version>` beside its `originator` |
-| `/api/provider-nodes` (list, create), `/{id}` (update, delete) | `app/http/controllers` | done |
-| `/api/provider-nodes/validate` | `app/http/controllers` | done |
-| `/api/providers/client` (usage list, filters, totals) | `app/http/controllers` | done (only the connections a quota reading answers) |
-| `/api/providers/test-batch`, `/api/providers/{id}/test-models`, `/api/models/test` | `app/http/controllers`, `app/gateway/probe` | done (llm models only) |
-| `/api/providers/suggested-models`, `/api/providers/kilo/free-models` | `app/http/controllers` | done: a server-side address table keyed by provider (no caller URL, D458), ten-minute cache, kilo's list kept an hour and answered stale with a warning |
-| `/api/models/*` (alias, custom, disabled, availability, catalog-sync) | `app/http/controllers` | done (D352, D353, D357, D387); `PUT /api/models` is a scope cut (D359); the sync itself is `design doc 7` |
-| `/api/combos/*` (+ presets) | `app/http/controllers` | done (D356, D358) |
-| `/api/pricing` | `app/http/controllers` | done (D354, D355) |
-| `/api/translator/*` | `app/http/controllers` | done: the console-log read/clear/stream only; the translator playground is out (doc 22) |
-| `/api/media-providers/tts/*/voices` | `app/http/controllers`, `app/gateway` | done |
-| Media model resolution (bare id, slash id, `provider/model`, per-kind) | `app/llm/upstream` media index | done |
-| A search or fetch provider named in the body (`provider`, else `model`), and a connection borrowed from another provider (`credentialFallback`) | `app/gateway/media`, the provider's media block | done |
-| `/api/oauth/{provider}/authorize`, `exchange`, `callback`, `status`, `device-code`, `poll` and `/callback` | `app/llm/oauth`, `app/http/controllers`, `web` | partial (authorize, exchange, callback, status and `/callback` for claude and codex, D150-153; `device-code` and `poll` are); replaces `[provider]/[action]` |
-| `/api/oauth/*` importers | `app/llm/oauth` | built: plain import, bulk (codex, grok-cli), PAT (gitlab, qoder with its exchange), codex-token, zed, kiro-refresh and kiro-external-idp; kiro-apikey and mimo-key are deferred with their connection shapes (doc 22); Windsurf and Trae have no provider entry (doc 22) |
+| `/api/providers` (list, create), `/api/providers/{id}` (get, update, delete) | `internal/server/handler` | done |
+| `/api/providers/{id}/overrides` | `internal/server/handler` | done (D147; `builtinHeaders` is the provider's own set, merged in send order and stripped of the computed beta list, the internal keys and the credentials; the identity defaults are rewritten to the live claude-cli version) |
+| `GET /v1/models`, `/v1/models/info`, `/v1/models/{id}`, `GET /v1beta/models` | `internal/gateway/catalog`, `internal/server/handler` | done (`/v1/models` also carries `thinking_levels` for a reasoning model) |
+| `GET /api/tags` (Ollama's model list) | `internal/gateway/catalog`, `internal/server/handler` | done (the caller's own catalog, so a restricted key sees its allow list) |
+| `/api/providers/{id}/test`, `/api/providers/validate` | `internal/server/handler` | done for chat, API-key, node, cookie and deepseek-web probes; a key test checks the credential only and enqueues no model probe, model reachability being `/test-models` (chatgpt-web, gemini-web, muse-web, uc-web two-step, deepseek-web; a transport fault keeps the account with a warning); grok-web answers unknown-with-warning until a TLS-impersonating client exists (D459); AWS and pasted-token probes stay unsupported (D95-99, D215) |
+| `/api/providers/{id}/models` | `internal/server/handler` | done: a node reads its own `/models`; an OAuth provider's live list is read through the shared five-minute catalog guard (kiro, kiro-social, codex, cursor, kimchi), with custom models added, disabled ones dropped, and the embedded list as the fallback. The Codex read names the Codex client, so it carries `codex_cli_rs/<live version>` beside its `originator` |
+| `/api/provider-nodes` (list, create), `/{id}` (update, delete) | `internal/server/handler` | done |
+| `/api/provider-nodes/validate` | `internal/server/handler` | done |
+| `/api/providers/client` (usage list, filters, totals) | `internal/server/handler` | done (only the connections a quota reading answers) |
+| `/api/providers/test-batch`, `/api/providers/{id}/test-models`, `/api/models/test` | `internal/server/handler`, `internal/gateway/probe` | done (llm models only) |
+| `/api/providers/suggested-models`, `/api/providers/kilo/free-models` | `internal/server/handler` | done: a server-side address table keyed by provider (no caller URL, D458), ten-minute cache, kilo's list kept an hour and answered stale with a warning |
+| `/api/models/*` (alias, custom, disabled, availability, catalog-sync) | `internal/server/handler` | done (D352, D353, D357, D387); `PUT /api/models` is a scope cut (D359); the sync itself is `design doc 7` |
+| `/api/combos/*` (+ presets) | `internal/server/handler` | done (D356, D358) |
+| `/api/pricing` | `internal/server/handler` | done (D354, D355) |
+| `/api/translator/*` | `internal/server/handler` | done: the console-log read/clear/stream only; the translator playground is out (doc 22) |
+| `/api/media-providers/tts/*/voices` | `internal/server/handler`, `internal/gateway` | done |
+| Media model resolution (bare id, slash id, `provider/model`, per-kind) | `internal/llm/upstream` media index | done |
+| A search or fetch provider named in the body (`provider`, else `model`), and a connection borrowed from another provider (`credentialFallback`) | `internal/gateway/media`, the provider's media block | done |
+| `/api/oauth/{provider}/authorize`, `exchange`, `callback`, `status`, `device-code`, `poll` and `/callback` | `internal/llm/oauth`, `internal/server/handler`, `web` | partial (authorize, exchange, callback, status and `/callback` for claude and codex, D150-153; `device-code` and `poll` are); replaces `[provider]/[action]` |
+| `/api/oauth/*` importers | `internal/llm/oauth` | built: plain import, bulk (codex, grok-cli), PAT (gitlab, qoder with its exchange), codex-token, zed, kiro-refresh and kiro-external-idp; kiro-apikey and mimo-key are deferred with their connection shapes (doc 22); Windsurf and Trae have no provider entry (doc 22) |
 
 ---
 
 ## Remaining work
 **Routing, the combos and their management routes are built, the capability overlay and the capacity adapter included.**
 
-- [x] `app/llm/routing`: model string to combo, alias, node or provider; `Resolver`, `Snapshot`, `Reserved` for node prefixes
+- [x] `internal/llm/routing`: model string to combo, alias, node or provider; `Resolver`, `Snapshot`, `Reserved` for node prefixes
 - [x] Registry loader and seed data for nine providers; the other ids arrive with their executor (`design doc 8`)
 - [x] Capability rows and the models.dev catalog overlay (`design doc 7`)
 - [x] `passthroughModels` on the 23 providers the reference marks (CommandCode, the opencode family, kimchi, bedrock, zed, openrouter and the rest): the flag raises a provider's model listing; an id its list does not name already reached the executor, so chat behaviour is unchanged
@@ -116,8 +116,8 @@ sequenceDiagram
 - [x] Capacity adapter: the per-capability fallback pool, prepended when no declared member meets the need (D337 retired)
 - [x] Provider-connection, provider-node and override routes
 - [x] The `Checker` and its four routes (`/test`, `/validate`, node `/validate`, `/models`)
-- [x] `/api/combos*` — CRUD, presets and the suggestion routes (`design doc 4`, D356, D358)
-- [x] `/api/models/*` — list, alias, custom, disabled and availability (`design doc 4`, D352, D353, D357)
+- [x] `/api/combos*`: CRUD, presets and the suggestion routes (`design doc 4`, D356, D358)
+- [x] `/api/models/*`: list, alias, custom, disabled and availability (`design doc 4`, D352, D353, D357)
 
 ---
 
@@ -138,7 +138,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 459 | grok-web's session probe answers unknown-with-warning until a TLS-impersonating client exists; the other cookie probes make a real request | Cloudflare refuses a plain client, and marking a working account broken is worse than the warning |
 | 226 | `/v1/models/info`, `/v1/models/{id}` and `/v1beta/models` are built from the same filtered list as `/v1/models`; the Gemini list has real token limits and `models/<id>` names. The reference answers `info` and `/v1beta/models` from the static catalog with no key filter, and invents 128000/8192 | A restricted key cannot learn a model it may not call; limits are the capability row's |
 | 213 | An update takes a fixed field list only: a client cannot set `testStatus`, `lastError*`, `errorCode`, `backoffLevel`, a lock, a token or a node connection's copied fields. Only the server writes health, and the `Checker` records test outcomes. Toggling `isActive` does not clear a cooldown | A dashboard form cannot hide a real cooldown or poison an account (improvement) |
-| 335 | A combo request writes **one** usage row, naming the combo in `comboName` and the member that answered in `provider`/`model`/`connectionId` — or, when none answered, the member whose failure the walk returns; the reference writes a row per member tried. **Built** | This router's analytics, quota and D306 all assume one row per request; a member's spend is visible through the row that answered |
+| 335 | A combo request writes **one** usage row, naming the combo in `comboName` and the member that answered in `provider`/`model`/`connectionId` (or, when none answered, the member whose failure the walk returns); the reference writes a row per member tried. **Built** | This router's analytics, quota and D306 all assume one row per request; a member's spend is visible through the row that answered |
 | 336 | A combo member may name another combo, expanded with a visited set and a depth limit of 3; the reference nests with no guard. **Built** | A cycle is a 400 at the combo, never a stack overflow |
 | 337 | **Retired.** The capacity adapter's per-capability pool is built (`settings.capacityAdapter`): a pool model is tried in front only when none of the declared ones can read the turn, and a request never gains a model the operator did not name outright | The pool is the operator's, and the declared order stays behind it |
 | 350 | `/api/tags` is Ollama's list shape over the caller's real catalog, on the client class with an API key; a digest is the SHA-256 of the id and the family is the provider **(built)** | The reference answers a fixed fake list behind the dashboard, where no Ollama client can reach it |
@@ -180,7 +180,7 @@ One row per lesson; the decision is what the code does because of it.
 | `claude-opus-5[1m](high)` and `claude-opus-5(high)[1m]` must reach the same target. | The resolver strips a trailing marker and a trailing thinking suffix in a loop before anything else. |
 | A node must not shadow a built-in name whatever the stored row says. | `Registry.Reserved` decides: an id, an alias, an extra alias or a local name. |
 | A failure that is one account's must not end a combo that has other members. | `classifyMember` sorts a failure into request-scoped, retry or fallback; only the first two can end the walk, and only a long cooldown does. A walk test puts a 429 first and a serving member second. |
-| 4.105: a combo row carried the account of an earlier member — a member whose provider had no active connection showed the account the previous member picked. | Each member starts with no account beside its cleared status fields, and the failure the walk settles on restores that member's own account, so the row's provider, model and account always describe one member. |
+| 4.105: a combo row carried the account of an earlier member: a member whose provider had no active connection showed the account the previous member picked. | Each member starts with no account beside its cleared status fields, and the failure the walk settles on restores that member's own account, so the row's provider, model and account always describe one member. |
 | A combo's row must say what the client got. | The walk keeps each failure with its error class and settles the row with the class of the answer it returns, not of a member tried after it; a served member clears what an earlier one set. |
 | A turn the upstream finished is its answer, even with no text. | `stream.Ended` accepts every finish but an abort, the pump releases the held frames when the stream ends, and only an unfinished stream or `FinishAborted` is the empty answer the walk moves past. Every member the walk leaves logs its class and its successor. |
 | The router and the panel must be asked on the request's context. | `Order` takes the context and passes it to the router; a client that leaves ends the question. |

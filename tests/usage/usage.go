@@ -6,7 +6,7 @@ package usage
 import (
 	"sync"
 
-	"rllmx/app/store/analytics"
+	"github.com/dimaskiddo/rllmx/internal/store/analytics"
 )
 
 // Sink collects enqueued rows. It is safe for concurrent use.

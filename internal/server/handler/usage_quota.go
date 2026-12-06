@@ -1,0 +1,256 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/dimaskiddo/rllmx/internal/llm/quota"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
+)
+
+// QuotaReader answers what is left of a connection's plan, and spends a refill
+// when the dashboard asks. It is defined here so a test can fake it.
+type QuotaReader interface {
+	Read(ctx context.Context, conn repository.Connection, force bool) (quota.Reading, error)
+	ClaudeReset(ctx context.Context, conn repository.Connection, grant string) (quota.ResetResult, error)
+	CodexCredits(ctx context.Context, conn repository.Connection) (quota.ResetCredits, error)
+	CodexConsume(ctx context.Context, conn repository.Connection) (quota.ConsumeResult, error)
+}
+
+// connection finds the connection a usage route names, answering the reference's
+// 404 when it is not there.
+func (h *Usage) connection(c *gin.Context) (repository.Connection, bool) {
+	st := h.store()
+	if st == nil {
+		storageDown(c)
+		return repository.Connection{}, false
+	}
+	conn, ok, err := st.Connections().Get(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		h.failed(c, "quota", "Failed to fetch usage", err)
+		return repository.Connection{}, false
+	}
+	if !ok {
+		flat(c, http.StatusNotFound, "Connection not found")
+		return repository.Connection{}, false
+	}
+	return conn, true
+}
+
+func (h *Usage) quotaReader() QuotaReader {
+	if h.Quota == nil {
+		return nil
+	}
+	return h.Quota()
+}
+
+// Connection answers GET /api/usage/{id} with the connection's plan readings.
+func (h *Usage) Connection(c *gin.Context) {
+	conn, ok := h.connection(c)
+	if !ok {
+		return
+	}
+	q := h.quotaReader()
+	if q == nil {
+		flat(c, http.StatusInternalServerError, "Failed to fetch usage")
+		return
+	}
+	force := c.Query("force") == "1"
+	out, err := q.Read(c.Request.Context(), conn, force)
+	switch {
+	case errors.Is(err, quota.ErrUnsupported):
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Usage API not implemented for " + conn.Provider,
+		})
+		return
+	case errors.Is(err, quota.ErrNotEligible):
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Usage not available for this connection",
+		})
+		return
+	case errors.Is(err, quota.ErrExpired):
+		flat(c, http.StatusUnauthorized, "Credential refresh failed: "+quotaReason(err))
+		return
+	case err != nil:
+		h.failed(c, "quota", "Failed to fetch usage", err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// quotaReason is the reason a renewal failed, without the credential or a page
+// of upstream text.
+func quotaReason(err error) string {
+	msg := strings.TrimSpace(err.Error())
+	if i := strings.IndexByte(msg, ':'); i >= 0 {
+		msg = strings.TrimSpace(msg[i+1:])
+	}
+	if len(msg) > 160 {
+		msg = msg[:160]
+	}
+	if msg == "" {
+		msg = "the token could not be renewed"
+	}
+	return msg
+}
+
+// claudeConnection checks that a reset route is asked about the right account.
+func claudeConnection(c *gin.Context, conn repository.Connection) bool {
+	if conn.Provider != "claude" || (conn.AuthType != "oauth" && conn.AuthType != "access_token") {
+		flat(c, http.StatusBadRequest, "Limit reset is only available for Claude OAuth connections.")
+		return false
+	}
+	return true
+}
+
+// codexConnection checks that a reset-credit route is asked about a Codex login.
+func codexConnection(c *gin.Context, conn repository.Connection) bool {
+	if conn.Provider != "codex" {
+		flat(c, http.StatusBadRequest, "Codex reset credits are only available for Codex connections.")
+		return false
+	}
+	if conn.AuthType != "oauth" && conn.AuthType != "access_token" {
+		flat(c, http.StatusBadRequest, "Codex reset credits require an OAuth or access-token connection.")
+		return false
+	}
+	return true
+}
+
+// ClaudeReset answers POST /api/usage/{id}/claude-reset: it spends one of the
+// account's free refills, which cannot be undone.
+func (h *Usage) ClaudeReset(c *gin.Context) {
+	conn, ok := h.connection(c)
+	if !ok {
+		return
+	}
+	if !claudeConnection(c, conn) {
+		return
+	}
+	q := h.quotaReader()
+	if q == nil {
+		flat(c, http.StatusInternalServerError, "Failed to reset limits")
+		return
+	}
+	var body struct {
+		GrantID string `json:"grantId"`
+	}
+	// No body at all names no grant, which the reader answers; a body that is
+	// there but is not one JSON object is refused. The decoder reports a cut-off
+	// body as end of input, the same as an empty one, so emptiness is read first.
+	if c.Request.ContentLength != 0 {
+		if err := bindJSON(c, &body); err != nil {
+			flat(c, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+	}
+	out, err := q.ClaudeReset(c.Request.Context(), conn, strings.TrimSpace(body.GrantID))
+	switch {
+	case errors.Is(err, quota.ErrInvalidGrant):
+		flat(c, http.StatusBadRequest, "Invalid reset grant id.")
+		return
+	case errors.Is(err, quota.ErrExpired):
+		flat(c, http.StatusUnauthorized, "Credential refresh failed: "+quotaReason(err))
+		return
+	case err != nil:
+		h.failed(c, "claude-reset", "Failed to reset limits", err)
+		return
+	}
+	if out.OK {
+		c.JSON(http.StatusOK, out)
+		return
+	}
+	if out.Message == "" {
+		reason := out.Reason
+		if reason == "" {
+			reason = out.Result
+		}
+		if reason == "" {
+			reason = "unknown"
+		}
+		out.Message = "Reset not applied: " + reason
+	}
+	status := out.Status
+	if status < 400 || status > 499 {
+		status = http.StatusConflict
+	}
+	c.JSON(status, out)
+}
+
+// CodexCredits answers GET /api/usage/{id}/codex-reset-credits with the refills
+// the account still holds.
+func (h *Usage) CodexCredits(c *gin.Context) {
+	conn, ok := h.connection(c)
+	if !ok {
+		return
+	}
+	if !codexConnection(c, conn) {
+		return
+	}
+	q := h.quotaReader()
+	if q == nil {
+		flat(c, http.StatusInternalServerError, "Failed to fetch reset credits")
+		return
+	}
+	out, err := q.CodexCredits(c.Request.Context(), conn)
+	switch {
+	case errors.Is(err, quota.ErrAuth), errors.Is(err, quota.ErrExpired):
+		flat(c, http.StatusUnauthorized, "Credential refresh failed: "+quotaReason(err))
+		return
+	case errors.Is(err, quota.ErrRefused):
+		flat(c, http.StatusInternalServerError, "Failed to fetch reset credits")
+		return
+	case err != nil:
+		h.failed(c, "codex-credits", "Failed to fetch reset credits", err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// CodexResetCredits answers POST /api/usage/{id}/codex-reset-credits: it spends
+// one credit and resets the windows the service names.
+func (h *Usage) CodexResetCredits(c *gin.Context) {
+	conn, ok := h.connection(c)
+	if !ok {
+		return
+	}
+	if !codexConnection(c, conn) {
+		return
+	}
+	q := h.quotaReader()
+	if q == nil {
+		flat(c, http.StatusInternalServerError, "Failed to reset credits")
+		return
+	}
+	out, err := q.CodexConsume(c.Request.Context(), conn)
+	switch {
+	case errors.Is(err, quota.ErrAuth), errors.Is(err, quota.ErrExpired):
+		flat(c, http.StatusUnauthorized, "Credential refresh failed: "+quotaReason(err))
+		return
+	case err != nil:
+		h.failed(c, "codex-reset", "Failed to reset credits", err)
+		return
+	}
+	if out.Reset {
+		c.JSON(http.StatusOK, out)
+		return
+	}
+	if out.Code == "no_credit" {
+		if out.Message == "" {
+			out.Message = "No Codex reset credits available."
+		}
+		c.JSON(http.StatusConflict, out)
+		return
+	}
+	if out.Message == "" {
+		out.Message = "Codex reset credit consume returned an unexpected response."
+	}
+	status := out.Status
+	if status < 400 || status > 499 {
+		status = http.StatusBadGateway
+	}
+	c.JSON(status, out)
+}

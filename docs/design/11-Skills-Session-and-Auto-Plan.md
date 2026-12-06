@@ -1,4 +1,4 @@
-# Design 11 — Skills, Session & Auto Plan (`app/gateway/skill/`, `app/gateway/conversation/`, `app/gateway/plan/`)
+# Design 11: Skills, Session & Auto Plan (`internal/gateway/skill/`, `internal/gateway/conversation/`, `internal/gateway/plan/`)
 
 **Status:** done
 
@@ -6,7 +6,7 @@ The skills registry, both routers, the catalog sync, the dashboard's read and sy
 
 ### Skill Layout
 
-A folder under `DATA_DIR/skills/<id>/`; the six core skills ship embedded in the binary (`app/gateway/skill/builtin/`). An operator folder with the same id replaces the embedded one.
+A folder under `DATA_DIR/skills/<id>/`; the six core skills ship embedded in the binary (`internal/gateway/skill/builtin/`). An operator folder with the same id replaces the embedded one.
 
 | File | Content |
 |---|---|
@@ -22,7 +22,7 @@ The core prompts are the reference's own where it has a skill: caveman, ponytail
 
 ### Packages
 
-`app/gateway/skill` holds the registry (`manifest.go`, `registry.go`), the scorer (`scorer.go`), the two routers (`local.go`, `ecc.go`), the injector and `Apply` (`skill.go`), the settings projection (`setting.go`), config fields (`config.go`), declarative rules (`rule.go`), the Studio's folder operations (`studio.go`) and the catalog sync (`sync_ecc.go`). `app/git` is the only package that starts a process (`clone.go`), and it downloads a tarball when git is missing (`github.go`).
+`internal/gateway/skill` holds the registry (`manifest.go`, `registry.go`), the scorer (`scorer.go`), the two routers (`local.go`, `ecc.go`), the injector and `Apply` (`skill.go`), the settings projection (`setting.go`), config fields (`config.go`), declarative rules (`rule.go`), the Studio's folder operations (`studio.go`) and the catalog sync (`sync_ecc.go`). `internal/git` is the only package that starts a process (`clone.go`), and it downloads a tarball when git is missing (`github.go`).
 
 The scorer is our own copy, not a shared package. `tests/imports_test.go` forbids a sub-package from importing a sibling, and the only shared home would be a parent with one consumer (divergence 400).
 
@@ -41,9 +41,9 @@ The matched skills are stored on the usage row as ids only (`skills`), never the
 
 ### Catalog Sync (`skills:sync`, `/api/skills/sync`)
 
-Two entry points, both admin actions: `rllmx artisan skills:sync --source <folder|https-url> [--tag main] [--force]` and `POST /api/skills/sync`. A body that names no source takes the official catalog (`skill.ECCSource`, branch `skill.ECCBranch`), which the route always adds to the git allowlist; a source it does name must be https and on the `skillSources` allowlist. A local folder is the command line's business. Never at start-up, from a client request or from a skill's content.
+Two entry points, both admin actions: `rllmx skills:sync --source <folder|https-url> [--tag main] [--force]` and `POST /api/skills/sync`. A body that names no source takes the official catalog (`skill.ECCSource`, branch `skill.ECCBranch`), which the route always adds to the git allowlist; a source it does name must be https and on the `skillSources` allowlist. A local folder is the command line's business. Never at start-up, from a client request or from a skill's content.
 
-A remote source is cloned through `app/git`; when git is missing or refuses, the GitHub tarball is fetched over the guarded client. The clone is bounded at 60 s and 64 MiB, checked while it runs (divergence 403), is made beside the skills folder, and follows no redirect.
+A remote source is cloned through `internal/git`; when git is missing or refuses, the GitHub tarball is fetched over the guarded client. The clone is bounded at 60 s and 64 MiB, checked while it runs (divergence 403), is made beside the skills folder, and follows no redirect.
 
 A skill folder is read through a root, so a link out of it is refused (divergence 420), and a catalog skill never replaces another of the same id (divergence 423). One sync runs at a time; the route answers 503 when one is in flight.
 
@@ -96,7 +96,7 @@ The id is derived from the name: lower case, letters and digits kept, a space or
 
 `/dashboard/skills` groups the installed skills (prompt skills, hook rules, imported catalog, the operator's own), each with its switch, the routing mode and one control per `config_schema` field, and marks a folder this build cannot rewrite. A switch in the list header turns every skill off at once (D433): it stops the local and catalog routers and the rule hooks, and the response-cache key is empty while it is off. The Studio dialog loads `GET /api/skills/{id}`, writes a prompt for a `system-prompt` skill or rule rows for the two request hooks, and never sends a script or an install command. The catalog sync card is one button plus the replace switch, and says how many skills it counted. The auto-plan card lives on the Token Savers page, keeps its switch in the header and writes the nine `autoPlan*` keys with the plan reader's own bounds.
 
-### Session Id (`app/gateway/conversation/`, built)
+### Session Id (`internal/gateway/conversation/`, built)
 
 `Store.Resolve` returns the id a request belongs to. First match wins; every candidate is trimmed and dropped above 256 characters.
 
@@ -116,11 +116,11 @@ A made-up id is a random UUID plus the time in milliseconds, and it expires afte
 - Codex's `session_id` carries `Bound`, the keyed hash, never the client's value.
 - `translate.SessionOf` reads the session out of a user id.
 
-**Session cache** (`app/gateway/conversation/skills.go`, built). An in-memory LRU of 2000 conversations lasting four hours, keyed by the caller's API key and the `X-Session-Id` or `Session-Id` header. It holds the router-prefixed skill ids already injected and a failover count, never prompt or message text.
+**Session cache** (`internal/gateway/conversation/skills.go`, built). An in-memory LRU of 2000 conversations lasting four hours, keyed by the caller's API key and the `X-Session-Id` or `Session-Id` header. It holds the router-prefixed skill ids already injected and a failover count, never prompt or message text.
 
 On a repeat turn a matched skill becomes the reference's one-line reminder instead of its full prompt. "Always" skills are never reminded. After a turn moves to another account, later turns of that conversation carry the failover notice. A request with no session header keeps no state. Session state is not part of the response-cache key (divergence 410).
 
-### Model Auto-Switcher (`app/gateway/switcher/`, built)
+### Model Auto-Switcher (`internal/gateway/switcher/`, built)
 
 Settings: `autoSwitchEnabled` (off) and `autoSwitchRules`, at most 32 of `{model, target, limit}`. `model` and `target` are 1 to 128 characters, trimmed, and differ; each is a combo name or `provider/model`; `limit` is 1 to 100000. The settings write refuses the whole list when one rule is outside these bounds or holds another field, and the reader drops such a rule from a stored row and ignores a field an older build wrote.
 
@@ -130,11 +130,11 @@ The step runs in `call.run` after auto plan and before the target is resolved, s
 
 **Choosing a limit.** The dashboard starts a new rule at 75 requests per task, half of the 150 the measurement below pointed to; the maintainer chose the lower start so a long task moves sooner. The measurement comes from one long agentic session of 340 user prompts (2026-11-29, the main thread only, one count per API message): a median of 41 requests per prompt, 109 at the 75th percentile, 194 at the 90th, 275 at the 95th and 505 at most. A limit of 100 would have moved 26 percent of those tasks, 150 would move 16 percent and 200 would move 9. 150 would keep five tasks in six on the watched model and move the long tail; 75 moves more than the 26 percent that 100 would. It is one maintainer's usage, not a measure of anyone else's: a deployment that keeps Opus for short plan tasks wants a lower number, and the field takes 1 to 100000.
 
-### Auto Plan-Then-Code (`app/gateway/plan/`, built)
+### Auto Plan-Then-Code (`internal/gateway/plan/`, built)
 
 Settings, all in the settings row: `autoPlanEnabled`, `autoPlanMode` (`auto` or `manual`), `autoPlanComboId`, `autoCodeComboId` (an id or a name), `autoPlanComplexityThreshold` (1-10, default 6), `autoPlanSmartClassify`, `autoPlanMaxTokens` (200-4000, default 800), `autoPlanTimeoutMs` (1000-60000, default 15000) and `autoPlanShowInResponse`. The last one is stored and answered but changes nothing: the plan never travels in the answer, as in the reference.
 
-The package is `app/gateway/plan`, not `app/plan`: `gateway/pipeline` must import it, and imports run down the domains only.
+The package is `internal/gateway/plan`, not a top-level `plan`: `gateway/pipeline` must import it, and imports run down the domains only.
 
 ```mermaid
 flowchart TD
@@ -180,26 +180,26 @@ An error at any step fails open. Bypass: `x-9router-auto-plan: off`. The outcome
 
 | Feature | Reference (extended) | Package | Status |
 |---|---|---|---|
-| Freebuff provider and OAuth device login | `executors/freebuff.js`, `src/lib/oauth/providers/freebuff.js` | `app/llm/executor/freebuff.go`, `app/llm/oauth` | todo |
-| Freebuff strict model assignment | `src/sse/services/auth.js` | `app/gateway/account` | todo |
-| Health EMA, circuit breaker | `src/lib/routing/health.js` | `app/health` | diverged (breaker used in routing) |
-| Model probe | `src/lib/routing/modelProbe.js` | `app/probe` | todo |
-| Model ranking, combo suggestion | `src/lib/routing/modelRanking.js`, `/api/combos/suggest` | `app/gateway` | todo |
-| Latency SSE | `/api/health/latency-stream` | `app/health` | todo |
-| OpenRouter live model sync | `src/app/api/v1/models/route.js` | `app/gateway/catalog` | todo |
-| Skills registry (system-prompt hooks) | `src/lib/skillsRegistry.js` | `app/gateway/skill` | done (3.2) |
-| ECC auto skill router | `src/skills/autoRouter.js` | `app/gateway/skill` | done (3.2) |
-| Local skill router | `src/skills/localSkillRouter.js` | `app/gateway/skill` | done (3.2) |
-| Session LRU and continuity notice | `src/lib/session/cache.js` | `app/gateway/conversation` | done (3.3) |
-| Skills Studio | `src/app/api/skills`, dashboard skills page | `app/gateway/skill`, `web` | done (3.3): routes; the dashboard page is not built yet |
-| Auto Plan-Then-Code | `src/lib/autoPlanRouter.js` | `app/gateway/plan` | done (3.4) |
-| Model Auto-Switcher | none (the reference has no usage-based switch) | `app/gateway/switcher` | done (D473) |
+| Freebuff provider and OAuth device login | `executors/freebuff.js`, `src/lib/oauth/providers/freebuff.js` | `internal/llm/executor/freebuff.go`, `internal/llm/oauth` | todo |
+| Freebuff strict model assignment | `src/sse/services/auth.js` | `internal/gateway/account` | todo |
+| Health EMA, circuit breaker | `src/lib/routing/health.js` | `internal/gateway/health` | diverged (breaker used in routing) |
+| Model probe | `src/lib/routing/modelProbe.js` | `internal/gateway/probe` | todo |
+| Model ranking, combo suggestion | `src/lib/routing/modelRanking.js`, `/api/combos/suggest` | `internal/gateway` | todo |
+| Latency SSE | `/api/health/latency-stream` | `internal/gateway/health` | todo |
+| OpenRouter live model sync | `src/app/api/v1/models/route.js` | `internal/gateway/catalog` | todo |
+| Skills registry (system-prompt hooks) | `src/lib/skillsRegistry.js` | `internal/gateway/skill` | done (3.2) |
+| ECC auto skill router | `src/skills/autoRouter.js` | `internal/gateway/skill` | done (3.2) |
+| Local skill router | `src/skills/localSkillRouter.js` | `internal/gateway/skill` | done (3.2) |
+| Session LRU and continuity notice | `src/lib/session/cache.js` | `internal/gateway/conversation` | done (3.3) |
+| Skills Studio | `src/app/api/skills`, dashboard skills page | `internal/gateway/skill`, `web` | done (3.3): routes; the dashboard page is not built yet |
+| Auto Plan-Then-Code | `src/lib/autoPlanRouter.js` | `internal/gateway/plan` | done (3.4) |
+| Model Auto-Switcher | none (the reference has no usage-based switch) | `internal/gateway/switcher` | done (D473) |
 | Setup wizard | `src/app/setup/page.js` | `web` | todo |
 | Proxy-pool fitness | `open-sse/services/proxyPoolFitness.js`, `proxyPoolFitnessRepo.js` | none | out (no proxies) |
 | Hermes Agent memory (MEMORY.md and USER.md injected by the `hermes-toolkit` skill, `HERMES_HOME`, bypass header `x-9router-hermes-memory`) | `src/lib/plugins/hermes/memory.js` | none | out (it reads a local agent install, which a server deployment does not have; removed in 4.115) |
 | Hermes process manager, installer and Telegram bridge | `src/lib/plugins/hermes/{process,install,telegram}.js` | none | out |
 | Native autostart | `src/lib/autostart.js` | none | out |
-| Update check, self-update | `src/lib/updater`, `updateCheck.js` | `about_controller.go`, `app/platform/upgrade` | done: the check is on demand and the upgrade is an explicit act (doc 18, doc 22) |
+| Update check, self-update | `src/lib/updater`, `updateCheck.js` | `internal/server/handler/about.go`, `internal/platform/upgrade` | done: the check is on demand and the upgrade is an explicit act (doc 18, doc 22) |
 | Headroom auto-setup, watchdog | `src/lib/headroom/*` | none | out |
 
 ---
@@ -210,7 +210,7 @@ An error at any step fails open. Bypass: `x-9router-auto-plan: off`. The outcome
 - [x] Rule hooks: RE2 on bounded input; inject, reroute or set a header; deny `authorization`, `host`, `cookie`, `content-length`
 - [x] Skills Studio routes: create, edit and delete a custom skill under `DATA_DIR/skills/`
 - [x] Session cache: the LRU and the continuity notice
-- [x] `app/gateway/plan`, driven by the `autoPlan*` settings
+- [x] `internal/gateway/plan`, driven by the `autoPlan*` settings
 - **Done when:** Auto Plan's settings drive the plan-then-code flow.
 
 ---
@@ -227,7 +227,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 180 | Falls back to id derived from provider and connection | Accounts of one router do not look like one machine to the provider |
 | 200 | `os/exec` in one package, `git`, running only `git clone --depth 1 --single-branch --no-tags --branch <ref> -- <url> <dir>`; argument array; `https` URL on admin list that passes SSRF guard; minimal environment; timeout; size cap; falls back to GitHub API | Ref or URL injectable into the reference's shell string |
 | 3, 11 | No install commands; declarative rules only (3.3) | No code execution; only spawned process is allowlisted `git clone` (scope cut) |
-| 400 | The skill scorer is a copy inside `app/gateway/skill`, not a package shared with the token savers | The import rule forbids a sibling import; a shared parent would serve one consumer and would couple two packages that change separately (trade-off) |
+| 400 | The skill scorer is a copy inside `internal/gateway/skill`, not a package shared with the token savers | The import rule forbids a sibling import; a shared parent would serve one consumer and would couple two packages that change separately (trade-off) |
 | 401 | A skill's switch and mode live in the settings row (`<id>Enabled`, `<id>RoutingMode`); the manifest only supplies the default | A dashboard toggle never rewrites an imported folder, so `skills:sync` keeps a clean diff and `--force` stays meaningful |
 | 402 | The catalog sync takes an operator-named, allowlisted source; nothing is bundled or hardcoded | The reference pins an outside repository in a script; ours cannot fetch a catalog the operator did not name |
 | 403 | The clone and the tarball are bounded at 64 MiB, checked while the clone runs and cut off | A repository cannot fill the data directory before an admin notices |
@@ -285,3 +285,4 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | `/api/settings` is a fixed view, so a skill's saved config value was never read back and the control snapped to its default. | `GET /api/skills` carries each skill's stored `values`, read under the same `SettingKey` the write uses. |
 | A prompt is message text, but the Studio checked it with the header rule (`text.HasControl`), so every multi-line markdown prompt was refused while an imported one was never checked | `checkPrompt` allows a tab and a line break and refuses the rest of Cc; the manifest fields keep the stricter rule |
 | 4.78: a skill source cloned by `git` is checked and then resolved again by git itself, which leaves the rebinding window the dialer exists to close. | Accepted (A6): the source must be on the operator's exact list, and the tarball path dials through the guarded client; a repository on an attacker-controlled domain would be an operator mistake, not a client's. |
+| 4.144: a catalog sync built an HTTP client per call and left its idle sockets for 90 s. | The client closes its idle connections when the sync ends, in the handler and in the CLI path. |

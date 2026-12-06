@@ -3,7 +3,7 @@ package tests
 import (
 	"context"
 
-	"rllmx/app/store/document"
+	"github.com/dimaskiddo/rllmx/internal/store/document"
 )
 
 // Settings is a settings reader over a fixed document, for a test that needs

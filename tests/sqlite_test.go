@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	contractsdb "github.com/goravel/framework/contracts/database/db"
+	"github.com/dimaskiddo/rllmx/internal/store/sqldb"
 )
 
 type probeRow struct {
@@ -52,7 +52,7 @@ func TestTransactionRollsBackOnError(t *testing.T) {
 	if err := s.DB.Statement(`CREATE TABLE "probe" ("id" TEXT PRIMARY KEY, "data" TEXT NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	err := s.DB.Transaction(func(tx contractsdb.Tx) error {
+	err := s.DB.Transaction(func(tx sqldb.Conn) error {
 		if _, err := tx.Insert(`INSERT INTO "probe" ("id","data") VALUES (?,?)`, "x", "1"); err != nil {
 			return err
 		}
@@ -85,27 +85,29 @@ var errProbe = errors.New("probe")
 
 func TestSchemaListsTablesColumnsAndIndexes(t *testing.T) {
 	s := NewSQLite(t)
-	if err := s.Schema.Sql(`CREATE TABLE "probe" ("id" TEXT PRIMARY KEY, "data" TEXT NOT NULL)`); err != nil {
+	if err := s.DB.Sql(`CREATE TABLE "probe" ("id" TEXT PRIMARY KEY, "data" TEXT NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Schema.Sql(`CREATE INDEX "idx_probe_data" ON "probe" ("data")`); err != nil {
+	if err := s.DB.Sql(`CREATE INDEX "idx_probe_data" ON "probe" ("data")`); err != nil {
 		t.Fatal(err)
 	}
-	tables, err := s.Schema.GetTables()
-	if err != nil || len(tables) != 1 || tables[0].Name != "probe" {
-		t.Fatalf("tables = %+v, err = %v", tables, err)
+	if ok, err := s.DB.HasTable("probe"); err != nil || !ok {
+		t.Fatalf("HasTable(probe) = %v, %v", ok, err)
 	}
-	cols, err := s.Schema.GetColumns("probe")
-	if err != nil || len(cols) != 2 || cols[0].Name != "id" || cols[1].Name != "data" {
+	if ok, err := s.DB.HasTable("missing"); err != nil || ok {
+		t.Fatalf("HasTable(missing) = %v, %v", ok, err)
+	}
+	cols, err := s.DB.Columns("probe")
+	if err != nil || len(cols) != 2 || cols[0] != "id" || cols[1] != "data" {
 		t.Fatalf("columns = %+v, err = %v", cols, err)
 	}
-	idx, err := s.Schema.GetIndexes("probe")
+	idx, err := s.DB.Indexes("probe")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var found bool
 	for _, ix := range idx {
-		found = found || ix.Name == "idx_probe_data"
+		found = found || ix == "idx_probe_data"
 	}
 	if !found {
 		t.Fatalf("indexes = %+v", idx)

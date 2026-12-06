@@ -1,12 +1,12 @@
-# Design 03 — Request Pipeline (`app/gateway/pipeline/`)
+# Design 03: Request Pipeline (`internal/gateway/pipeline/`)
 
 **Status:** done
 
-Built as a library, reached by `POST /v1/chat/completions`. `app/gateway/pipeline` has no HTTP types.
+Built as a library, reached by `POST /v1/chat/completions`. `internal/gateway/pipeline` has no HTTP types.
 
 - `Pipeline.Handle(ctx, Input, Opener) Output` parses the body through the client codec, resolves the model, translates once, walks the provider's accounts, answers and enqueues exactly one usage row on every path.
 - An answer is a relayed stream, a forced stream collected into JSON, or a buffered body translated back.
-- The controller builds the `Input`, supplies the `Opener` that starts the client's stream and writes an `Output` that is not `Streamed`.
+- The handler builds the `Input`, supplies the `Opener` that starts the client's stream and writes an `Output` that is not `Streamed`.
 - The stream opens on its first frame, so an upstream that fails before sending anything still gets a plain error and the next account is tried.
 
 The per-request engine. One call walks these stages; each is a package or a function in one.
@@ -57,21 +57,21 @@ flowchart TD
 
 | Endpoint | Package | Status |
 |---|---|---|
-| `POST /v1/chat/completions` | `app/http/controllers` | done |
-| `X-Rllm-Cache` header: request `use`/`bypass`, response `hit`/`miss` | `app/gateway/pipeline`, `app/http/controllers` | done |
-| `POST /v1/messages` | `app/http/controllers` | done |
-| `POST /v1/messages/count_tokens` | `app/http/controllers`, `app/llm/translate` | done |
-| `POST /v1/responses`, `/v1/responses/compact` | `app/http/controllers` | done (compact is a plain Responses call for every provider but Codex;: a Codex call goes to the upstream `/compact` path and the JSON answer is forwarded as sent, D120) |
-| `POST /v1beta/models/{m}:generateContent`, `:streamGenerateContent` | `app/http/controllers` | done |
-| `GET /v1/models`, `/v1/models/info`, `/v1/models/{m}`, `GET /v1beta/models` | `app/http/controllers`, `app/gateway/catalog` | done |
-| `POST /v1/api/chat` (Ollama) | `app/http/controllers` | done (NDJSON by default, JSON for `stream:false` or `Accept: application/json`; D136) |
-| `POST /v1/embeddings` | `app/gateway/media` | done |
-| `POST /v1/images/generations` | `app/gateway/media` | done |
-| `POST /v1/audio/speech`, `/transcriptions`, `GET /v1/audio/voices` | `app/gateway/media` | done |
-| `POST /v1/videos/*`, `GET /v1/videos/{id}` | `app/gateway/media` | done (a web video answers the completed job and a poll of it is a 404, D317) |
-| `POST /v1/search`, `POST /v1/web/fetch` | `app/gateway/media` | done |
-| `POST /v1/systemone` | `app/gateway` | deferred (the smart strategy is built, D338; nace and v1m serve this route, design doc 8) |
-| URL rewrites (`/codex/*`, `/responses`, `/v1/v1/*`, `/systemone`; ref `next.config.mjs`) | `app/http` | done (pre-guard; non-canonical paths refused) |
+| `POST /v1/chat/completions` | `internal/server/handler` | done |
+| `X-Rllm-Cache` header: request `use`/`bypass`, response `hit`/`miss` | `internal/gateway/pipeline`, `internal/server/handler` | done |
+| `POST /v1/messages` | `internal/server/handler` | done |
+| `POST /v1/messages/count_tokens` | `internal/server/handler`, `internal/llm/translate` | done |
+| `POST /v1/responses`, `/v1/responses/compact` | `internal/server/handler` | done (compact is a plain Responses call for every provider but Codex;: a Codex call goes to the upstream `/compact` path and the JSON answer is forwarded as sent, D120) |
+| `POST /v1beta/models/{m}:generateContent`, `:streamGenerateContent` | `internal/server/handler` | done |
+| `GET /v1/models`, `/v1/models/info`, `/v1/models/{m}`, `GET /v1beta/models` | `internal/server/handler`, `internal/gateway/catalog` | done |
+| `POST /v1/api/chat` (Ollama) | `internal/server/handler` | done (NDJSON by default, JSON for `stream:false` or `Accept: application/json`; D136) |
+| `POST /v1/embeddings` | `internal/gateway/media` | done |
+| `POST /v1/images/generations` | `internal/gateway/media` | done |
+| `POST /v1/audio/speech`, `/transcriptions`, `GET /v1/audio/voices` | `internal/gateway/media` | done |
+| `POST /v1/videos/*`, `GET /v1/videos/{id}` | `internal/gateway/media` | done (a web video answers the completed job and a poll of it is a 404, D317) |
+| `POST /v1/search`, `POST /v1/web/fetch` | `internal/gateway/media` | done |
+| `POST /v1/systemone` | `internal/gateway` | deferred (the smart strategy is built, D338; nace and v1m serve this route, design doc 8) |
+| URL rewrites (`/codex/*`, `/responses`, `/v1/v1/*`, `/systemone`; ref `next.config.mjs`) | `internal/server` | done (pre-guard; non-canonical paths refused) |
 
 ---
 
@@ -79,31 +79,31 @@ flowchart TD
 
 | Stage | Reference | Package | Status |
 |---|---|---|---|
-| Guard (key, session, loopback) | `dashboardGuard.js`, `sse/services/auth.js` | `app/http`, `app/access/auth` | done |
-| Key access restriction | `sse/services/keyAccess.js` | `app/access` | done (enforced per request; D325 is retired) |
-| Session identity | `utils/sessionManager.js` | `app/gateway/conversation` | done (client-named id by reference priority, else opening assistant text, else per connection, two-hour life; `Bound` keyed hash; the pipeline reads it, once an account is chosen: the Claude user id and session header, a keyed hash for Codex's `session_id`, and the same keyed hash for Kiro's `conversationId` and CommandCode's `threadId`, D429; continuity store) |
-| Bypass (warmup, title) | `utils/bypassHandler.js` | `app/gateway/pipeline` | done |
-| Capability detection (current-turn needs: vision, pdf, audio, video) | `services/combo.js` (`detectRequiredCapabilities`) | `app/llm/translate` | done (`DetectNeeds`, `Needs.Met`; the combo order reads them) |
-| Capacity adapter (fallback pools per capability) | `services/capacityAdapter.js` | `app/gateway/combo`, `app/gateway/pipeline` | done (D337 retired; the reference's history trim for an adapter model is not built) |
-| Model resolution, aliases, nodes, inference | `services/model.js`, `sse/services/model.js` | `app/llm/routing` | done (resolver, snapshot; D80-81) |
-| Combos: fallback, round-robin, smart (System One), fusion | `services/combo.js`, `services/systemoneRouter.js` | `app/gateway` | done (D335 to D338) |
-| Empty-stream failover | `services/emptyFailover.js` | `app/llm/stream` | done |
-| Request-scoped 4xx combo advance | `services/combo.js` | `app/gateway` | done |
-| Account selection and strategies | `sse/services/auth.js` | `app/gateway/account` | done |
-| Error rules and backoff | `config/errorConfig.js`, `services/accountFallback.js` | `app/gateway/account` | done |
-| Per-model locks (`modelLock_*`) | `sse/services/auth.js` | `app/gateway/account`, `app/store/repository` | done (write and clear in `app/store/repository`, read by the selector) |
-| Token refresh: proactive, reactive, background, dedup | `services/tokenRefresh*`, `sse/services/backgroundTokenRefresh.js` | `app/llm/oauth` | done |
-| Format detection, transport, target format | `services/provider.js` | `app/gateway/pipeline` | done (endpoint decides the client format; a model's `targetFormat`, else the transport format; nodes by type and `apiType`) |
-| Native passthrough | `utils/clientDetector.js` | `app/gateway/pipeline` | done (the stream layer passes through when client and upstream formats are equal, whatever the client tool; client tool detection from headers, from an allow-listed header set (`pipeline.PickHeaders`); a Claude Code client keeps its own shape; Claude normalization in `app/llm/translate`, D142; the Codex and Gemini CLI body shapes) |
-| Claude request preparation (`prepareClaudeRequest`) | `translator/formats/claude.js` | `app/llm/translate` | done (D118) |
-| Tool-name adaptation | `utils/claudeCloaking.js` | `app/llm/translate`, `app/gateway/pipeline` | done |
-| Executor base, retry, URL fallback | `executors/base.js` | `app/llm/executor` | done; the `baseUrls` fallback (D291) (in-place retry by status, data overrides, 2 s default delay; a 401 or 403 on a login renews its token and retries once, D222 retired) |
-| Streaming: SSE parse and emit, usage, timers | `utils/stream.js`, `streamHandler.js` | `app/llm/stream` | done |
-| Forced SSE to JSON, non-stream translation | `handlers/chatCore/*` | `app/llm/stream`, `app/gateway/pipeline` | Built (`Collect` for a stream-only provider; a buffered body through the codecs) |
-| Usage save, daily aggregate, cost | `src/lib/db/repos/usageRepo.js` | `app/store/analytics`, `app/gateway/pipeline` | done (one row per request on every path with price and error class; the readers and routes serve the dashboard, design doc 16) |
-| Response cache (opt-in, per key and global, no streams or tool-call answers), with an optional similarity lookup over an exact miss | none in the references | `app/gateway/pipeline`, `app/providers` | done (lookup after resolution and before translation, store in `deliver` after the account accepted; a hit selects no account and its row is `cached` at cost 0; the semantic layer embeds the last user turn once per stored answer; D24, D148, D461) |
+| Guard (key, session, loopback) | `dashboardGuard.js`, `sse/services/auth.js` | `internal/server`, `internal/access/auth` | done |
+| Key access restriction | `sse/services/keyAccess.js` | `internal/access` | done (enforced per request; D325 is retired) |
+| Session identity | `utils/sessionManager.js` | `internal/gateway/conversation` | done (client-named id by reference priority, else opening assistant text, else per connection, two-hour life; `Bound` keyed hash; the pipeline reads it, once an account is chosen: the Claude user id and session header, a keyed hash for Codex's `session_id`, and the same keyed hash for Kiro's `conversationId` and CommandCode's `threadId`, D429; continuity store) |
+| Bypass (warmup, title) | `utils/bypassHandler.js` | `internal/gateway/pipeline` | done |
+| Capability detection (current-turn needs: vision, pdf, audio, video) | `services/combo.js` (`detectRequiredCapabilities`) | `internal/llm/translate` | done (`DetectNeeds`, `Needs.Met`; the combo order reads them) |
+| Capacity adapter (fallback pools per capability) | `services/capacityAdapter.js` | `internal/gateway/combo`, `internal/gateway/pipeline` | done (D337 retired; the reference's history trim for an adapter model is not built) |
+| Model resolution, aliases, nodes, inference | `services/model.js`, `sse/services/model.js` | `internal/llm/routing` | done (resolver, snapshot; D80-81) |
+| Combos: fallback, round-robin, smart (System One), fusion | `services/combo.js`, `services/systemoneRouter.js` | `internal/gateway` | done (D335 to D338) |
+| Empty-stream failover | `services/emptyFailover.js` | `internal/llm/stream` | done |
+| Request-scoped 4xx combo advance | `services/combo.js` | `internal/gateway` | done |
+| Account selection and strategies | `sse/services/auth.js` | `internal/gateway/account` | done |
+| Error rules and backoff | `config/errorConfig.js`, `services/accountFallback.js` | `internal/gateway/account` | done |
+| Per-model locks (`modelLock_*`) | `sse/services/auth.js` | `internal/gateway/account`, `internal/store/repository` | done (write and clear in `internal/store/repository`, read by the selector) |
+| Token refresh: proactive, reactive, background, dedup | `services/tokenRefresh*`, `sse/services/backgroundTokenRefresh.js` | `internal/llm/oauth` | done |
+| Format detection, transport, target format | `services/provider.js` | `internal/gateway/pipeline` | done (endpoint decides the client format; a model's `targetFormat`, else the transport format; nodes by type and `apiType`) |
+| Native passthrough | `utils/clientDetector.js` | `internal/gateway/pipeline` | done (the stream layer passes through when client and upstream formats are equal, whatever the client tool; client tool detection from headers, from an allow-listed header set (`pipeline.PickHeaders`); a Claude Code client keeps its own shape; Claude normalization in `internal/llm/translate`, D142; the Codex and Gemini CLI body shapes) |
+| Claude request preparation (`prepareClaudeRequest`) | `translator/formats/claude.js` | `internal/llm/translate` | done (D118) |
+| Tool-name adaptation | `utils/claudeCloaking.js` | `internal/llm/translate`, `internal/gateway/pipeline` | done |
+| Executor base, retry, URL fallback | `executors/base.js` | `internal/llm/executor` | done; the `baseUrls` fallback (D291) (in-place retry by status, data overrides, 2 s default delay; a 401 or 403 on a login renews its token and retries once, D222 retired) |
+| Streaming: SSE parse and emit, usage, timers | `utils/stream.js`, `streamHandler.js` | `internal/llm/stream` | done |
+| Forced SSE to JSON, non-stream translation | `handlers/chatCore/*` | `internal/llm/stream`, `internal/gateway/pipeline` | Built (`Collect` for a stream-only provider; a buffered body through the codecs) |
+| Usage save, daily aggregate, cost | `src/lib/db/repos/usageRepo.js` | `internal/store/analytics`, `internal/gateway/pipeline` | done (one row per request on every path with price and error class; the readers and routes serve the dashboard, design doc 16) |
+| Response cache (opt-in, per key and global, no streams or tool-call answers), with an optional similarity lookup over an exact miss | none in the references | `internal/gateway/pipeline`, `internal/providers` | done (lookup after resolution and before translation, store in `deliver` after the account accepted; a hit selects no account and its row is `cached` at cost 0; the semantic layer embeds the last user turn once per stored answer; D24, D148, D461) |
 | Request details (body dumps) | `src/lib/db/repos/requestDetailsRepo.js` | none | out |
-| Live-catalog guards: kiro, codex, cursor, kimchi, qoder (extended) | `handlers/chatCore.js` | `app/gateway/catalog` | done (`app/llm/catalog`) |
+| Live-catalog guards: kiro, codex, cursor, kimchi, qoder (extended) | `handlers/chatCore.js` | `internal/gateway/catalog` | done (`internal/llm/catalog`) |
 
 ---
 
@@ -114,7 +114,7 @@ flowchart TD
 
 - [x] Parse, resolve, target format, the account loop, the per-account core, the usage row on every path
 - [x] Request-scoped 4xx handling, per-format error bodies, HTML upstream error cleanup (a 2xx HTML page or non-stream type on a streaming call is a 502, D149)
-- [x] The `POST /v1/chat/completions` route, the controller, the lazy pipeline source in `app/providers`, bypass, image prefetch
+- [x] The `POST /v1/chat/completions` route, the handler, the lazy pipeline source in `internal/providers`, bypass, image prefetch
 - [x] `/v1/messages`, `/v1/messages/count_tokens`, `/v1/responses`, `/v1/responses/compact`, `/v1beta/models/*`, `/v1/api/chat`, the `Accept: application/json` rule, the NDJSON opener
 - [x] The model catalog routes
 - [x] The response cache
@@ -154,7 +154,7 @@ One row per lesson; the decision is what the code does because of it.
 | A warmup naming a combo or a model with no account still needs an answer, and only OpenAI and Claude bodies carry a CLI probe. | The bypass runs before model resolution and never calls upstream. |
 | The framework logs a malformed body through a package variable a test never sets, and the first bad-JSON test crashed the driver. | `tests.NewRoute` sets it. |
 | A hit must not pay for an image fetch or a body translation. | The cache lookup sits between resolution and translation, keyed on the client's own bytes. |
-| `ChatController.Serve` reads the path only to pick the writer (`NewNDJSON` for Ollama, `NewSSE` otherwise). | One controller serves five formats; the fuzz target found `..0`, which the segment check now refuses. |
-| 4.46: a context whose deadline had passed in the pacer queue, a combo settle wait, `noAccount` or `internal` wrote a 499 `client_closed`, so the router's own budget read as a client that left — a probe and the smart router included. | `call.stopped`: `DeadlineExceeded` is a 504 `timeout`; a cancel is 499, which is the one thing a client's request context carries when it closes. |
+| `handler.Chat.Serve` reads the path only to pick the writer (`NewNDJSON` for Ollama, `NewSSE` otherwise). | One handler serves five formats; the fuzz target found `..0`, which the segment check now refuses. |
+| 4.46: a context whose deadline had passed in the pacer queue, a combo settle wait, `noAccount` or `internal` wrote a 499 `client_closed`, so the router's own budget read as a client that left (a probe and the smart router included). | `call.stopped`: `DeadlineExceeded` is a 504 `timeout`; a cancel is 499, which is the one thing a client's request context carries when it closes. |
 | 4.54: a final upstream 429 reached the client with no `Retry-After`, so a caller could only guess how long a disturbance would last. | `upstreamFail` sets `Retry-After` on a retryable answer (429, 502, 503, 504) when the upstream gave a reset, whether in its body or its headers. No hint is invented: an answer with none carries none. |
 

@@ -1,12 +1,13 @@
-# Design 12 — Health, Circuit Breaker & Probe (`app/gateway/health`, `app/gateway/probe`)
+# Design 12: Health, Circuit Breaker & Probe (`internal/gateway/health`, `internal/gateway/probe`)
 
 **Status:** done
 
-**Built:** the health table and the breaker (`app/gateway/health`), routing on the breaker (combo order), the model probe with its cache and its background runner (`app/gateway/probe`, `probeRunner`), the test and suggest routes, and the latency feed. `active-providers` stays in `design doc 16` with the usage routes.
+**Built:** the health table and the breaker (`internal/gateway/health`), routing on the breaker (combo order), the model probe with its cache and its background runner (`internal/gateway/probe`, `probeRunner`), the test and suggest routes, and the latency feed. `active-providers` stays in `design doc 16` with the usage routes.
 
 | Part | Behavior |
 |---|---|
 | Health | One entry per provider id, in memory and per process: a second instance keeps its own, and a restart starts clean (design doc 24 says why this is not shared). A node's id counts as a provider. EMA latency (alpha 0.2) is updated by a success only; the success and failure counters are scaled by 0.99 once they reach 100, so the rate stays about today's |
+| Liveness | `GET /api/health` answers `{"ok":true}` without touching a store or the cache. `GET /health` answers the same plus `version` and `commit` when `HTTP_HEALTH_BUILD_INFO` is on (the default), and only `{"ok":true}` when it is off |
 | Breaker | Five failures in a row open it for 60 s. After that it is half-open: traffic goes through and the first outcome decides. A success closes it from any state; a failure while half-open starts the wait again. Half-open is derived on read, never stored, so reading health cannot change routing |
 | What counts | A failure is recorded only where the account loop moved on (`Reporter.Fail` fell back). A request-scoped 4xx, an empty answer, an expired or gated account, the live-catalog 400 and a client that left record nothing. A success is recorded where the account is accepted, with its time to first byte. A stream that opened and then broke is a failure. A cache hit records nothing |
 | Routing on it | Combo order moves a member whose provider is open to the end, after the strategy and the capability order, for `fallback`, `round-robin` and `smart`. Nothing is dropped: an open provider still answers when it is all that is left. `fusion` is not reordered, because its panel asks every member anyway. Account selection does not read it: `Select` serves one provider, so there is never another candidate to skip to (divergence 7) |
@@ -27,22 +28,22 @@
 
 | Endpoint | Package | Status |
 |---|---|---|
-| `/api/combos/suggest`, `/suggest/accept` | `app/gateway/combo`, `app/http/controllers` | done |
-| `/api/health/latency-stream` | `app/http/controllers`, `app/gateway/health` | done |
-| `/api/usage/active-providers` | `app/gateway/health`, `app/http/controllers` | done (the usage routes, `design doc 16`) |
-| `/api/providers/test-batch`, `/api/providers/{id}/test-models`, `/api/models/test` | `app/http/controllers`, `app/gateway/probe` | done (llm models only) |
-| `/api/headroom/{status,proxy}` | `app/http/controllers` | done |
-| `/api/skills`, `/api/skills/{id}`, `/api/skills/sync` | `app/gateway/skill`, `app/http/controllers` | done (the Studio's write routes are 3.3) |
-| `/api/auto-plan/settings` | `app/gateway/plan` | out: the `autoPlan*` keys travel in `/api/settings` (divergence 417) |
+| `/api/combos/suggest`, `/suggest/accept` | `internal/gateway/combo`, `internal/server/handler` | done |
+| `/api/health/latency-stream` | `internal/server/handler`, `internal/gateway/health` | done |
+| `/api/usage/active-providers` | `internal/gateway/health`, `internal/server/handler` | done (the usage routes, `design doc 16`) |
+| `/api/providers/test-batch`, `/api/providers/{id}/test-models`, `/api/models/test` | `internal/server/handler`, `internal/gateway/probe` | done (llm models only) |
+| `/api/headroom/{status,proxy}` | `internal/server/handler` | done |
+| `/api/skills`, `/api/skills/{id}`, `/api/skills/sync` | `internal/gateway/skill`, `internal/server/handler` | done (the Studio's write routes are 3.3) |
+| `/api/auto-plan/settings` | `internal/gateway/plan` | out: the `autoPlan*` keys travel in `/api/settings` (divergence 417) |
 
 ---
 
 ## Remaining work
 **Health, the breaker, the probe and the live usage route are built. Every area below is built; the auto plan's switch and its requests go through the same breaker and probe.**
 
-- [x] `app/gateway/health`: the health table, the breaker, latency and success rate
+- [x] `internal/gateway/health`: the health table, the breaker, latency and success rate
 - [x] Routing on the breaker: combo order
-- [x] `app/gateway/probe`: the model probe, its cache and the background runner
+- [x] `internal/gateway/probe`: the model probe, its cache and the background runner
 - [x] `providers/test-batch`, `providers/{id}/test-models`, `models/test` through the pipeline
 - [x] `/api/combos/suggest` and `/suggest/accept`, `/api/health/latency-stream`
 - [x] `/api/usage/active-providers` and the in-flight table with the usage routes (`design doc 16`)
@@ -82,3 +83,4 @@ One row per lesson; the decision is what the code does because of it.
 | A dashboard GET that spends is a trap for a polling UI. | Suggest reads the probe cache and never calls a provider. |
 | A feed that repeats an unchanged table every two seconds is noise on a phone. | The first frame is unconditional and later frames only on a change. |
 | A background probe with a whole model list spends a completion per model on every save, and the usage log shows it. | The queue spends three models, and a connection with nothing to ping is judged by its key. |
+| A liveness route that names the build tells a scanner which release runs, and one that does not cannot help an agent identify it. | `/api/health` stays bare; `/health` names version and commit unless `HTTP_HEALTH_BUILD_INFO` is false. |

@@ -141,27 +141,27 @@ func TestTheModuleMapNamesEveryPackageAndOnlyThose(t *testing.T) {
 
 	// Every package with Go source under a domain folder must appear, by its
 	// path or, for a domain whose row lists its members, by its name.
-	for _, domain := range []string{"access", "gateway", "llm", "platform", "protocol", "store"} {
-		entries, err := os.ReadDir(filepath.Join("..", "app", domain))
+	for _, domain := range []string{"access", "gateway", "llm", "platform", "store"} {
+		entries, err := os.ReadDir(filepath.Join("..", "internal", domain))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, e := range entries {
-			if !e.IsDir() || !hasGoSource(filepath.Join("..", "app", domain, e.Name())) {
+			if !e.IsDir() || !hasGoSource(filepath.Join("..", "internal", domain, e.Name())) {
 				continue
 			}
 			full := domain + "/" + e.Name()
 			if !strings.Contains(section, "`"+full+"`") && !strings.Contains(section, "`"+e.Name()+"`") && !domainRowLists(section, domain, e.Name()) {
-				t.Errorf("app/%s is built and the module map does not name it", full)
+				t.Errorf("internal/%s is built and the module map does not name it", full)
 			}
 		}
 	}
 	// The old "not built" claim must not come back for a package that exists.
 	if m := regexp.MustCompile("(?i)planned, not built:[^.\n]*").FindString(doc); m != "" {
 		for _, name := range regexp.MustCompile("`([a-z/]+)`").FindAllStringSubmatch(m, -1) {
-			for _, domain := range []string{"access", "gateway", "llm", "platform", "protocol", "store"} {
-				if hasGoSource(filepath.Join("..", "app", domain, name[1])) {
-					t.Errorf("ARCHITECTURE.md says %q is planned and app/%s/%s exists", name[1], domain, name[1])
+			for _, domain := range []string{"access", "gateway", "llm", "platform", "store"} {
+				if hasGoSource(filepath.Join("..", "internal", domain, name[1])) {
+					t.Errorf("ARCHITECTURE.md says %q is planned and internal/%s/%s exists", name[1], domain, name[1])
 				}
 			}
 		}
@@ -235,8 +235,8 @@ func expandCommandCell(cell string) []string {
 // with them rather than with each other.
 func TestTheCommandListsNameEveryCommandAndOnlyThose(t *testing.T) {
 	built := map[string]bool{}
-	signatures := regexp.MustCompile(`(?s)func \([^)]*\) Signature\(\) string \{\s*return "([^"]+)"`)
-	files, err := filepath.Glob(filepath.Join("..", "app", "console", "commands", "*.go"))
+	signatures := regexp.MustCompile(`Use:\s+"([^"]+)"`)
+	files, err := filepath.Glob(filepath.Join("..", "cmd", "rllmx", "*.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,13 +249,16 @@ func TestTheCommandListsNameEveryCommandAndOnlyThose(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range signatures.FindAllStringSubmatch(string(body), -1) {
+			if m[1] == "rllmx" {
+				continue
+			}
 			if cmd, ok := commandName(m[1]); ok {
 				built[cmd] = true
 			}
 		}
 	}
 	if len(built) == 0 {
-		t.Fatal("no command Signature found")
+		t.Fatal("no command Use found")
 	}
 
 	architecture, err := os.ReadFile(filepath.Join("..", "docs", "ARCHITECTURE.md"))
@@ -281,7 +284,7 @@ func TestTheCommandListsNameEveryCommandAndOnlyThose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := regexp.MustCompile("^\\| `rllmx artisan ([^`]+)`")
+	row := regexp.MustCompile("^\\| `rllmx ([^`]+)`")
 	listed := map[string]bool{}
 	for _, line := range strings.Split(string(readme), "\n") {
 		if m := row.FindStringSubmatch(line); m != nil {

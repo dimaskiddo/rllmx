@@ -1,4 +1,4 @@
-# Design 21 — API Key Limits (`app/access/`)
+# Design 21: API Key Limits (`internal/access/`)
 
 **Status:** done
 
@@ -10,18 +10,19 @@ The model list and the quota are built. The `kv` scope they read is defined in `
 | Quota | Types: requests, tokens and cost, over a day, month or all time in the server's own zone (`TZ`). Stored in the `kv` scope `rllmKeyLimits` under the key's id, so a migrated database is unchanged. Enforced on chat, media, search and fetch before dispatch; a refused call is a 429 `insufficient_quota` naming what is left and when the window resets |
 
 - Usage comes from the analytics rollups (`rollupDaily` is never pruned and answers whole days of the server's zone; a window that starts elsewhere reads the hourly rollups from its first hour, so a window that begins inside an hour counts that whole hour) plus an in-memory delta for rows still queued in the writer, held to the same rule as the rollups.
-- Checked before dispatch and before the response cache; the row is counted when it is enqueued, and the queued delta follows the stored rule: one request only for a row at 200–399, tokens and cost for every row. A request the provider never served (a row at 400 or above) does not count. A stream the client left after tokens flowed was served: its row keeps a countable status and the reason in its error class.
+- Checked before dispatch and before the response cache; the row is counted when it is enqueued, and the queued delta follows the stored rule: one request only for a row at 200-399, tokens and cost for every row. A request the provider never served (a row at 400 or above) does not count. A stream the client left after tokens flowed was served: its row keeps a countable status and the reason in its error class.
 - The limit is soft: a burst can overshoot by the requests in flight, and a queued row can be counted twice or missed for at most one flush.
+- The stored totals are reused for one second, so a client that asks its standing and the pipeline's own check in the same request read each window once. A flush of the usage writer invalidates the stored copy at once, because those rows left the queue for the store, and the queued delta is always live.
 - When analytics cannot be read, a budgeted key fails closed with a 503, class `budget_unavailable` in the row, and the failure is logged; an unavailable budget must not spend blind. A request whose context ends during the read is the client's cancel (499) or the call's own deadline (504), never a 503.
-- A client tool that asks how much it has used is answered from this budget, and a key with one has its standing on every answer (D436). `Quota.Standing` reads the largest share spent of any limited type in each window. It never reads over 100, and a key with no budget costs no usage query. `GET /api/oauth/usage` and `GET /v1/organizations/{org}/usage` answer Claude's `five_hour` (the day) and `seven_day` (the month) with `utilization` and `resets_at`; `GET /v1/usage` answers OpenCode's `usage.rolling` and `usage.monthly` with `percent` and `resetsAt`. They are client routes behind the key check. The chat controller sets `anthropic-ratelimit-unified-status` (`allowed`, or `rejected` at 100) and `-reset` (Unix seconds) before the pipeline runs, only for a key with a budget; a budget read that fails leaves the headers off and never stops the answer.
+- A client tool that asks how much it has used is answered from this budget, and a key with one has its standing on every answer (D436). `Quota.Standing` reads the largest share spent of any limited type in each window. It never reads over 100, and a key with no budget costs no usage query. `GET /api/oauth/usage` and `GET /v1/organizations/{org}/usage` answer Claude's `five_hour` (the day) and `seven_day` (the month) with `utilization` and `resets_at`; `GET /v1/usage` answers OpenCode's `usage.rolling` and `usage.monthly` with `percent` and `resetsAt`. They are client routes behind the key check. The chat handler sets `anthropic-ratelimit-unified-status` (`allowed`, or `rejected` at 100) and `-reset` (Unix seconds) before the pipeline runs, only for a key with a budget; a budget read that fails leaves the headers off and never stops the answer.
 
 ---
 
 ## Remaining work
-**Steps 2.2 and 2.3 are built.**
+Steps 2.2 and 2.3 are built.
 
-- [x] The model list filtered by the allow-list ( `app/gateway/catalog`: each entry resolved through the resolver, exact comparison); reuses that matching for the per-request check
-- [x] The allow-list is **stored** from the key API (`app/access/auth.ValidateAccess`, 200 entries of 256 characters, normalized) and read by the per-request check below
+- [x] The model list filtered by the allow-list ( `internal/gateway/catalog`: each entry resolved through the resolver, exact comparison); reuses that matching for the per-request check
+- [x] The allow-list is **stored** from the key API (`internal/access/auth.ValidateAccess`, 200 entries of 256 characters, normalized) and read by the per-request check below
 - [x] Per-key model allow-list, enforced per request before the response cache (`routing.NewAllow`; the pipeline and the catalog share it). A combo is checked by name; member re-checks land with 2.4, which is when members are expanded
 - [x] Per-key quota: request, token and cost budgets, the day, month and total windows in the server's zone, the 429 `insufficient_quota`, and the key API field that sets them
 
@@ -44,7 +45,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 
 | Finding | Decision |
 |---|---|
-| A budget must not be spent by a failed call. | The reader counts served requests (rollups minus errors) and the writer's delta counts a request only for a row at 200–399 while adding tokens and cost for every row, matching the rollup; a request the provider never served does not spend, not even while it is queued. |
+| A budget must not be spent by a failed call. | The reader counts served requests (rollups minus errors) and the writer's delta counts a request only for a row at 200-399 while adding tokens and cost for every row, matching the rollup; a request the provider never served does not spend, not even while it is queued. |
 | A row must be counted before anyone can remove it. | `Writer.enqueue` adds to the pending totals first and subtracts on a refusal; a test parks the flusher inside the flush and asserts the count is already there. |
 | A request that was paid for must spend the budget however it ended. | A client that leaves a stream after tokens flowed leaves a row at 200 with class `client_closed`; one that leaves before any token is still an error row. |
 | A budget that cannot be read fails closed. | A failed usage read answers 503 `budget_unavailable` rather than spending unbounded, and a read the request abandoned is filed as the cancel or deadline it was; the fail-closed choice was kept because a bill has no counterpart to an outage. |

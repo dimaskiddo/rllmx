@@ -4,7 +4,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"rllmx/app/store/sealer"
+	"github.com/dimaskiddo/rllmx/internal/store/sealer"
 )
 
 // DBSecret and OtherDBSecret are two different 64-hex sealing secrets for

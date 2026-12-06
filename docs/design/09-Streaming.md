@@ -1,8 +1,8 @@
-# Design 09 — Streaming (`app/llm/stream/`)
+# Design 09: Streaming (`internal/llm/stream/`)
 
 **Status:** done
 
-`app/llm/stream` is built as a library; `gateway/pipeline` calls it.
+`internal/llm/stream` is built as a library; `gateway/pipeline` calls it.
 
 | Part | Holds |
 |---|---|
@@ -12,11 +12,11 @@
 | `Collect` | Forced SSE turned into JSON |
 | The rest | `Tracker`, `AddClientBuffer` and the content-type helpers |
 
-The stream half of each format lives in `app/llm/translate` (`StreamReader`, `StreamWriter`, `Frame`). The empty-stream peek is combo failover.
+The stream half of each format lives in `internal/llm/translate` (`StreamReader`, `StreamWriter`, `Frame`). The empty-stream peek is combo failover.
 
 | Item | Behavior |
 |---|---|
-| Parse | Upstream SSE is parsed by our own reader in `app/llm/stream` (event limit 1 MiB, also over a single unterminated line; strips a BOM, accepts `\n`, `\r`, `\r\n`; joins multi-line `data`; drops comments, `id`, `retry`; a last event with no blank line still counts). Bare JSON lines (Ollama, commandcode) are not SSE events and go through `Lines`, which takes JSON objects only, with or without a leading `data:` field name. The executor labels the answer as what it carries — CommandCode's upstream sends lines under an event-stream header, so its answer is marked NDJSON. The `event:` line is kept for Claude and Responses framing. `tmaxmax/go-sse` is not a dependency here |
+| Parse | Upstream SSE is parsed by our own reader in `internal/llm/stream` (event limit 1 MiB, also over a single unterminated line; strips a BOM, accepts `\n`, `\r`, `\r\n`; joins multi-line `data`; drops comments, `id`, `retry`; a last event with no blank line still counts). Bare JSON lines (Ollama, commandcode) are not SSE events and go through `Lines`, which takes JSON objects only, with or without a leading `data:` field name. The executor labels the answer as what it carries. CommandCode's upstream sends lines under an event-stream header, so its answer is marked NDJSON. The `event:` line is kept for Claude and Responses framing. `tmaxmax/go-sse` is not a dependency here |
 | Modes | *Translate* when source and target formats differ; *passthrough* otherwise (fix ids, add `object` and `created`, drop empty `tool_calls`, drop non-JSON lines, and, for a provider whose data sets `reasoningAliasFields`, copy a string `reasoning` into `reasoning_content` without overwriting one that is there) |
 | Emit | Claude: `event: <type>` + `data:`. Responses: `event: <name>` + `data:`. Ollama clients: one JSON line each through `NewNDJSON` (divergence 219). Everything else: `data:`. `[DONE]` closes OpenAI-style streams and Responses passthrough; Claude, Gemini and Ollama clients never get one |
 | Hold for usage | Every writer holds the closing event of a turn (OpenAI finish chunk, Claude `message_delta` + `message_stop`, Responses `response.completed`, Gemini closing chunk, the Ollama `done` line) until the usage report arrives or `STREAM_USAGE_WAIT` (3 s) passes, then closes without it (divergence 217) |
@@ -31,9 +31,9 @@ The stream half of each format lives in `app/llm/translate` (`StreamReader`, `St
 | Forced SSE to JSON | `Collect` reads the whole stream through the upstream's `StreamReader` and returns one hub `Response` (text, reasoning, tool calls by index, signature, images, finish, usage); the client codec's `WriteResponse` renders it. One implementation for every upstream format |
 | Completion | `Run` returns a `Result` (raw usage, estimate flag, finish, content length, first-byte time, whether a byte reached the client, the cause, the failure status); the pipeline turns it into one usage row; `Wrote` decides whether the next account may still be tried |
 
-**Peek failover (built).** While another combo member or account can still answer, the answer is held until a frame carries content — text or a tool call — and the client's stream opens on that frame with everything held written first. Role frames, usage counts and reasoning deltas are not content: a member that reports usage or thinks and then fails moves the walk on (`design doc 4`).
+**Peek failover (built).** While another combo member or account can still answer, the answer is held until a frame carries content (text or a tool call) and the client's stream opens on that frame with everything held written first. Role frames, usage counts and reasoning deltas are not content: a member that reports usage or thinks and then fails moves the walk on (`design doc 4`).
 
-The hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or at 256 KiB of held frames, whichever comes first, and open then rather than losing the answer. A finish the upstream chose — a filtered answer included, and any stop reason in any format — releases the hold at end of stream, so a turn that ends with no text still reaches the client as the turn it is. A stream that never finished opens nothing, so it is an empty answer for the walk. A stream that opened to the client is never retried.
+The hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or at 256 KiB of held frames, whichever comes first, and open then rather than losing the answer. A finish the upstream chose (a filtered answer included, and any stop reason in any format) releases the hold at end of stream, so a turn that ends with no text still reaches the client as the turn it is. A stream that never finished opens nothing, so it is an empty answer for the walk. A stream that opened to the client is never retried.
 
 This is the only place a stream is buffered. The upstream stall timer bounds the wait
 
@@ -60,7 +60,7 @@ Partial reports merge by field-wise maximum (`translate.MergeUsage`). Cached and
 ---
 
 ## Remaining work
-**is built**: the library the pipeline calls.
+The library the pipeline calls is built.
 
 - [x] SSE and NDJSON readers, the NDJSON writer, usage capture, the client buffer, the three timers, translate and passthrough modes, forced SSE to JSON, content-type helpers
 - [x] `Run` and `Collect` wired into the pipeline, the usage row recorded, an HTML upstream page answered with a 502
@@ -85,7 +85,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 119 | Error chunk (`response.failed` for Responses clients); completion on usage or stream end | Error never an answer; no timer |
 | 191 | OpenAI, Claude, Responses: missing `stream` false, as their APIs; Gemini streams by URL action (`:streamGenerateContent`), never body; only Ollama route streams unless body says `"stream": false`, as Ollama does | Matches each vendor's documented default; bare request returns one JSON body |
 | 219 | Ollama clients stream NDJSON through `stream.NewNDJSON` | The reference sent them SSE, which an Ollama client does not parse |
-| 466 | The SSE writer arms its 60 s write deadline only around a write and clears it once the frame is flushed, and every open SSE answer writes `: keepalive` after `STREAM_KEEPALIVE` (15 s) of silence — a comment line every SSE reader ignores. NDJSON gets none. **Built** | A pending write deadline is a stream reset on Go's HTTP/2 server even with nothing to write, so a chat that was merely thinking was cut at 60 s and recorded as a client leaving; the reference has no write deadline and no comment, so the same silence ends at the client's or proxy's own timeout. A request with no member and no account left to fail over to opens on the first quiet tick instead, so the client receives a byte it can hold on to |
+| 466 | The SSE writer arms its 60 s write deadline only around a write and clears it once the frame is flushed, and every open SSE answer writes `: keepalive` after `STREAM_KEEPALIVE` (15 s) of silence: a comment line every SSE reader ignores. NDJSON gets none. **Built** | A pending write deadline is a stream reset on Go's HTTP/2 server even with nothing to write, so a chat that was merely thinking was cut at 60 s and recorded as a client leaving; the reference has no write deadline and no comment, so the same silence ends at the client's or proxy's own timeout. A request with no member and no account left to fail over to opens on the first quiet tick instead, so the client receives a byte it can hold on to |
 | 149 | HTML on any call, or type neither stream nor JSON on streaming one: 502 `upstream_5xx`, client's error shape, page title (no markup); account not locked, answer clears no lock; JSON, missing type pass as before | Client sees failing status instead of 200 carrying an error; gateway page says nothing about the credential |
 
 ---

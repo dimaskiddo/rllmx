@@ -33,7 +33,7 @@ func ledgerSection(t *testing.T) string {
 // wrote proves nothing about the fix.
 func TestEveryTestCitedInTheLedgerExists(t *testing.T) {
 	names := map[string]bool{}
-	roots := []string{"../app", "../tests", "../bootstrap", "../config", "../routes", "../pkg"}
+	roots := []string{"../cmd", "../internal", "../tests", "../pkg"}
 	for _, root := range roots {
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") {
@@ -72,12 +72,18 @@ func TestTheEnvironmentDocumentsMatchTheCode(t *testing.T) {
 		return string(raw)
 	}
 	code := map[string]bool{}
-	configs, _ := filepath.Glob("../config/*.go")
-	for _, p := range configs {
+	loaders, _ := filepath.Glob("../internal/platform/settings/*.go")
+	readCall := regexp.MustCompile(`(?:\.String|\.Int|\.Lookup|text|number|port|duration|switchOf|strictBool|cronOr)\(\s*(?:env,\s*)?"([A-Z][A-Z0-9_]+)"`)
+	oauthID := regexp.MustCompile(`"(OAUTH_[A-Z0-9_]+)"`)
+	for _, p := range loaders {
 		if strings.HasSuffix(p, "_test.go") {
 			continue
 		}
-		for _, m := range regexp.MustCompile(`(?:config\.Env|envPath)\("([A-Z][A-Z0-9_]+)"`).FindAllStringSubmatch(read(p), -1) {
+		body := read(p)
+		for _, m := range readCall.FindAllStringSubmatch(body, -1) {
+			code[m[1]] = true
+		}
+		for _, m := range oauthID.FindAllStringSubmatch(body, -1) {
 			code[m[1]] = true
 		}
 	}
@@ -96,8 +102,13 @@ func TestTheEnvironmentDocumentsMatchTheCode(t *testing.T) {
 			doc[m[1]] = true
 		}
 	}
+	// A retired name is read only to tell an operator it does nothing now.
+	retired := map[string]bool{"SCHEDULED_CRON_VACUUM": true, "LOG_CHANNEL": true}
 	var problems []string
 	for name := range code {
+		if retired[name] {
+			continue
+		}
 		if !example[name] {
 			problems = append(problems, "config reads "+name+", .env.example lacks it")
 		}
@@ -106,6 +117,9 @@ func TestTheEnvironmentDocumentsMatchTheCode(t *testing.T) {
 		}
 	}
 	for name := range example {
+		if retired[name] {
+			continue
+		}
 		if !code[name] {
 			problems = append(problems, ".env.example lists "+name+", config never reads it")
 		}

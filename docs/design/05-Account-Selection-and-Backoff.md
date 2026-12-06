@@ -1,8 +1,8 @@
-# Design 05 — Account Selection, Error Rules & Backoff (`app/gateway/account/`)
+# Design 05: Account Selection, Error Rules & Backoff (`internal/gateway/account/`)
 
 **Status:** done
 
-Built: `app/gateway/account` (the selector, the error rules, the backoff arithmetic and the reporter) over the `modelLock_*` fields `app/store/repository` writes and clears. Called by the account loop in `app/gateway/pipeline`. The selector, rules and reporter below describe what is built.
+Built: `internal/gateway/account` (the selector, the error rules, the backoff arithmetic and the reporter) over the `modelLock_*` fields `internal/store/repository` writes and clears. Called by the account loop in `internal/gateway/pipeline`. The selector, rules and reporter below describe what is built.
 
 ### Selection (`Selector.Select`)
 
@@ -14,6 +14,8 @@ Serialized per provider by a mutex, so the usage counters it writes cannot race 
 - connections whose `testStatus` is `expired`, a refresh token refused for good (divergence 212);
 - for Codex, connections whose own `providerSpecificData.enabledModels` is non-empty and lacks the requested model;
 - connections **locked** for the model: `modelLock_<model>` or `modelLock___all` is a time in the future (an unreadable or null lock is no lock; a lock ending exactly now has ended).
+
+The list is one snapshot of the active rows, kept for a second (`internal/store/repository`). A write through the store drops it at once, so a lock this instance records is seen by its next pick; another instance's write on a shared Postgres is seen within that second.
 
 **Strategy:** `providerStrategies[provider].fallbackStrategy`, then, while `routingEnabled` is on, `settings.fallbackStrategy`, then `fill-first`; an unknown name is `fill-first`. With `routingEnabled` off a provider that names no strategy runs `fill-first` and the global strategy is ignored. Settings are read through a 5 s snapshot. The settings write accepts that object shape, or the bare strategy word the selector reads the same way, and keeps any other key inside a provider's entry. Only `fill-first` and `round-robin` are accepted (`account.KnownStrategy`); the combo words are not provider strategies.
 
@@ -30,7 +32,7 @@ Serialized per provider by a mutex, so the usage counters it writes cannot race 
 
 The circuit breaker is not here either, and never can be: it is per provider while `Select` serves one provider, so there is no second candidate to skip to. Combo ordering moves an open provider's members last instead (`design doc 12`).
 
-**The Antigravity quota gate is built.** A request carries `Request.Hold`, which names a connection spent for a model and the moment it frees. Such a connection counts as locked until then, and `AllLockedError` reports the earliest lock or hold. The selector reads memory only; `app/gateway/account` does not import `app/llm/quota`.
+**The Antigravity quota gate is built.** A request carries `Request.Hold`, which names a connection spent for a model and the moment it frees. Such a connection counts as locked until then, and `AllLockedError` reports the earliest lock or hold. The selector reads memory only; `internal/gateway/account` does not import `internal/llm/quota`.
 
 ### Error Classification (`account.Classify`)
 
@@ -69,7 +71,7 @@ flowchart TD
     F --> G[Later success: ClearLocks]
 ```
 
-- Lock values are ISO-8601 UTC strings with milliseconds in the connection's JSON `data`. `lastError` is cut to 200 characters. The error text is stored for the dashboard and logged at WARN for the operator — shortened, scrubbed by the redacting channel, with provider, model, connection, status and, when a lock is written, the cooldown. A refusal of the request itself gets its own line and writes no lock.
+- Lock values are ISO-8601 UTC strings with milliseconds in the connection's JSON `data`. `lastError` is cut to 200 characters. The error text is stored for the dashboard and logged at WARN for the operator: shortened, scrubbed by the redacting channel, with provider, model, connection, status and, when a lock is written, the cooldown. A refusal of the request itself gets its own line and writes no lock.
 - A success (`Succeed`, `ConnectionsRepo.ClearLocks`) removes that model's lock, the account-level lock and every lock that has ended. `testStatus` returns to `active` and the error fields and `backoffLevel` reset only when no lock in the future remains.
 
 ---
@@ -77,7 +79,7 @@ flowchart TD
 ## Remaining work
 **The selector is built and the pipeline calls it.**
 
-- [x] `app/gateway/account` `Selector`: per-provider mutex, persisted counters, `Exclude`, `Prefer`
+- [x] `internal/gateway/account` `Selector`: per-provider mutex, persisted counters, `Exclude`, `Prefer`
 - [x] Error rules as data, then backoff and lock arithmetic on top of the existing `modelLock_*` fields
 - [x] `Reporter`: `Fail` and `Succeed`
 - [x] Called from the account loop
@@ -112,9 +114,12 @@ One row per lesson; the decision is what the code does because of it.
 | A 401 or a 5xx between two 429s must not restart their backoff. | Only a backoff rule raises the level; a provider-reported reset is the one thing that clears it. |
 | A slow success must not undo the failure of a faster, later request. | `Succeed` passes when the request began, and a lock written after it is left alone. |
 | 4.34: the upstream's own message was stored for the dashboard and kept out of the log, so a 429 left an operator with a status and no reason. | `Reporter.Fail` logs the shortened message at WARN, through the redacting channel, with provider, model, connection and status; a request-scoped refusal gets its own line. |
-| 4.41: a failure reported on a context the caller had already given up on wrote no lock — the transaction's first read failed at 0.064 ms — and left two lines in the log, the framework's failing `SELECT` and `recording a failed account failed`. | `serveFail` stops before the report when `ctx.Err() != nil`: a probe, the router's question or the fusion panel that ran out of its own budget locks nothing, because the caller's timeout is not the account's fault and no account is left to try. A timeout the router's own body budget ends, with the caller still waiting, is reported and locks as before. |
+| 4.41: a failure reported on a context the caller had already given up on wrote no lock (the transaction's first read failed at 0.064 ms) and left two lines in the log, the framework's failing `SELECT` and `recording a failed account failed`. | `serveFail` stops before the report when `ctx.Err() != nil`: a probe, the router's question or the fusion panel that ran out of its own budget locks nothing, because the caller's timeout is not the account's fault and no account is left to try. A timeout the router's own body budget ends, with the caller still waiting, is reported and locks as before. |
 | 4.42: the same pair still appeared when the decision to report was made while the caller was alive and its deadline passed during the write. The lock is account state, but `LockFromLevel` ran on the request context, so the caller leaving lost the lock and printed the warning. | `Reporter.Fail` and `Succeed` write on `context.WithoutCancel(ctx)` under a budget: once the decision is made, a caller that has gone neither cancels the write nor turns it into a WARN, and a wedged database cannot hold it. `serveFail` still decides whether to report at all. |
 | 4.45: a request refused for its key's budget has no account, so its usage row could not say where it would have gone, and picking one to find out would have spent that account's rotation. | `Peek` runs the same candidate filter, strategy and sticky read as `Select` with the write switched off: the answer is the connection the next real pick returns, and nothing is recorded. The refusal names it on the row at attempt 0. |
-| 4.43: `sqlite3: interrupted` still reached the log on a live write. The statement had run for 0.029 ms and the driver's progress callback reads `ctx.Err()`, so the context was already dead: the binary predated 4.42. A budget of 5 s left a second way in — the store's own busy wait is 5 s, so our deadline could fire while a statement was still queueing for the writer. | The budget is 15 s, at least twice the busy wait, and a test parses the DSN's `busy_timeout` to keep it that way. `Selector.recordUse` writes on the same detached budget: rotation state is the account's, and a use that happened must not be lost because the caller left. |
+| 4.43: `sqlite3: interrupted` still reached the log on a live write. The statement had run for 0.029 ms and the driver's progress callback reads `ctx.Err()`, so the context was already dead: the binary predated 4.42. A budget of 5 s left a second way in: the store's own busy wait is 5 s, so our deadline could fire while a statement was still queueing for the writer. | The budget is 15 s, at least twice the busy wait, and a test parses the DSN's `busy_timeout` to keep it that way. `Selector.recordUse` writes on the same detached budget: rotation state is the account's, and a use that happened must not be lost because the caller left. |
 | 4.79: an unreachable token service reached the reporter as a 502, so every account tried took a cooldown and the next requests answered "all locked" after the outage. | A transport mint failure is passed over with no report (media already did this); a refusal still reports. |
 | 4.103: Zed read the model's wire format with a writing pick and then picked again to serve, so one request spent two turns: with two accounts and a limit of 1 the upstream call always landed on the same one while the stored rotation kept advancing. | The format lookup is a `Peek`; only the serving pick records a use. A test pins each selected account's key to the usage row's connection for a custom node, and a unit test pins that the format lookup leaves every count at zero. |
+| 4.142: every pick, and every attempt of a failover loop, read, decrypted and parsed the provider's whole connection list, and every success read the row again to find out it had nothing to clear. | The active list is one snapshot kept for a second and dropped by any write through the same store; `ClearLocks` and the selector read it instead of the table. A locked account can be picked once more by another instance on a shared Postgres, which is why it is a second and not longer. |
+| 4.142: a success could clear a failure recorded in the same millisecond it began, because the stored timestamp keeps milliseconds and `ClearLocks` asked for a failure strictly after the start. On a fast in-process call the two landed in one millisecond and the model lock vanished. | `Reporter.Succeed` moves the request start back one millisecond before the comparison, so a failure written in that same millisecond survives, while an exact boundary start keeps the strict rule the repository test pins. The media test that races a slow success against a new lock runs twenty times green. |
+| 4.144: under round-robin every pick writes its rotation state, and every write dropped the one-second active-connection snapshot, so each pick reloaded and decrypted the whole list (measured: 340 µs and 451 allocations a pick, against 10 µs and 43 for fill-first). `Get` also loaded that list before falling back to a one-row read. | Not changed here: patching one row of a shared snapshot needs its own generation, and a stale `lastUsedAt` makes the rotation wrong rather than slow. The measurement is recorded so the change can be judged on a number; `Get` still reads the list first. |

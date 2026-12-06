@@ -1,5 +1,5 @@
 BUILD_CGO_ENABLED  := 0
-BUILD_TAGS         := nomsgpack
+BUILD_TAGS         := nomsgpack,sonic
 SERVICE_NAME       := rllmx
 REBASE_URL         := "github.com/dimaskiddo/rllmx"
 COMMIT_MSG         := "update improvement"
@@ -13,7 +13,7 @@ VERSION     := $(if $(VERSION_GIT),$(VERSION_GIT),dev)
 COMMIT_GIT  := $(shell git rev-parse --short HEAD 2>/dev/null)
 COMMIT      := $(if $(COMMIT_GIT),$(COMMIT_GIT),none)
 
-.PHONY: init init-dist deps deps-download deps-verify tidy release publish build docker-build run vet test test-race test-pg test-docker mutant clean-dist clean-build clean-vendor clean-cache clean commit rebase push pull
+.PHONY: init init-dist deps deps-download deps-verify tidy release publish build docker-build run fmt vet test test-race test-pg test-docker mutant clean-dist clean-build clean-vendor clean-cache clean commit rebase push pull
 
 .SILENT:
 
@@ -54,7 +54,7 @@ publish:
 build:
 	make deps
 	make init-dist
-	CGO_ENABLED=$(BUILD_CGO_ENABLED) go build -ldflags="-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)" -trimpath -a -tags $(BUILD_TAGS) -o dist/$(SERVICE_NAME) .
+	CGO_ENABLED=$(BUILD_CGO_ENABLED) go build -ldflags="-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)" -trimpath -a -tags $(BUILD_TAGS) -o dist/$(SERVICE_NAME) ./cmd/rllmx
 	echo "Build '$(SERVICE_NAME)' complete."
 
 docker-build:
@@ -62,7 +62,10 @@ docker-build:
 	echo "Docker Build '$(SERVICE_NAME)' complete."
 
 run:
-	go run -tags $(BUILD_TAGS) .
+	go run -tags $(BUILD_TAGS) ./cmd/rllmx
+
+fmt:
+	gofmt -s -w ./cmd ./internal ./pkg ./tests
 
 vet:
 	go vet -tags $(BUILD_TAGS) ./...
@@ -87,7 +90,7 @@ clean-dist:
 	rm -rf dist
 
 clean-build:
-	rm -rf storage/app storage/logs storage/framework
+	rm -rf storage
 	rm -f $(SERVICE_NAME)
 
 clean-vendor:

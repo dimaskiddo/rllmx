@@ -1,14 +1,14 @@
-# Design 16 — Usage, Pricing & Quota (`app/store/analytics/`, `app/llm/quota/`)
+# Design 16: Usage, Pricing & Quota (`internal/store/analytics/`, `internal/llm/quota/`)
 
 **Status:** done
 
-Built today: `app/store/analytics` — the usage store, writer, rollups, retention, the legacy importer and the dashboard's readers; `app/http/controllers` serves the usage routes; `app/gateway/health` holds the in-flight table; `app/llm/quota` holds the Antigravity selector gate and the per-connection readers the quota routes call.
+Built today: `internal/store/analytics` (the usage store, writer, rollups, retention, the legacy importer and the dashboard's readers); `internal/server/handler` serves the usage routes; `internal/gateway/health` holds the in-flight table; `internal/llm/quota` holds the Antigravity selector gate and the per-connection readers the quota routes call.
 
 - The pipeline enqueues one row per request on every path: price from `upstream.Table`, error class, attempt and estimate flag.
 - The writer is wired.
 - A Claude CLI bypass reply ends in one row: status 200, no provider, zero tokens.
 - The readers are built (`analytics.KeyTotals`, `Sums`, `Buckets`, `LastSeen`, `Recent`, `Providers`) and every usage route below reads them.
-- `app/llm/quota` answers 22 providers from a per-connection route, and the two refill routes spend a grant or a credit.
+- `internal/llm/quota` answers 22 providers from a per-connection route, and the two refill routes spend a grant or a credit.
 
 ### Usage
 
@@ -25,7 +25,7 @@ When a request completes, the pipeline enqueues one row to the analytics writer.
 - `byApiKey` is keyed by the key's id and shows the masked key, never the key (D362).
 - `last10Minutes`, the recent list's de-duplication and the log line's skills suffix are left out (D366).
 
-**Live.** `app/gateway/health`'s in-flight table counts every attempt from the moment an account is chosen until its answer, a stream included, is finished. The release is idempotent, so a double end cannot drive another request's count down (D364).
+**Live.** `internal/gateway/health`'s in-flight table counts every attempt from the moment an account is chosen until its answer, a stream included, is finished. The release is idempotent, so a double end cannot drive another request's count down (D364).
 
 `stats` carries `pending`, `activeRequests`, `recentRequests` and `errorProvider`; `/api/usage/active-providers` counts the providers with a request running.
 
@@ -33,9 +33,9 @@ When a request completes, the pipeline enqueues one row to the analytics writer.
 
 **Page.** `/dashboard/usage` reads the totals, the chart and the log for every role, and the live feed, the active count and the latency stream only for an admin, because the server refuses those three to a standard user. Period and tab live in the URL. The topology, the two bar charts and the breakdown table are drawn from the same stats answer, so a period switch is one read (doc 18, D427).
 
-### Metrics endpoint (`app/gateway/metrics`, `GET /metrics`; built)
+### Metrics endpoint (`internal/gateway/metrics`, `GET /metrics`; built)
 
-The analytics writer is wrapped by `metrics.Sink`, so every finished request — chat and media alike — is counted before the row is queued. The registry is in memory, holds the same tuple the rollups group by (`provider`, `model`, `connectionId`, `apiKeyId`, `endpoint`), and serves it as OpenMetrics 1.0 text from its own handler; no other module imports it.
+The analytics writer is wrapped by `metrics.Sink`, so every finished request, chat and media alike, is counted before the row is queued. The registry is in memory, holds the same tuple the rollups group by (`provider`, `model`, `connectionId`, `apiKeyId`, `endpoint`), and serves it as OpenMetrics 1.0 text from its own handler; no other module imports it.
 
 - Counters: requests (by status class and cache), tokens (five kinds), spend where the price is known, and the count with no price.
 - Histograms: request time and time to first token, per provider and model, in ten buckets.
@@ -43,9 +43,9 @@ The analytics writer is wrapped by `metrics.Sink`, so every finished request —
 - Names stay out of the counters, so a rename does not split a series.
 - At most 20000 tuples; past it a tuple keeps its provider and model and files the rest under `other`, counted in a fold family. The names themselves are capped at 2000 provider and model pairs (a pair past it is `other`), and the record is bounded as the stored row is before it is counted.
 - `METRICS_TOKEN` or `METRICS_USERNAME` plus `METRICS_PASSWORD` gates the route; with neither it is not registered (404). A refusal counts toward a limiter key of its own (`metrics:` plus the address), so a scrape neither spends nor clears the sign-in budget.
-- `docs/METRICS.md` is the operator guide — how to connect Prometheus and Grafana, every family, the query cookbook — and a test fails when the guide and the registry name different families.
+- `docs/METRICS.md` is the operator guide (how to connect Prometheus and Grafana, every family, the query cookbook), and a test fails when the guide and the registry name different families.
 
-### Pricing (`app/llm/upstream/pricing.go`, data `app/llm/upstream/data/pricing/prices.json`; built)
+### Pricing (`internal/llm/upstream/pricing.go`, data `internal/llm/upstream/data/pricing/prices.json`; built)
 
 Rates are dollars per million tokens: input, output, cached, reasoning, cache creation. A missing cached or cache-creation rate means the input rate; a missing reasoning rate means the output rate.
 
@@ -67,9 +67,9 @@ A row exists wherever a model departs from its family pattern: `claude-fable-5-2
 
 ### Quota
 
-The Antigravity limits are read by `app/llm/quota` for the selector; Gemini 4 Carbon counts toward the general Gemini pool, so its three tiers are among the models whose quota is kept.
+The Antigravity limits are read by `internal/llm/quota` for the selector; Gemini 4 Carbon counts toward the general Gemini pool, so its three tiers are among the models whose quota is kept.
 
-**Readers.** `GET /api/usage/{connectionId}` answers what is left of one connection's plan through `quota.Reader`. The reader dispatches on the provider through one table (the parity list below) and resolves the credential the way a request does: the login's token renewed first when due, else the stored key.
+**Readers.** `GET /api/usage/{connectionId}` answers what is left of one connection's plan through `quota.Reader`. The reader dispatches on the provider through one table in `quota/mux` (the parity list below) and resolves the credential the way a request does: the login's token renewed first when due, else the stored key.
 
 A connection this build cannot read answers the reference's two messages: an unsupported provider, and an auth type the provider's reader does not serve. A refusal the provider typed as a 401 or 403 is retried once after a renewal, never after matching a message (D367).
 
@@ -81,13 +81,13 @@ The key-only readers added with the 0.5.123 sync: Synthetic (`/v2/quotas`: two r
 - Every call has an 8 s deadline and a 1 MiB cap, and a whole reading 25 s, under the dashboard's 60 s write deadline (D370).
 - A failure answers the provider and its status, never the upstream body (D371).
 
-**Refills.** `POST /api/usage/{connectionId}/claude-reset` spends one of Anthropic's free grants and `GET`/`POST .../codex-reset-credits` lists and spends one of Codex's. Both are irreversible and sit behind a dashboard session. A grant id is checked against its own shape before any call, and a missing or bad one is a 400 (D378). A reading lists every grant with its label, uses left and total, pause, usable-now, start and end, the windows it clears, the next grant id and its cooldown; Codex's credit answer is read in either spelling. The page sends the next grant id and lists both providers' credits in a dialog. Every Claude OAuth call — usage, profile and reset — presents the CLI surface, `User-Agent: claude-cli/<live version> (external, cli)`, because Anthropic withholds the `cedar_ember` grants from a caller whose agent says SDK even while the quota windows answer; the version is the one the chat identity advertises, the floor when no store is wired. The Codex refill list is cached beside the reading under `<connection>/credits` and a 2xx spend drops both, so reopening the dialog does not call the provider (D463).
+**Refills.** `POST /api/usage/{connectionId}/claude-reset` spends one of Anthropic's free grants and `GET`/`POST .../codex-reset-credits` lists and spends one of Codex's. Both are irreversible and sit behind a dashboard session. A grant id is checked against its own shape before any call, and a missing or bad one is a 400 (D378). A reading lists every grant with its label, uses left and total, pause, usable-now, start and end, the windows it clears, the next grant id and its cooldown; Codex's credit answer is read in either spelling. The page sends the next grant id and lists both providers' credits in a dialog. Every Claude OAuth call (usage, profile and reset) presents the CLI surface, `User-Agent: claude-cli/<live version> (external, cli)`, because Anthropic withholds the `cedar_ember` grants from a caller whose agent says SDK even while the quota windows answer; the version is the one the chat identity advertises, the floor when no store is wired. The Codex refill list is cached beside the reading under `<connection>/credits` and a 2xx spend drops both, so reopening the dialog does not call the provider (D463).
 
 **Providers.** Read: GitHub, Gemini CLI, Antigravity (through the selector's own fetcher), Claude, Codex, Kiro, GLM, MiniMax, Kimi, DeepSeek, OpenCode, Zed, Cursor, Grok CLI, CodeBuddy, Cline, Freebuff, Groq, Ollama, Vercel AI Gateway and Command Code.
 
-MiniMax Code (signed account calls, its key configured not literal, D456), Xiaomi MiMo (the desktop session cookie, with the key path best effort) and Qoder (a personal token exchanged for a job token, cached) are read by `app/llm/quota`; nothing remains deferred there. API key quota limits are a separate feature (design doc 21).
+MiniMax Code (signed account calls, its key configured not literal, D456), Xiaomi MiMo (the desktop session cookie, with the key path best effort) and Qoder (a personal token exchanged for a job token, cached) are read by `internal/llm/quota`; nothing remains deferred there. API key quota limits are a separate feature (design doc 21).
 
-**Page.** `/dashboard/quota` lists the connections `/api/providers/client` says a reading answers for, reads one card per connection through `/api/usage/{id}`, and offers the two refill routes and the active switch behind a confirmation. The expiry dialog takes the wide size, because its Claude table carries five columns, and its Refills column names a window the way the quota table above it does — Session (5h), Weekly (7d), Weekly `<model>` (7d) — for every provider that reports one. A reading's 401 is the provider refusing the stored credential and is shown on the card, never treated as a session end. Hidden rows (`quotaVisibility`) and the bulk enable/disable actions are not offered (doc 18, D429).
+**Page.** `/dashboard/quota` lists the connections `/api/providers/client` says a reading answers for, reads one card per connection through `/api/usage/{id}`, and offers the two refill routes and the active switch behind a confirmation. The expiry dialog takes the wide size, because its Claude table carries five columns, and its Refills column names a window the way the quota table above it does for every provider that reports one: Session (5h), Weekly (7d), Weekly `<model>` (7d). A reading's 401 is the provider refusing the stored credential and is shown on the card, never treated as a session end. Hidden rows (`quotaVisibility`) and the bulk enable/disable actions are not offered (doc 18, D429).
 
 **Auto-ping.** A runner ticks once a minute; with `claudeAutoPing` or `codexAutoPing` on, an active login of that provider whose short window has passed its reset, and which it has not warmed yet, gets one tiny request through the pipeline (`System Probe`, 1 token, the registry's first chat model), pinned to the connection whose quota was read so a refusal locks that account and no other. One ping per window, a 15-minute cooldown after a failure, and the switch is read every tick. The reference's anchored slot schedule is not built (D453).
 
@@ -97,16 +97,16 @@ MiniMax Code (signed account calls, its key configured not literal, D456), Xiaom
 
 | Endpoint | Package | Status |
 |---|---|---|
-| `/api/usage/stats`, `chart`, `history`, `logs`, `request-logs`, `providers`, `active-providers`, `stream` | `app/http/controllers`, `app/store/analytics`, `app/gateway/health` | done (diverged) |
-| `/api/usage/{connectionId}`, `claude-reset`, `codex-reset-credits` | `app/llm/quota`, `app/http/controllers` | done (diverged); MiniMax Code, Xiaomi MiMo and Qoder built (4.20) |
-| `/api/providers/client` | `app/http/controllers` | done (`design doc 4`) |
+| `/api/usage/stats`, `chart`, `history`, `logs`, `request-logs`, `providers`, `active-providers`, `stream` | `internal/server/handler`, `internal/store/analytics`, `internal/gateway/health` | done (diverged) |
+| `/api/usage/{connectionId}`, `claude-reset`, `codex-reset-credits` | `internal/llm/quota`, `internal/server/handler` | done (diverged); MiniMax Code, Xiaomi MiMo and Qoder built (4.20) |
+| `/api/providers/client` | `internal/server/handler` | done (`design doc 4`) |
 | `/api/usage/request-details` | none | out (stored bodies) |
-| `/metrics` | `app/gateway/metrics`, `app/http/controllers` | done (our own; OpenMetrics text, no reference route) |
+| `/metrics` | `internal/gateway/metrics`, `internal/server/handler` | done (our own; OpenMetrics text, no reference route) |
 
 ---
 
 ## Remaining work
-**The usage rows, the readers, every usage route, the per-connection quota readers, the auto-ping runner and the keyset-paged log are built. Each row carries the savers and skills that acted, as names only, and whether its cost came from a rate.**
+The usage rows, the readers, every usage route, the per-connection quota readers, the auto-ping runner and the keyset-paged log are built. Each row carries the savers and skills that acted, as names only, and whether its cost came from a rate.
 
 A standard user's read is narrowed to the keys assigned to them inside the query (`Sums`, `Buckets`, `LastSeen`, `Recent`, `RecentServed` and `Providers` take the key list; nil means every key, an empty list means none). The in-flight counts stay admin-only because that table holds no key id (`design doc 2`). A narrowed read also leaves out every upstream account's name, email and connection id: those belong to the operator, and a user's usage is by key.
 
@@ -164,7 +164,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 453 | Auto-ping runs a one-minute tick and pings once per window after its reset, with a 15-minute failure cooldown and the registry's first chat model; the reference's anchored per-account schedule, its pinned ping models and its plan-window checks are not built | One switch per provider, one ping per window, nothing scheduled per account; a pinned model id rots, a registry model is one the account can call |
 | 434 | The log read is bounded by the page's period, seven days by default, and ordered by time rather than by row id | The reference returns the 200 newest rows with no bound, so a month-old import fills the list; ordering by id lets an imported old row outrank a newer live one |
 | 442 | The usage table folds an API key's rows into one summary row, summing its requests, tokens and cost across models and providers, and opens that row into the per-model detail (doc 18); a read a client abandoned is not logged as a failure, at the handler or at the database logger. The reference's table has one row per key, model and provider. **(built)** | One key shown as several rows made a 60-day total look like several keys, and a poll cancelled by a reload filled the log with errors that meant nothing |
-| 460 | The request log's feature line is one fixed order — RTK, CAVEMAN, PONYTAIL, ALLOW REA, WATERMARK-REMOVER, HEADROOM, then the used skills once — with upper-case ON/OFF/SKIPPED; CUSTOMPROMPT follows PONYTAIL when it acted. RTK names the filters it compacted (`RTK ON (git-diff,grep)`), says `RTK ON` when it ran with nothing, and `RTK OFF` when disabled: it has no routing mode, so it never says SKIPPED | The reference prints colon tokens in saver order with no per-skill summary and no skipped wording; a reader scanning many lines wants one order, the skills named once, and a line that can be matched to its usage row |
+| 460 | The request log's feature line is one fixed order (RTK, CAVEMAN, PONYTAIL, ALLOW REA, WATERMARK-REMOVER, HEADROOM, then the used skills once) with upper-case ON/OFF/SKIPPED; CUSTOMPROMPT follows PONYTAIL when it acted. RTK names the filters it compacted (`RTK ON (git-diff,grep)`), says `RTK ON` when it ran with nothing, and `RTK OFF` when disabled: it has no routing mode, so it never says SKIPPED | The reference prints colon tokens in saver order with no per-skill summary and no skipped wording; a reader scanning many lines wants one order, the skills named once, and a line that can be matched to its usage row |
 | 463 | The Codex refill list is cached per connection for the reading's TTL (five minutes) under `<connection>/credits`, and a 2xx spend drops both it and the reading **(built)** | The reference fetches the list on every expiry-dialog open with `cache: no-store`, so every open costs a provider call; the list is display-only and the provider rate-limits |
 | 476 | Request tracing is optional and off: each request is a tree of timed stages exported over OTLP/HTTP to a collector (`TRACE_*`, `docs/TRACING.md`), carrying route names, counts and timings and never a key, a prompt or a body; the trace context a client sent is honoured, and goes upstream only when asked and never on a request shaped to look like another client's own; the reference has no tracing **(new feature)** | A slow or failing request shows which stage and which route cost the time, without the router recording what the request said |
 
@@ -193,3 +193,5 @@ One row per lesson; the decision is what the code does because of it.
 | 4.45: the class alone read `Failed 429 key_quota`, and the account cell was a dash because the budget is checked before any account is chosen. | `statusWord` spells the two 429s out with their code, and a refusal peeks at the selector: the same pick with nothing recorded, so the row names the account the request would have reached while no rotation moves. |
 | 4.74: the metrics sink counted a record before it was bounded and kept a client-chosen provider and model as raw labels, so invented names grew the series, the histograms and the scrape without end; a scrape used the sign-in limiter's key, so a good one cleared a password guesser's failures and bad ones locked the admin's sign-in. | The sink bounds the record first; provider and model pairs are capped at 2000 (the rest `other`); a scrape's limiter key is `metrics:` plus the address. |
 | 4.98: the metrics said how many requests failed and the usage rows said how slow, and neither showed which stage of one request cost the time. | Optional OpenTelemetry tracing, off by default: a span tree over the pipeline's stages exported through the guarded client, with a fixed attribute allow-list that a test enforces (design doc 16, `docs/TRACING.md`). |
+| 4.140: 27 provider readers in one package shared 32 unexported helpers, so a second provider's change recompiled every reader and the dispatch table sat in the package that ran it. | Each provider is its own package with an exported `Read`; the shared helpers live in `quota`, and the one table is `quota/mux`, added to the wiring allow-list. The Claude grant and Codex refill actions stay on `Reader` because a handler calls them. |
+| 4.144: the usage cache key was (key, window) with no start, so for up to a second after midnight or the first of the month the last period's spend counted against the new one; the Antigravity reader read a refused token as "no quota", so the connection was never renewed; and the quota readers wrote the `Do`/`Failed`/`Answered` block and the best-effort optional call by hand. | The key carries the window's start. `Fetcher.Read` reports `ErrAuth` for a refused token while the selector's gate keeps its soft read. `Reader.GetOK` and `Reader.TryOK` own the two patterns, and a test of each converted reader pins the refusal and the optional call. |

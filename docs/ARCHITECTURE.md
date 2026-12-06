@@ -1,6 +1,6 @@
 # Router-LLM - Architecture
 
-Router-LLM is an LLM gateway in Go on Goravel Lite v1.18.0. A client sends a request in the OpenAI, Anthropic (Claude), Gemini, Responses or Ollama format. The router picks an account for the model, translates the request to the provider's format, streams the answer back in the client's format and records usage.
+Router-LLM is an LLM gateway in Go, built directly on gin, `database/sql` and a handful of the libraries listed below. A client sends a request in the OpenAI, Anthropic (Claude), Gemini, Responses or Ollama format. The router picks an account for the model, translates the request to the provider's format, streams the answer back in the client's format and records usage.
 
 It is one static binary. The only process it ever starts is `git`, for the skill sync. Configuration defaults live in `.env.example`; never guess a value. The operator reference for every variable is `docs/ENVIRONMENT.md`.
 
@@ -17,19 +17,23 @@ Per-area design and status live in `docs/design/`. `AGENTS.md` holds scope, buil
 
 ```mermaid
 graph LR
-    subgraph cmd["app/console/commands/"]
-        Main["db:*, keys:*, auth:mode, password:reset, skills:sync, upgrade, health, version"]
+    subgraph cmd["cmd/rllmx (main)"]
+        Main["*_command.go: db:*, keys:*, auth:mode, password:reset, skills:sync, upgrade, health, version, each calling internal/command"]
     end
 
-    subgraph internal["app/"]
+    subgraph internal["internal/"]
         App["providers"]
         GW["gateway/ pipeline account catalog combo conversation health media metrics plan prefetch probe saver skill switcher"]
         LLM["llm/ upstream routing translate executor oauth stream media quota zed catalog qoder"]
         ACC["access/ auth identity oidc saml sso captcha quota"]
         ST["store/ repository data importer analytics sealer dialect document lock"]
-        PROT["protocol/ sigv4 eventstream cosy keccak websocket"]
-        PLAT["platform/ cache network settings file text relevance ttl redactor logbook failure ratelimit trace upgrade"]
+        PLAT["platform/ cache conf network settings file text relevance ttl redactor logx logbook failure ratelimit trace upgrade codec"]
         API["http, routes/"]
+        BOOT["bootstrap, config, web"]
+    end
+
+    subgraph pkg["pkg/"]
+        PROT["sigv4 eventstream cosy keccak websocket"]
     end
 
     Main --> App
@@ -50,14 +54,16 @@ graph LR
 
 ## Module Map
 
-The status of a feature is not kept here: each design document's `Status` line is the one source, `ROADMAP.md` summarises it, and `docs/PARITY.md` defines the words. This table says what each package holds and who calls it, and a test (`tests/docs_test.go`) fails when a package under `app/` is missing from it.
+The status of a feature is not kept here: each design document's `Status` line is the one source, `ROADMAP.md` summarises it, and `docs/PARITY.md` defines the words. This table says what each package holds and who calls it, and a test (`tests/docs_test.go`) fails when a package under `internal/` is missing from it.
 
 | Package | Holds | Called by |
 |---|---|---|
-| `providers` | The framework boot, the bindings and the lazy sources | `bootstrap` |
-| `http`, `routes/` | The guard, the URL rewrite, the middleware stack, the controllers and the route table | `providers` |
+| `cmd/rllmx` | `main`: the version and commit, the root command, one file per command, `bootstrap.Relaunch` and the timezone data | the operating system |
+| `providers` | The wiring (`providers.App`), the lazy sources and the runners | `internal/bootstrap` |
+| `server` | The guard, the URL rewrite, the server runner and the request id; `handler` holds the route table and the gin handlers, `middleware` the global stack | `providers`, `bootstrap` |
+| `command` | The command runtime, with `db`, `account`, `skills` and `system` as its families, over the local store | `cmd/rllmx` |
 | `gateway/pipeline` | Parse, resolve, translate, the account loop, the answer and the usage row | `providers` (lazy) |
-| `gateway/catalog` | The models a caller may call, for `/v1/models` and its relatives | the models controller (lazy) |
+| `gateway/catalog` | The models a caller may call, for `/v1/models` and its relatives | the models handler (lazy) |
 | `gateway/conversation` | The session a request belongs to | `pipeline` |
 | `gateway/prefetch` | Remote image URLs turned into inline data, on a guarded client | `pipeline` |
 | `gateway/account` | Account selection, error rules, backoff and locks | `pipeline` |
@@ -74,18 +80,18 @@ The status of a feature is not kept here: each design document's `Status` line i
 | `llm/routing` | A model name turned into a provider, model or combo | `pipeline` |
 | `llm/translate` | The typed hub and the format codecs, one package per client format | `pipeline` |
 | `llm/executor` | One request to one account; the answer is returned unread | `pipeline` |
-| `llm/oauth` | Account logins and token renewal, one package per provider | the OAuth controller, `pipeline` |
+| `llm/oauth` | Account logins and token renewal, one package per provider | the OAuth handler, `pipeline` |
 | `llm/stream` | The SSE and NDJSON writers, the upstream readers, the pump and its timers | `pipeline` |
 | `llm/catalog` | The live model list a provider reports for its own account, and the guard that checks a model against it | `pipeline`, `http` |
-| `llm/quota` | Quota readers, one per provider that reports one | `http`, `providers` |
+| `llm/quota` | The quota reader, its cache, the gate and the parse helpers; `llm/quota/mux` is the one provider table | `http`, `providers` |
 | `llm/qoder` | Qoder's session and signing, which its executor and quota reader share | `llm/executor`, `llm/quota` |
 | `llm/zed` | Zed's hosted-model client and token store | `llm/oauth`, `llm/executor` |
 | `llm/media` | The media adapters, one package per family | `gateway/media` |
 | `access/*` | `auth` (sessions, password rules, the login limiter, the authenticator), `identity` (the key format and the machine id), `oidc`, `saml` and `sso` (single sign-on), `captcha` (the sign-in challenge) and `quota` (an API key's budgets) | `http` |
-| `store/*` | `repository` (the tables), `data` (the store's runner and maintenance), `analytics` (usage rows and rollups), `importer` (the 9router import), `sealer` (credential sealing), `dialect` and `document` (the stored value and JSON formats) and `lock` (the data-directory lock) | `llm`, `gateway` |
-| `protocol/*` | `sigv4`, `eventstream`, `cosy`, `keccak`, `websocket`: wire code that imports nothing in `app/` | `llm`, `store` |
-| `platform/*` | `cache`, `network`, `settings`, `file`, `text`, `relevance`, `ttl`, `redactor`, `logbook`, `failure`, `ratelimit` (upstream pacing), `trace` (the only OpenTelemetry importer) and `upgrade` (the release check and self-update) | every domain |
-| `web/` | The embedded dashboard files: the callback page, our CSS and scripts, and the vendored libraries in `static/lib/` | `http` |
+| `store/*` | `sqldb` (the connection, its transaction, row scanning and the catalog questions), `repository` (the tables), `data` (the store's runner and maintenance), `analytics` (usage rows and rollups), `importer` (the 9router import), `sealer` (credential sealing), `dialect` and `document` (the stored value and JSON formats) and `lock` (the data-directory lock) | `llm`, `gateway` |
+| `pkg/*` | `sigv4`, `eventstream`, `cosy`, `keccak`, `websocket`: wire code that imports nothing of the program | `llm`, `store` |
+| `platform/*` | `cache`, `conf` (the settings interface), `logx` (the process logger), `network`, `settings`, `file`, `text`, `relevance`, `ttl`, `redactor`, `logbook`, `failure`, `ratelimit` (upstream pacing), `trace` (the only OpenTelemetry importer), `upgrade` (the release check and self-update) and `codec` (the one JSON codec) | every domain |
+| `internal/web/` | The embedded dashboard files: the callback page, our CSS and scripts, and the vendored libraries in `static/lib/` | `http` |
 
 | Source | Why it is built lazily |
 |---|---|
@@ -103,7 +109,7 @@ The status of a feature is not kept here: each design document's `Status` line i
 
 The root `tests` package may import only packages whose own tests do not import it back, and `tests/imports_test.go` fails when it does. A helper that needs `repository` or `analytics` lives in a sub-package.
 
-`app/git` is the one deny-by-default gate for `os/exec`.
+`internal/git` is the one deny-by-default gate for `os/exec`.
 
 ---
 
@@ -119,12 +125,12 @@ The root `tests` package may import only packages whose own tests do not import 
 8. **Single-flight token refresh.** One in-flight refresh per provider and token protects rotating tokens.
 9. **Fail open for enhancements, fail closed for access.** Savers, skills and plan injection never fail a request; key checks, SSRF guards and local-only routes always do.
 10. **Declarative skill logic.** Rules instead of scripts: no code execution, bounded regex, header denylist, access re-checked.
-11. **The socket peer decides, and the dialer proves the address.** Inbound, forwarding headers count only from a trusted proxy peer. `app/http/trust.go` is the one reader of `SERVER_TRUSTED_PROXIES`, and it decides HSTS, the limiter key and the cookie's `Secure` flag. Outbound, the guard resolves a name, classifies the addresses and dials the one it checked, so a check and a dial cannot disagree. Link-local and metadata addresses are always refused.
+11. **The socket peer decides, and the dialer proves the address.** Inbound, forwarding headers count only from a trusted proxy peer. `internal/server/trust.go` is the one reader of `SERVER_TRUSTED_PROXIES`, and it decides HSTS, the limiter key and the cookie's `Secure` flag. Outbound, the guard resolves a name, classifies the addresses and dials the one it checked, so a check and a dial cannot disagree. Link-local and metadata addresses are always refused.
 12. **Read only what was verified.** The SAML verifier returns the assertion it proved, and every claim is read from that value rather than from the document it arrived in. The same rule guards the signature-wrapping attack that XML-DSig is famous for.
 13. **Embedded dashboard on vendored libraries.** Static files in the binary, the reference's API contract, and five pinned libraries (`Approved Web Assets`). No bundler, build step or runtime CDN, and a page policy with no inline or evaluated code, so Alpine runs as its CSP build. One exception: the sign-in page loads the CAPTCHA provider's script while `AUTH_CAPTCHA_PROVIDER` is set, under a `/login`-only policy that adds that provider's hosts and nothing else (`design doc 2`).
 14. **Env-only configuration.** Process environment and `.env`; runtime behavior in the settings row.
-15. **SQLite and PostgreSQL** through the Goravel `DB` and `Schema` facades (`goravel/sqlite` and `goravel/postgres`), one test suite on both. No `database/sql` handle, pool, `sqlx` wrapper or migration runner of ours; `dialect.Rebind` is the only gap filler.
-16. **`os/exec` behind one filter gate.** `app/git` is deny-by-default and the only code that builds an `exec.Cmd`: `git`, only as `clone`, with a fixed flag set, a validated ref, an `https` URL from the admin's list that passes the guard, a directory inside the data area, a minimal environment, a 60 s timeout and size caps. A test fails if any other file imports `os/exec`. Any other spawned process is out.
+15. **SQLite and PostgreSQL** through `database/sql` and one small layer of ours, `internal/store/sqldb` (sqlx for scanning, modernc's driver for SQLite, lib/pq for PostgreSQL), one test suite on both. `dialect.Rebind` is the only dialect gap; the schema is applied by the store's idempotent plan, with no migration runner.
+16. **`os/exec` behind one filter gate.** `internal/git` is deny-by-default and the only code that builds an `exec.Cmd`: `git`, only as `clone`, with a fixed flag set, a validated ref, an `https` URL from the admin's list that passes the guard, a directory inside the data area, a minimal environment, a 60 s timeout and size caps. A test fails if any other file imports `os/exec`. Any other spawned process is out.
 17. **Usage is metadata only.** One structured row per request in a separate store; no prompt, body or header is ever persisted.
 18. **The cache never breaks a request.** Every cache failure is a miss; credentials stay in process memory.
 19. **The server decides OAuth redirects.** The browser never supplies a `redirect_uri`, and every login has a single-use server-side session.
@@ -134,25 +140,58 @@ The root `tests` package may import only packages whose own tests do not import 
 
 ## Approved Modules
 
-Every module here is CGO-free, on the approved-module list above and named at the site that uses it. Anything not listed is the framework's own dependency or not approved.
+Every module here is CGO-free, on the approved-module list above and named at the site that uses it. Anything not listed is not approved.
 
 | Module | Why it exists, and why not our code |
 |---|---|
 | `tidwall/gjson`, `tidwall/sjson` | Edit a JSON `data` column in place. A map round trip reorders keys, reformats numbers and drops unknown fields, which breaks the byte-for-byte round trip the compatibility contract requires. `design doc 15` |
+| `bytedance/sonic` | The JSON encoder and decoder, behind `internal/platform/codec` and pinned to `ConfigStd`, which writes what `encoding/json` writes. It uses an amd64 or arm64 JIT and falls back to `encoding/json` itself on every other build, so a cross-build needs no tag of its own. Four files keep `encoding/json` because its decoder is load-bearing there: the request cache key reads token order, the data loader reads its own error types, and the codec package aliases the two types. The stored document's byte-exact writer runs on the codec unchanged, its golden tests passing. gin uses sonic under the `sonic` build tag, which `make build`, the tests, the Dockerfile and the release all pass. Maintainer's choice; `go mod tidy` promotes it to a direct require. |
 | `gofrs/flock` | The data-directory lock. It is released when the process dies and works on Windows, which an advisory `flock` syscall does not. `design doc 15` |
-| `subosito/gotenv` | Read key names, the size cap and the BOM check the framework's loader does not expose, so a misspelled variable is refused rather than ignored. `design doc 17` |
-| `github.com/robfig/cron/v3` | The Schedule facade's own cron parser, used in `app/platform/settings` to refuse a bad `SCHEDULED_CRON_*` before the facade logs and drops the event, and to print each job's next run at start. The parser options are copied from the facade, so both accept exactly the same expressions; validation by re-implementing cron syntax would drift from what actually runs. The framework already requires v3.0.1, so it adds nothing to the build. `design doc 15`, `design doc 17` |
-| `go-jose/go-jose/v4` | Parse an OIDC ID token and select its key from the provider's JWKS by `kid`, algorithm and use. JWS verification itself is unambiguous — the signed bytes are the raw string — but key selection is where a lenient check accepts a token signed by the provider's **encryption** key, and that is the piece worth a reviewed implementation. Every claim rule stays ours. `design doc 2` |
+| `joho/godotenv` | Read the `.env` file. Its parser refuses a malformed line instead of ignoring it, so `settings.CheckEnvFile` can still reject a misspelled variable, a BOM or an oversized file, and the file's values never reach an error message. Maintainer's choice over gotenv. `design doc 17` |
+| `github.com/robfig/cron/v3` | The scheduler and its parser, in `internal/store/data` and `internal/platform/settings` to refuse a bad `SCHEDULED_CRON_*` before it is registered, and to print each job's next run at start. Re-implementing cron syntax would drift from what actually runs. `design doc 15`, `design doc 17` |
+| `go-jose/go-jose/v4` | Parse an OIDC ID token and select its key from the provider's JWKS by `kid`, algorithm and use. JWS verification itself is unambiguous (the signed bytes are the raw string), but key selection is where a lenient check accepts a token signed by the provider's **encryption** key, and that is the piece worth a reviewed implementation. Every claim rule stays ours. `design doc 2` |
 | `russellhaering/goxmldsig` | Verify a SAML signature. Canonical XML has namespace-propagation and attribute-ordering rules that a hand-written implementation gets wrong in the *accepting* direction, which is a signature bypass rather than a rejection. The parsing, the claim checks and the reuse defence stay ours. `design doc 2` |
-| `golang.org/x/sync`, `golang.org/x/term` | Framework requirements used directly: `singleflight` for one cache load, and the hidden terminal prompt. |
-| `golang.org/x/net` (`html`, `html/charset`), `golang.org/x/text` (`unicode/norm`) | The built-in web fetch reads a page and a client's search query: `html.Parse` is an HTML5 tree builder, where a hand-written parser accepts markup a browser rejects and feeds the converter something the page never meant; `charset` turns a declared encoding into UTF-8, and `norm.NFKC` folds a query the way the reference does. Both are the framework's own requirements, so they add nothing to the build. The markdown writer stays ours, in `app/llm/media/fetch`. `design doc 13` |
-| `google.golang.org/protobuf` | Record and read the fields of Cursor's agent protocol, which is protobuf on the wire. The library is the framework's own requirement (through gRPC), and only its `encoding/protowire` field reader and writer are used: the messages, their numbers and their meaning stay ours, in `app/llm/executor/cursor`. A generated binding would need the vendor's `.proto` files, which the reference does not ship |
-| `andybalholm/brotli` | Encode an answer with Brotli, which no standard-library package does. It is pure Go and CGO-free, so the static binary and every cross-build are unchanged. Its encoder is used in `app/http/compress.go` and its decoder in that package's tests; gzip stays the standard library's, and the negotiation, the type and size rules and the wrapper are ours. `design doc 1` |
-| `google/uuid` | Version 4 ids for connections, nodes and rows (`app/store/dialect.NewID`, the node id in the nodes controller). The framework already requires it, so it adds nothing to the build; the stored id format is the 9router one, a lower-case v4 UUID. |
-| `go.opentelemetry.io/otel`, `otel/trace`, `otel/sdk`, `otel/propagation`, `otel/exporters/otlp/otlptrace/otlptracehttp`; `otel/sdk/trace/tracetest` in tests only | Optional request tracing (`TRACE_ENABLED`, off by default). The W3C trace-context format, the sampler, the batching span processor and the OTLP/HTTP protobuf encoding are a specification and a wire format, and a hand-written copy of either drifts from the collector it must talk to. The modules are the framework's own requirements, at the versions it pins (v1.44.0), so they add nothing to the build that is not already in it; only the exporter's HTTP client is ours, built through the SSRF guard. Only `app/platform/trace` imports them, and the pipeline sees a small interface. Approved by the maintainer for step 4.98. `design doc 22`, `docs/TRACING.md` |
-| `quic-go/quic-go` (`http3`) | Carry a chat upstream call over HTTP/3, for a host that advertised it, with an HTTP/2 fallback. The standard library has no QUIC client, and a hand-written one is a TLS 1.3 and flow-control implementation, not a transport wrapper. It is the framework's own requirement (through gin), is pure Go and CGO-free, and every QUIC dial still passes the guard (`app/platform/network/quic.go`). `design doc 14` |
+| `golang.org/x/sync`, `golang.org/x/term` | Used directly: `singleflight` for one cache load, and the hidden terminal prompt. |
+| `golang.org/x/net` (`html`, `html/charset`), `golang.org/x/text` (`unicode/norm`) | The built-in web fetch reads a page and a client's search query: `html.Parse` is an HTML5 tree builder, where a hand-written parser accepts markup a browser rejects and feeds the converter something the page never meant; `charset` turns a declared encoding into UTF-8, and `norm.NFKC` folds a query the way the reference does. The markdown writer stays ours, in `internal/llm/media/fetch`. `design doc 13` |
+| `google.golang.org/protobuf` | Record and read the fields of Cursor's agent protocol, which is protobuf on the wire. Only its `encoding/protowire` field reader and writer are used: the messages, their numbers and their meaning stay ours, in `internal/llm/executor/cursor`. A generated binding would need the vendor's `.proto` files, which the reference does not ship |
+| `andybalholm/brotli` | Encode an answer with Brotli, which no standard-library package does. It is pure Go and CGO-free, so the static binary and every cross-build are unchanged. Its encoder is used in `internal/server/compress.go` and its decoder in that package's tests; gzip stays the standard library's, and the negotiation, the type and size rules and the wrapper are ours. `design doc 1` |
+| `google/uuid` | Version 4 ids for connections, nodes and rows (`internal/store/dialect.NewID`, the node id in the nodes handler). The stored id format is the 9router one, a lower-case v4 UUID. |
+| `go.opentelemetry.io/otel`, `otel/trace`, `otel/sdk`, `otel/propagation`, `otel/exporters/otlp/otlptrace/otlptracehttp`; `otel/sdk/trace/tracetest` in tests only | Optional request tracing (`TRACE_ENABLED`, off by default). The W3C trace-context format, the sampler, the batching span processor and the OTLP/HTTP protobuf encoding are a specification and a wire format, and a hand-written copy of either drifts from the collector it must talk to. Only the exporter's HTTP client is ours, built through the SSRF guard. Only `internal/platform/trace` imports them, and the pipeline sees a small interface. Approved by the maintainer for step 4.98. `design doc 22`, `docs/TRACING.md` |
+| `quic-go/quic-go` (`http3`) | Carry a chat upstream call over HTTP/3, for a host that advertised it, with an HTTP/2 fallback. The standard library has no QUIC client, and a hand-written one is a TLS 1.3 and flow-control implementation, not a transport wrapper. It is pure Go and CGO-free, and every QUIC dial still passes the guard (`internal/platform/network/quic.go`). `design doc 14` |
+| `gin-gonic/gin` | The router and the handler context. It was already the engine under the framework this build replaced, at the same version (v1.12.0, built with `-tags nomsgpack,sonic`); the middleware, the guard and the streams stay ours. |
+| `jmoiron/sqlx` | Row scanning: a struct field carries a `db:"camelCase"` tag, and the store scans nullable columns, embedded structs and slices of scalars. It sits on `database/sql` and adds no query builder; every statement is ours. |
+| `modernc.org/sqlite` | SQLite without CGO. The DSN pragmas (`journal_mode`, `synchronous`, `busy_timeout`, `secure_delete`, `query_only`) are the driver's own, so the stored file stays the one the reference writes. Maintainer's choice over ncruces. |
+| `lib/pq` | PostgreSQL over `database/sql`. Arguments travel in the extended protocol as separate bound values, never pasted into the statement text, so a value cannot change the query. Maintainer's choice over pgx. |
+| `redis/go-redis/v9` | The Redis cache and the shared locks, over TLS with a private CA and a client certificate pair. A hand-written RESP client would be a protocol implementation, not a wrapper. |
+| `spf13/cobra`, `spf13/pflag` | The command line: one command per file, subcommands, flags and help. `pflag` is cobra's own flag set, read directly by `internal/command` (`Console.Option`), so a command's body and its help cannot disagree. Maintainer's choice. |
+| `go-playground/validator/v10` | The dashboard's request-body rules, with `max_bytes` and `printable` registered as our own tags. It was already in the module graph through gin, at the same version. |
+| `golang.org/x/crypto` (`bcrypt`) | The password hash, at cost 10, which is the format a migrated database carries. |
 
 The session cookie's HS256 is our own `crypto/hmac`, not a JWT module.
+
+Everything under the direct requires in `go.mod` is transitive and comes from an approved module above: `gin`'s `binding` pulls the YAML, TOML and BSON codecs, `sqlx` pulls `go-sql-driver/mysql` for its own tests, `quic-go` and `redis` pull their protocol helpers. `go mod tidy` changes nothing on that set; it drops `spf13/cast`, which nothing reads now that the configuration table is gone, and promotes `spf13/pflag` and `bytedance/sonic` to direct requires, because `internal/command` and `internal/platform/codec` read them. `go mod tidy -diff` is how to re-check the set.
+
+---
+
+## Cryptography
+
+What has to survive a quantum computer, and what is fixed by a format or a peer.
+
+| Primitive | Where | Status |
+|---|---|---|
+| TLS key exchange | `internal/server/http.go` for the listener, `internal/platform/network` for every outbound call | Go 1.26 negotiates the hybrid `X25519MLKEM768` under TLS 1.3 whenever the peer supports it. TLS 1.2 stays available so an older peer connects. Outbound calls opt in to the hybrid group with `UPSTREAM_TLS_CURVE=pq`; the default `x25519` is the DPI workaround, and the fixed-fingerprint OpenCode lane keeps it |
+| Sealed values (`enc:v1:`) | `internal/store/sealer` | AES-256-GCM with an HKDF-SHA256 key and a random nonce, so it keeps about 128-bit strength under Grover. The format is the 9router one |
+| Dashboard session | `internal/access/auth` | HMAC-SHA256, hand-written, fixed `alg`. Symmetric, so quantum-adequate. Format fixed |
+| API key checksum, machine id | `internal/access/identity` | HMAC-SHA256 and SHA-256. Symmetric, quantum-adequate, format fixed |
+| Password hash | `internal/access/auth`, `golang.org/x/crypto/bcrypt` | Bcrypt cost 10, the hash a migrated database carries |
+| OIDC ID token | `internal/access/oidc`, `go-jose` | RS256 or ES256 only, RSA keys at least 2048 bits. Peer-dictated: no post-quantum JOSE algorithm is deployed |
+| SAML assertion | `internal/access/saml`, `goxmldsig` | XML-DSig against one pinned certificate, RSA-SHA256 or ECDSA-*; SHA-1 methods and digests are refused before the library reads them. Peer-dictated |
+| Vendor signatures | Vertex service accounts, Zed, Qoder | RSA as the vendor protocol requires |
+| Release checksum | `internal/platform/upgrade` | SHA-256 against `checksums.txt` from the same release. It proves the download was not corrupted, not who published it |
+
+Two items stay open. Release signing needs a post-quantum signature scheme (ML-DSA), which the Go standard library does not ship, so it would be a new approved module; it is planned. The rest of the asymmetric use is dictated by an identity provider or a vendor protocol, and the symmetric use is already adequate.
+
+Nothing in the build turns the hybrid key exchange off: `tests/pqc_test.go` fails on a `GODEBUG`, a `//go:debug` directive or a build file that names `tlsmlkem` or `tlssecpmlkem`.
 
 ---
 
@@ -184,19 +223,20 @@ Refresh by hand: download the new tarball into an empty scratch folder, compare 
 | Locks | Hold one around memory only, never around a network call, a channel send or a callback. Read-mostly state is built whole and swapped with `atomic.Pointer`. `platform/ttl` is that pattern for a cached read: no lock to serve, one shared load, no failed load kept. |
 | Memory | The cheapest allocation is the one not made. Stream rather than buffer. Bound anything that grows from input. Preallocate when the size is known. Reuse a hot buffer with `sync.Pool`, and never pool a secret. |
 | Bodies | Read and patch with `gjson`/`sjson`: a map round trip copies, reorders and loses precision. Read an outside body with `file.ReadCapped`. Compile a regexp once, and always drain and close a response body. |
+| JSON | Encode and decode through `internal/platform/codec`, never `encoding/json` directly. The four holdout files keep it because their decoder is load-bearing: token order, its own error types, and the codec package's own aliases. A test fails a new import. |
 | Security | Validate at a trust boundary: client input, an upstream answer, a data file. Size, count, depth and charset are checked there and nowhere deeper. Randomness is `crypto/rand`, comparison is constant time, and nothing secret reaches a log. |
 | Errors | Wrap with `%w` and a lower-case message naming the operation. A sentinel belongs to a package's contract and is tested with `errors.Is`. `panic` is for a start-up mistake, never for input. |
 | Interfaces | Define one where it is used, with the methods that caller needs. Never for a single implementation, except a fake for a facade. |
-| Commands | A new Artisan command goes on `bootstrap.CommandsAllowlist` or it does not exist. Destructive framework commands stay unreachable behind that list and the `Artisan` wrapper (`design doc 15`, `design doc 23`). |
+| Commands | A new command is a file in `cmd/rllmx` that calls `internal/command`; the dispatcher runs only the commands it declares. A destructive command is one of those files and nothing else (`design doc 15`, `design doc 23`). |
 
 ### Package Layout
 
-`app/` holds six domain folders. Imports run down only, and a test fails an upward edge.
+`internal/` holds five domain folders. Imports run down only, and a test fails an upward edge.
 
 | Folder | Holds |
 |---|---|
 | `platform` | Infrastructure every other domain uses |
-| `protocol` | Wire-protocol code that imports nothing in `app/` |
+| `pkg/` | Wire-protocol code with an outside consumer, importing nothing of the program |
 | `store` | Persistence and its formats |
 | `access` | Who may call in |
 | `llm` | Talking to a model provider |
@@ -210,36 +250,31 @@ A package that outgrows about 25 files into a shared framework plus independent 
 | `executor` | One package per provider family |
 | `media` | One package per family (openai, google, github, ollama, selfhosted, imaging, codex, antigravity, tts, stt, video) |
 | `oauth` | One package per provider, with its table in `oauth/dialects` |
+| `quota` | One package per provider, with its table in `quota/mux` |
 
-Goravel owns `app/http`, `app/console`, `app/providers`, `app/facades`, `app/models`, `bootstrap`, `config`, `routes`, `database`, `tests`, `storage` and `resources`. None is reused for another purpose.
+`internal/server`, `internal/command` (the runtime and its `db`, `account`, `skills` and `system` families), `internal/providers`, `internal/rules`, `internal/bootstrap`, `internal/config`, `internal/web`, `internal/git`, `cmd/rllmx`, `tests` and `storage` sit at the top of the tree. None is reused for another purpose.
 
-A package in `pkg/` imports no `app/` package, takes no product type in its API and has an outside consumer. A package that encodes a persisted or wire format documents it beside the code, and a change to it is breaking.
+A package in `pkg/` imports no `internal/` package, takes no product type in its API and has an outside consumer. A package that encodes a persisted or wire format documents it beside the code, and a change to it is breaking.
 
-### Facades
+### Wiring
 
-Product code may use `Route`, `Http` (Gin), `Schedule`, `Cache`, `Log`, `DB`, `Schema`, `Hash`, `App`, `Artisan` and `Config`.
+`internal/bootstrap` builds the program: it loads the configuration, opens the logger, builds the typed wiring, constructs the gin server and returns the runners it starts, shutting them down in reverse start order. `internal/providers` holds the typed wiring each runner needs (the cache, the data pieces and the server), built in `New` and `NewHTTP`; `internal/config` loads the env file once into `settings.Config`, and `internal/platform/settings` owns every group, its default and its checks.
 
-| Group | Facades |
-|---|---|
-| Installed as a dependency only | `Orm`, `RateLimiter`, `Session`, `Storage`, `Validation`, `View` |
-| Not installed | `Auth`, `Crypt` (the sealed format is ours), `Queue`, `Mail`, `Event`, `Telemetry` (metrics are our own OpenMetrics text at `GET /metrics`, `docs/METRICS.md`; traces use the OpenTelemetry SDK directly, `docs/TRACING.md`) |
-| Installed, unused | `Process` |
-
-Install a facade only for a use listed here.
+A product package never constructs one of these. It takes an interface defined where it is used (the logger, the store, the cache, the clock), so a test passes a fake. The three imports a handler always has are `gin`, `internal/platform/failure` and, for a body, `internal/rules`.
 
 ---
 
 ## Terminal Commands
 
-Artisan commands live in `app/console/commands` and run against the local store.
+Each command is a file in `cmd/rllmx` that declares its cobra command and flags and calls its logic in `internal/command` (or one of its families), which runs against the local store as `rllmx <name>`.
 
-| Built | `db:backup`, `db:check`, `db:migrate`, `db:vacuum`, `db:import-config`, `db:import-analytics`, `db:export-plain`, `auth:mode`, `keys:create`, `keys:list`, `keys:revoke`, `password:reset`, `skills:sync`, `upgrade`, `health`, `version`. `tests/docs_test.go` fails when this row and the command signatures disagree |
+| Built | `db:backup`, `db:check`, `db:migrate`, `db:vacuum`, `db:import-config`, `db:import-analytics`, `db:export-plain`, `auth:mode`, `keys:create`, `keys:list`, `keys:revoke`, `password:reset`, `skills:sync`, `upgrade`, `health`, `version`. `tests/docs_test.go` fails when this row and the `Use` strings disagree |
 |---|---|
 | Tracked in | `design doc 23` |
 
 | Rule | Detail |
 |---|---|
-| Store | The read-only connection (`sqlite_ro`, `mode=ro`; `sqlite_backup` for `db:backup`) for the command, or the writer connection for the three that change data (`db:vacuum`, `db:import-config`, `db:migrate`). Only `db:migrate` runs the migrator, the same one the server runs at start; every other command is built without it and refuses a database whose schema is behind or missing. `db:migrate` may open the empty file a start-up leaves behind; a path with no file at all is refused by every command, so a mistyped `DB_DATABASE` makes no database. `db:import-analytics` refuses up front: `Store.Verify` fails with `ErrNeedsMigration` when the plan is not empty or plain secrets are still unsealed, so the import never runs against a database no process has opened yet. `db:import-config` refuses a missing or empty file and a destination whose schema plan is not empty, in the dry run as well and before it copies skills, instead of writing into a missing table. `db:check` reports the same plan problems instead of refusing. `db:backup` and `db:vacuum` look at no schema at all. A command can still leave an empty `data.sqlite` under `DATA_DIR` behind, because Goravel's boot ping opens the default connection read-write (`design doc 1`, Framework Choices) |
+| Store | The read-only connection (`sqlite_ro`, `mode=ro`; `sqlite_backup` for `db:backup`) for the command, or the writer connection for the three that change data (`db:vacuum`, `db:import-config`, `db:migrate`). `db:migrate` runs the server's own additive plan; every other command refuses a database whose schema is behind or missing. `db:migrate` may open the empty file a start-up leaves behind; a path with no file at all is refused by every command, so a mistyped `DB_DATABASE` makes no database. `db:import-analytics` refuses up front: `Store.Verify` fails with `ErrNeedsMigration` when the plan is not empty or plain secrets are still unsealed, so the import never runs against a database no process has opened yet. `db:import-config` refuses a missing or empty file and a destination whose schema plan is not empty, in the dry run as well and before it copies skills, instead of writing into a missing table. `db:check` reports the same plan problems instead of refusing. `db:backup` and `db:vacuum` look at no schema at all. A command can still leave an empty `data.sqlite` under `DATA_DIR` behind, because `config.Load` creates it when the database is inside `DATA_DIR` (`design doc 1`, Framework Choices) |
 | Terminal | Refuse without one. Passwords come from the console context's `Secret` prompt only, never flags or environment, never echoed or logged |
 | Verification | Dashboard password against the bcrypt hash, or `AUTH_INITIAL_PASSWORD` while no hash exists. Three attempts per run, 2 s pause after a wrong one, an empty answer never passes |
 | `keys:create [--name]` | Prints the key once (name up to 64 characters, no control characters). Needs the `machine-id` file the server wrote |

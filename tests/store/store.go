@@ -9,12 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	contractsschema "github.com/goravel/framework/contracts/database/schema"
-	"github.com/goravel/framework/database/migration"
-
-	"rllmx/app/store/repository"
-	"rllmx/app/store/sealer"
-	"rllmx/tests"
+	"github.com/dimaskiddo/rllmx/internal/platform/file"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
+	"github.com/dimaskiddo/rllmx/internal/store/sealer"
+	"github.com/dimaskiddo/rllmx/internal/store/sqldb"
+	"github.com/dimaskiddo/rllmx/tests"
 )
 
 // Store is a repository store with the connection under it.
@@ -30,16 +29,13 @@ func boxFor(t testing.TB, secret string) *sealer.Box {
 	return tests.Box(t, secret)
 }
 
-// Over builds a store on a connection the test opened. The migrations are
-// registered on that connection's Schema, as WithMigrations does.
+// Over builds a store on a connection the test opened.
 func Over(t testing.TB, sq *tests.Conn, secret string) *Store {
 	t.Helper()
 	d := tests.Engine()
-	sq.Schema.Register(repository.Migrations(func() contractsschema.Schema { return sq.Schema }, d))
 	s, err := repository.New(repository.Options{
-		DB: sq.DB, Schema: sq.Schema, Log: sq.Log, Box: boxFor(t, secret), Dialect: d,
+		DB: sq.DB, Log: sq.Log, Box: boxFor(t, secret), Dialect: d,
 		PGSchema: sq.PGSchema,
-		Migrate:  func() error { return migration.NewMigrator(nil, sq.Schema, "migrations").Run() },
 		// A SQLite store backs up before a change; PostgreSQL is told to use
 		// pg_dump instead, so it has no folder to name.
 		BackupDir:  sqliteBackupDir(sq),
@@ -79,7 +75,10 @@ func Migrated(t testing.TB) *Store {
 func Opener(t testing.TB) repository.Opener {
 	t.Helper()
 	return func(path, query string) (*repository.Conn, error) {
-		sq := tests.OpenSQLiteWithQuery(t, path, query)
-		return &repository.Conn{DB: sq.DB, Schema: sq.Schema, Close: sq.Close}, nil
+		db, err := sqldb.Open(sqldb.SQLite, file.URI(path)+"?"+query, 4)
+		if err != nil {
+			return nil, err
+		}
+		return &repository.Conn{DB: db, Close: db.Close}, nil
 	}
 }

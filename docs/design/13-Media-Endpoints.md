@@ -1,4 +1,4 @@
-# Design 13 — Media Endpoints (`app/gateway/`)
+# Design 13: Media Endpoints (`internal/gateway/`)
 
 **Status:** done
 
@@ -19,7 +19,7 @@ Each endpoint resolves model and account as chat does, then calls a per-provider
 
 | Slice | Scope | Status |
 |---|---|---|
-| Foundations | Media schema, index, `media/mux`, `app/gateway/media`, embeddings, non-browser images, probes, one usage row per request | done |
+| Foundations | Media schema, index, `media/mux`, `internal/gateway/media`, embeddings, non-browser images, probes, one usage row per request | done |
 | Vendor images | Stability, BFL, fal, HuggingFace, ComfyUI, SD WebUI, Runway, Cloudflare, NanoBanana, SenseNova intl, plus the codex and antigravity bridges | done |
 | Audio | TTS, STT, voice lists: `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/voices`, the two dashboard routes | done |
 | Video | `/v1/videos/generations\|edits\|extensions` and `GET /v1/videos/{id}`: xAI's shape, OpenRouter and Vertex (Veo) | done |
@@ -58,12 +58,12 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | # | What we do differently | Why it is better |
 |---|---|---|
 | 137 | Gemini audio request (`responseModalities` AUDIO or `speechConfig`) to non-Gemini target: 400; only `image/*` blobs become images | No text where speech asked |
-| 128 | Max 16 images, 20 MiB per request, 10 MiB each, duplicates fetched once; stops when cancelled **(enforced by `app/gateway/prefetch`)** | One request cannot exhaust memory |
+| 128 | Max 16 images, 20 MiB per request, 10 MiB each, duplicates fetched once; stops when cancelled **(enforced by `internal/gateway/prefetch`)** | One request cannot exhaust memory |
 | 161 | Moved to with media providers | Media providers, not chat providers (scope cut) |
 | 293 | Stability's generate request is **multipart/form-data**; the reference sends JSON, which v2beta rejects. **Built** | A request the vendor documents and accepts |
 | 294 | fal's `image_size` is an object (`{width,height}`); the reference sends the `"16:9"` string, which fal rejects. **Built** | A request the vendor documents and accepts |
 | 295 | Runway's `ratio` is a pixel ratio (`1024:1792`); the reference sends `1:1`, which Runway rejects. **Built** | A request the vendor documents and accepts |
-| 296 | An Antigravity answer with no image is an error; the reference answers 200 with an empty `b64_json`. **Built** | A success with no image is not a success |
+| 296 | An Antigravity answer with no image is an error; the reference answers 200 with an empty `b64_json`. **Built** | An empty image answer should report an error |
 | 297 | An embeddings request is bounded (2,048 inputs, 32 KiB each); the reference accepts any size. **Built** | One request cannot exhaust memory (`AGENTS.md`) |
 | 299 | The scraped and OS-spawned speech providers are out: `edge-tts` and `google-tts` screen-scrape Bing and Translate, and `local-device` runs the OS speech tool through ffmpeg. **Recorded** | Page scraping and process spawns are outside the router's rules (`design doc 11`, `design doc 22`) |
 | 300 | `aws-polly` is out: the reference has no handler for its format, so no behavior exists to copy. **Recorded** | A dead entry is not a feature |
@@ -104,7 +104,7 @@ One row per lesson; the decision is what the code does because of it.
 | The vendors' own documented request shapes must be sent. | Stability's multipart body, fal's `image_size` object and Runway's pixel ratio replace the reference's; divergence 293-296. |
 | Speech adapters must bound memory, and only a stream is not a file. | Every speech adapter reads its whole answer under the 64 MiB cap; only Gemini Live streams. |
 | A transcription upload must be read once and re-sent per account. | It is read into memory under a 25 MiB bound, so a fallback never re-reads the client. |
-| An SSRF-safe WebSocket client had to be ours. | `app/protocol/websocket` is a minimal RFC 6455 client that takes the caller's dialer and TLS settings. |
+| An SSRF-safe WebSocket client had to be ours. | `pkg/websocket` is a minimal RFC 6455 client that takes the caller's dialer and TLS settings. |
 | Codex's native image endpoint accepts one shape only. | A tool model with a plain prompt, `n=1`, `size:auto` and a png; a request with reference images goes to the native `/images/edits` endpoint with those images as data URLs and the same controls; anything else is a 400. |
 | A Free-plan account is refused before the call, from the token's own claim. | It is passed over without locking the account. |
 | A video create is a billable job, so a re-send can pay twice. | It rotates only on 401, 403 or 429, the statuses a provider raises before it starts a job; a timeout or a 5xx is returned. |
@@ -117,5 +117,5 @@ One row per lesson; the decision is what the code does because of it.
 | A web session rotates its cookie in the middle of a call. | The answer carries the fresh value and the pipeline writes it back through one store method, never through the OAuth refresher. |
 | Turnstile cannot be solved without a browser. | A demand answers a fixed word; the reference falls back to Playwright, and spawning a browser is outside this router's rules. |
 | A web video is rendered inside the create. | The create answers the completed generation, and the job route refuses with a fixed word. |
-| 4.46: a search that outran its own 15 s budget was recorded as 499 `client_closed` — the outer budget ends the context `timedOut` passes through, and the caller read any ended context as a client leaving. | `stopped` writes the row on all three paths: the caller's deadline is a 504 `timeout`, a cancel stays 499. The two 15 s budgets are kept as they are. |
+| 4.46: a search that outran its own 15 s budget was recorded as 499 `client_closed`. The outer budget ends the context `timedOut` passes through, and the caller read any ended context as a client leaving. | `stopped` writes the row on all three paths: the caller's deadline is a 504 `timeout`, a cancel stays 499. The two 15 s budgets are kept as they are. |
 | 4.78: `InlineImage` fetched a client-named source URL through the client that carries the operator's private allowance. | `FetchImage` checks the address with `network.CheckPublic` before the client is touched, as the fetch route already did (D326). |

@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"rllmx/app/gateway/pipeline"
-	"rllmx/app/gateway/plan"
-	"rllmx/app/llm/upstream"
-	"rllmx/web"
+	"github.com/dimaskiddo/rllmx/internal/gateway/pipeline"
+	"github.com/dimaskiddo/rllmx/internal/gateway/plan"
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/web"
 )
 
 const libDir = "static/lib/"
@@ -1070,7 +1070,7 @@ func TestTheRequestLogNamesABudgetRefusal(t *testing.T) {
 
 // Every class the analytics store accepts reads as words, not a class name.
 func TestEveryStoredFailureClassHasAWord(t *testing.T) {
-	raw, err := os.ReadFile("../app/store/analytics/record.go")
+	raw, err := os.ReadFile("../internal/store/analytics/record.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2074,14 +2074,14 @@ func TestTheConsoleLogPageReadsOnlyTheStream(t *testing.T) {
 	}
 }
 
-// The settings page writes the keys the controller validates. A key the page
+// The settings page writes the keys the handler validates. A key the page
 // sends but the allow list does not hold is a 400 a person finds in a browser.
 func TestTheSettingsPageWritesOnlyAllowedKeys(t *testing.T) {
-	raw, err := os.ReadFile("../app/http/controllers/settings_controller.go")
+	raw, err := os.ReadFile("../internal/server/handler/settings.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	controller := string(raw)
+	rules := string(raw)
 	js := readWeb(t, "static/js/pages/settings.js")
 	for _, key := range []string{
 		"requireLogin", "authMode", "ssoType", "oidcIssuerUrl", "oidcClientId", "oidcClientSecret",
@@ -2092,7 +2092,7 @@ func TestTheSettingsPageWritesOnlyAllowedKeys(t *testing.T) {
 		if !strings.Contains(js, key) {
 			t.Errorf("settings.js never writes %s", key)
 		}
-		if !strings.Contains(controller, `"`+key+`"`) {
+		if !strings.Contains(rules, `"`+key+`"`) {
 			t.Errorf("settingsRules does not accept %s", key)
 		}
 	}
@@ -2149,7 +2149,7 @@ func TestTheStudioOffersOnlyAcceptedHooks(t *testing.T) {
 			t.Errorf("the studio never offers the %s hook", hook)
 		}
 	}
-	manifest, err := os.ReadFile("../app/gateway/skill/manifest.go")
+	manifest, err := os.ReadFile("../internal/gateway/skill/manifest.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2305,11 +2305,11 @@ func TestTheComboListShowsTheSmallestLimits(t *testing.T) {
 // Every saver row writes a key the settings write accepts; a key outside the
 // allow list is a switch that answers 400.
 func TestTheSaverKeysAreInTheAllowList(t *testing.T) {
-	raw, err := os.ReadFile("../app/http/controllers/settings_controller.go")
+	raw, err := os.ReadFile("../internal/server/handler/settings.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	controller := string(raw)
+	rules := string(raw)
 	body := readWeb(t, "static/pages/token-saver.html")
 	for _, key := range []string{
 		"rtkEnabled", "headroomEnabled", "headroomUrl", "headroomCompressUserMessages", "headroomTimeoutMs",
@@ -2319,7 +2319,7 @@ func TestTheSaverKeysAreInTheAllowList(t *testing.T) {
 		if !strings.Contains(body, key) {
 			t.Errorf("token-saver.html never writes %s", key)
 		}
-		if !strings.Contains(controller, `"`+key+`"`) {
+		if !strings.Contains(rules, `"`+key+`"`) {
 			t.Errorf("settingsRules does not accept %s", key)
 		}
 	}
@@ -2328,11 +2328,11 @@ func TestTheSaverKeysAreInTheAllowList(t *testing.T) {
 // The skills page writes the global switch and the plan keys; a key outside the
 // allow list would answer 400.
 func TestTheSkillsPageWritesOnlyAllowedKeys(t *testing.T) {
-	raw, err := os.ReadFile("../app/http/controllers/settings_controller.go")
+	raw, err := os.ReadFile("../internal/server/handler/settings.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	controller := string(raw)
+	rules := string(raw)
 	page := readWeb(t, "static/pages/token-saver.html")
 	js := readWeb(t, "static/js/pages/skills.js")
 	for _, key := range []string{
@@ -2343,11 +2343,11 @@ func TestTheSkillsPageWritesOnlyAllowedKeys(t *testing.T) {
 		if !strings.Contains(page, "'"+key+"'") {
 			t.Errorf("token-saver.html never writes %s", key)
 		}
-		if !strings.Contains(controller, `"`+key+`"`) {
+		if !strings.Contains(rules, `"`+key+`"`) {
 			t.Errorf("settingsRules does not accept %s", key)
 		}
 	}
-	if !strings.Contains(js, "globalSkillsEnabled") || !strings.Contains(controller, `"globalSkillsEnabled"`) {
+	if !strings.Contains(js, "globalSkillsEnabled") || !strings.Contains(rules, `"globalSkillsEnabled"`) {
 		t.Error("the global skills switch is not written or not accepted")
 	}
 	for _, key := range []string{"ecc_auto_skill_routerEnabled", "ecc_auto_skill_routerConfidence", "ecc_auto_skill_routerMaxSkills",
@@ -2355,7 +2355,7 @@ func TestTheSkillsPageWritesOnlyAllowedKeys(t *testing.T) {
 		if !strings.Contains(js, key) {
 			t.Errorf("skills.js never writes %s", key)
 		}
-		if !strings.Contains(controller, `"`+key+`"`) {
+		if !strings.Contains(rules, `"`+key+`"`) {
 			t.Errorf("settingsRules does not accept %s", key)
 		}
 	}
@@ -3746,15 +3746,15 @@ func TestAKeyMustPassItsCheckBeforeItIsSaved(t *testing.T) {
 // The live feed is narrowed like the rest of the page: a standard user's frames
 // carry only their own keys.
 func TestTheUsageFeedNarrowsToTheCallersKeys(t *testing.T) {
-	body, err := os.ReadFile("../app/http/controllers/usage_stream.go")
+	body, err := os.ReadFile("../internal/server/handler/usage_stream.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(body)
-	if !strings.Contains(src, "c.scope(ctx)") {
+	if !strings.Contains(src, "h.scope(c)") {
 		t.Error("the feed never reads the caller's scope")
 	}
-	if !strings.Contains(src, "c.recent(rctx, keys)") {
+	if !strings.Contains(src, "h.recent(rctx, keys)") {
 		t.Error("the feed asks the store for every key")
 	}
 }

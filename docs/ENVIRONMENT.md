@@ -1,6 +1,6 @@
 # Router-LLM - Environment Variables
 
-Every variable this program reads, in the order [`.env.example`](../.env.example) lists them. The process environment overrides `.env`; `.env` overrides the default in `config/`. Only `APP_KEY`, `DB_ENCRYPTION_SECRET` and a dashboard password must be set.
+Every variable this program reads, in the order [`.env.example`](../.env.example) lists them. The process environment overrides `.env`; `.env` overrides the default stated in `internal/platform/settings/`. Only `DB_ENCRYPTION_SECRET` and a dashboard password must be set; `APP_KEY` is accepted and unused.
 
 A value that contains a dollar sign must be wrapped in single quotes, because `$NAME` in an unquoted or double-quoted value is expanded. Never commit `.env`.
 
@@ -10,10 +10,7 @@ A value that contains a dollar sign must be wrapped in single quotes, because `$
 
 | Variable | Default | Detail |
 |---|---|---|
-| `APP_KEY` | none, **required** | Exactly 32 characters, made with `./artisan key:generate`. The framework stops at start without it. Keep it secret and keep it the same across restarts. It is the framework's key, not the key that seals provider credentials in the database. |
-| `APP_NAME` | `Router-LLM` | Shown by `artisan about`. |
 | `APP_ENV` | `production` | `local`, `staging` or `production`. The name is written in front of every log line. |
-| `APP_DEBUG` | `false` | `true` shows more detail in the framework's own messages. Keep it `false` on any server people can reach. |
 
 ## Network
 
@@ -24,12 +21,15 @@ A value that contains a dollar sign must be wrapped in single quotes, because `$
 | `APP_URL` | empty | The address people reach the gateway at, for example `https://gw.example.com`. Set it when you sign in through OIDC or SAML from another machine; it also builds the SAML entity id. |
 | `HTTP_SERVER_READ_HEADER_TIMEOUT` | `10s` | How long a client may take to send its request headers. 1s to 5m. |
 | `HTTP_SERVER_IDLE_TIMEOUT` | `120s` | How long an idle keep-alive connection is kept. 1s to 1h. |
-| `HTTP_SERVER_SHUTDOWN_GRACE` | `30s` | How long a shutdown lets running requests finish; a second signal exits at once. 1s to 10m. There is no whole-request timeout, because a stream runs for minutes. |
+| `HTTP_SERVER_SHUTDOWN_GRACE` | `30s` | How long a shutdown lets running requests finish; a second signal exits at once. 1s to 10m. There is no whole-request timeout, because a stream runs for minutes. The usage writer then drains for up to 30 s more, so give a container runtime a stop timeout longer than both. |
 | `HTTP_COMPRESSION` | `true` | Compresses an answer worth it with Brotli or gzip, as the client asks. A stream, audio, video and an image are never compressed, and a response that already carries an encoding is left alone, so a proxy that compresses is fine. |
 | `HTTP_H2C` | `false` | `true` lets the plain, non-TLS listener speak HTTP/2, for a reverse proxy that multiplexes streams to the router. With TLS configured HTTP/2 is already on. |
+| `HTTP_HEALTH_BUILD_INFO` | `true` | `true` names the version and commit in `GET /health`. `false` answers only `{"ok":true}`, so a probe cannot fingerprint the deployment. `/api/version` keeps its own contract. |
 | `SERVER_MAX_BODY_MB` | `128` | The largest client API request body. |
 | `SERVER_TRUST_LOOPBACK` | `true` | `true` treats a request from this machine as local. Set `false` behind a tunnel or reverse proxy on this same machine (cloudflared, ngrok, `tailscale serve`, nginx), because its traffic arrives from 127.0.0.1. |
 | `SERVER_TRUSTED_PROXIES` | empty (loopback only) | Addresses or CIDR ranges, comma separated, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. |
+| `SERVER_TLS_CERT_FILE` | empty | The PEM certificate the listener serves. Set it with the key, or leave both empty. TLS normally ends at a reverse proxy. |
+| `SERVER_TLS_KEY_FILE` | empty | The PEM private key that goes with the certificate. |
 
 ## Auth
 
@@ -64,8 +64,8 @@ Both modes are built, and password login keeps working unless SSO-only mode is c
 | Variable | Default | Detail |
 |---|---|---|
 | `UPSTREAM_CONNECT_TIMEOUT` | `60s` | How long one outbound connection may take to establish and to start answering. 1s to 10m. |
-| `UPSTREAM_ALLOW_PRIVATE` | empty (public only) | Addresses, CIDR ranges or host names this program may reach when they are not public: loopback, the private ranges, carrier-grade NAT. Needed for a provider or identity provider on your own network, for example `10.0.0.0/8,idp.internal`. Link-local and the cloud metadata addresses are refused even when listed here. |
-| `UPSTREAM_TLS_CURVE` | `x25519` | The TLS key-exchange group outbound calls offer. `x25519` offers only that group, which changes the ClientHello enough for a network that resets the standard offer; `default` offers the standard list. |
+| `UPSTREAM_ALLOW_PRIVATE` | empty (public only) | Addresses, CIDR ranges or host names this program may reach when they are not public: loopback, the private ranges, carrier-grade NAT. Needed for a provider or identity provider on your own network, for example `10.0.0.0/8,idp.internal`. Link-local and the cloud metadata addresses are refused even when listed here. A Headroom address stored in the dashboard is used but its host is not added automatically: name it here too. |
+| `UPSTREAM_TLS_CURVE` | `x25519` | The TLS key-exchange group outbound calls offer. `x25519` offers only that group, which changes the ClientHello enough for a network that resets the standard offer; `pq` puts the hybrid `X25519MLKEM768` group first and keeps `x25519` behind it, for a peer that supports it; `default` offers the standard list. TLS 1.3 is used whenever the peer supports it. The free OpenCode lane keeps `x25519` whatever this says. An unreadable value keeps `x25519` and is reported once at start. |
 | `UPSTREAM_HTTP3` | `true` | Use HTTP/3 (QUIC) for an upstream host that advertised it in `Alt-Svc`, and fall back to HTTP/2 when the attempt fails before the request is written. A host that has not advertised it, any HTTP/1.1 or HTTP/2-only provider and every plain-HTTP upstream stay on TCP. `false` forces HTTP/2. |
 | `UPSTREAM_RATE_LIMIT_RPM` | `60` | Outbound calls a minute one connection may make. Requests beyond this queue until a slot frees; it is per connection, so a second account of the same provider adds its own allowance. `0` turns pacing off. |
 | `UPSTREAM_RATE_LIMIT_BURST` | `10` | Calls that may leave at once before the rate applies. At least 1. |
@@ -81,13 +81,13 @@ The permission check runs at connect time on the address actually used, redirect
 | Variable | Default | Detail |
 |---|---|---|
 | `MEDIA_VIDEO_TIMEOUT` | `120s` | How long one video create or poll may take to answer. It bounds the HTTP round trip, not the job's own rendering time. 5s to 10m. |
-| `MEDIA_SEARXNG_URL` | empty | The SearXNG instance `/v1/search` sends to, for example `http://localhost:8888/search`. Empty serves no SearXNG. |
+| `MEDIA_SEARXNG_URL` | empty | The SearXNG instance `/v1/search` sends to, for example `http://localhost:8888/search`. Empty serves no SearXNG. Its host is permitted for these calls only, so an instance on this machine or your own network needs no `UPSTREAM_ALLOW_PRIVATE` entry. |
 
 ## Token savers
 
 | Variable | Default | Detail |
 |---|---|---|
-| `SAVER_HEADROOM_URL` | empty | The Headroom compression sidecar the router calls when the headroom saver is on, for example `http://localhost:8787`. It is only a default: the settings row's `headroomUrl` wins. The router never installs or starts it. |
+| `SAVER_HEADROOM_URL` | empty | The Headroom compression sidecar the router calls when the headroom saver is on, for example `http://localhost:8787`. It is only a default: the settings row's `headroomUrl` wins. Its host is permitted for these calls only, so a sidecar on this machine or your own network needs no `UPSTREAM_ALLOW_PRIVATE` entry. An address stored from the dashboard is not added automatically. The router never installs or starts it. |
 
 ## OAuth logins
 
@@ -160,9 +160,8 @@ All logging goes through the framework's log channel, and an entry is cleaned of
 
 | Variable | Default | Detail |
 |---|---|---|
-| `LOG_CHANNEL` | `single` | Where the log goes. `single`: one file, `storage/logs/rllmx.log`, never rotated. `daily`: one file per day, `rllmx-YYYY-MM-DD.log`, the last 7 kept. `stack`: the daily channel, declared in `config/logging.go`. The file name, the text or json format and the retention are set in `config/logging.go`, not here. |
 | `LOG_OUTPUT` | `both` (`.env.example` ships `stdout`) | Where an entry goes. `file`: the log file only. `stdout`: the console only, for a terminal or a container's log collector, and no file is opened. `both`: both. |
-| `LOG_LEVEL` | `info` | The least important entry written: `debug`, `info`, `warning`, `error`, `fatal` or `panic`. `debug` can show request details, so do not leave it on in production. |
+| `LOG_LEVEL` | `info` | The least important entry written: `debug`, `info`, `warning` (or `warn`) or `error`; any other value is reported at start and `info` is used. `debug` can show request details, so do not leave it on in production. |
 
 ## Database
 
@@ -175,9 +174,10 @@ Two data sets are kept: the configuration tables (the 9router layout) and the us
 | `ANALYTICS_RETENTION_DAYS` | `90` | How long per-request usage rows are kept (1 to 36500). The daily totals are kept for good. |
 | `DB_DATABASE` | empty | The configuration database. SQLite: path of the file; empty means `DATA_DIR/db/data.sqlite`. Point it at a 9router `data.sqlite` to reuse that install, and never open the same file with 9router and Router-LLM at once. PostgreSQL: the database name. |
 | `DB_DATABASE_ANALYTICS` | empty | The usage database. SQLite: path of the file; empty means `DATA_DIR/db/analytics.sqlite`. PostgreSQL: the database name; empty means the same database as `DB_DATABASE`, in the schema `rllmx_analytics`. |
+| `DB_MAX_OPEN_CONNS` | `8` on SQLite, `32` on PostgreSQL | The size of each database pool (1 to 256). A chat request makes more than one read, so this bounds how many streams are served at once. An unreadable value uses the default and is reported once at start. |
 | `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` | empty, `5432`, empty, empty | PostgreSQL only, ignored with SQLite. |
-| `DB_SCHEMA` | `public` | Schema of the configuration tables. The usage tables always use `rllmx_analytics`. |
-| `DB_SSLMODE` | `require` | `disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`. Use `require` or stronger on any network you do not control. |
+| `DB_SCHEMA` | `public` | Schema of the configuration tables: letters, digits or underscore, not starting with a digit; a bad value stops the start. The usage tables always use `rllmx_analytics`. |
+| `DB_SSLMODE` | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`. `prefer` uses TLS when the server offers it and does not check the certificate chain; it falls back to plain text when the server offers none, so a network attacker can downgrade it. Use `verify-full` with a CA on any network you do not control. |
 
 ## Scheduler
 

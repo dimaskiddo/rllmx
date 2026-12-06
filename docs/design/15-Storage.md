@@ -1,16 +1,15 @@
-# Design 15 — Storage (`app/store/repository/`, `app/store/dialect/`, `app/store/document/`)
+# Design 15: Storage (`internal/store/repository/`, `internal/store/dialect/`, `internal/store/document/`)
 
-**Status:** unverified — built and tested on SQLite; the PostgreSQL run below is the missing evidence.
+**Status:** unverified. Built and tested on SQLite; the PostgreSQL run below is the missing evidence.
 
-Two databases, SQLite (default, 9router's format) or PostgreSQL, both reached through the `DB` facade.
+Two databases, SQLite (default, 9router's format) or PostgreSQL, both reached through `internal/store/sqldb`.
 
-| Facade | What it gives |
+| Piece | What it gives |
 |---|---|
-| `DB` | `Select`, `Insert`, `Update`, `Delete`, `Statement`, `Table`, `Transaction`, `BeginTransaction`, `Connection`, `WithContext` — the interface for every 9router table |
-| `Schema` | `HasTable`, `GetIndexes`, exact DDL (`Schema.Sql`), migration registration; columns are read through `DB` (see "No implicit DDL") |
-| `Orm` | Not used: its naming, timestamps and auto-migration are the compatibility problem |
+| `sqldb.Conn` | `Select`, `Insert`, `Delete`, `Statement`, `Exec`, `Transaction`, `WithContext`, `Close`, and the catalog questions (`HasTable`, `Columns`, `Indexes`, `Sql`), the interface for every 9router table |
+| `sqldb.Open` | `database/sql` with sqlx scanning over the ncruces SQLite driver or pgx; one pool per connection, sized by `DB_MAX_OPEN_CONNS` (8 on SQLite, 32 on PostgreSQL), idle equal to open, 1 h lifetime |
 
-No `database/sql` handle, pool, dialect layer or migration runner of ours. SQL is written once with `?` and `dialect.Rebind` rewrites it for PostgreSQL (quoted text skipped), because PostgreSQL knows only `$1, $2`. `dialect` owns the stored-value formats and `document` the byte-preserving JSON editor, so a package outside the store imports those two.
+SQL is written once with `?` and `dialect.Rebind` rewrites it for PostgreSQL (quoted text skipped), because PostgreSQL knows only `$1, $2`. `dialect` owns the stored-value formats and `document` the byte-preserving JSON editor, so a package outside the store imports those two.
 
 | Connection | Holds | Schema |
 |---|---|---|
@@ -21,25 +20,25 @@ No `database/sql` handle, pool, dialect layer or migration runner of ours. SQL i
 
 ### 15.1 Main Store
 
-SQLite at `${DATA_DIR}/db/data.sqlite` (`storage/app/db/data.sqlite`), or PostgreSQL via `DB_*`. `DB_CONNECTION` (default `sqlite`) picks the engine and must be `sqlite` or `postgres`; anything else stops the start. `config/database.go` declares `sqlite`, `sqlite_ro`, `sqlite_backup`, `sqlite_analytics`, `postgres`, `postgres_analytics`. `DB.Connection(name)` picks one; `DB_DATABASE` and `DB_DATABASE_ANALYTICS` name them.
+SQLite at `${DATA_DIR}/db/data.sqlite` (`storage/app/db/data.sqlite`), or PostgreSQL via `DB_*`. `DB_CONNECTION` (default `sqlite`) picks the engine and must be `sqlite` or `postgres`; anything else stops the start. `internal/config/database.go` declares `sqlite`, `sqlite_ro`, `sqlite_backup`, `sqlite_analytics`, `postgres`, `postgres_analytics` with their DSNs; `data.Connect(name)` opens one, and every caller owns its pool. `DB_DATABASE` and `DB_DATABASE_ANALYTICS` name them.
 
 | Backend | Driver | Notes |
 |---|---|---|
-| SQLite | `goravel/sqlite` (CGO-free, `ncruces/go-sqlite3` via GORM) | `DB_DATABASE` points at the 9router file. Pool limits come from the `pool` block. The driver sets no pragma, so the DSN carries them: `busy_timeout(5000)`, `journal_mode(WAL)`, `synchronous(NORMAL)`, `foreign_keys(ON)`, `temp_store(MEMORY)` on each connection, plus `_txlock=immediate` (every `Transaction` starts `BEGIN IMMEDIATE`). `secure_delete` differs by file: `ON` for `data.sqlite`, which holds sealed secrets, and `FAST` for `analytics.sqlite`, which holds metadata only (design doc 16): a delete zeroes content there only where doing so costs no extra write. A `PRAGMA` runs through `Statement` or `Select`; its value cannot be bound. `SQLITE_DQS 0`, so string literals use single quotes |
-| PostgreSQL | `goravel/postgres` | Same tables. JSON stays `TEXT`. Types follow the driver. Only our additive migrations create DDL; nothing auto-migrates (see "No implicit DDL") |
+| SQLite | `ncruces/go-sqlite3` (CGO-free, `database/sql`) | `DB_DATABASE` points at the 9router file. The driver sets no pragma, so the DSN carries them: `busy_timeout(5000)`, `journal_mode(WAL)`, `synchronous(NORMAL)`, `foreign_keys(ON)`, `temp_store(MEMORY)` on each connection, plus `_txlock=immediate` (every `Transaction` starts `BEGIN IMMEDIATE`). `secure_delete` differs by file: `ON` for `data.sqlite`, which holds sealed secrets, and `FAST` for `analytics.sqlite`, which holds metadata only (design doc 16): a delete zeroes content there only where doing so costs no extra write. A `PRAGMA` runs through `Statement` or `Select`; its value cannot be bound. `SQLITE_DQS 0`, so string literals use single quotes |
+| PostgreSQL | `jackc/pgx` (`database/sql`, simple query protocol) | Same tables. JSON stays `TEXT`. Types follow the driver. Only the additive plan creates DDL; nothing auto-migrates (see "No implicit DDL") |
 
 | Rule | Detail |
 |---|---|
-| Writes | A read-then-write runs in `DB.Transaction(...)`; the facade rolls back on error |
-| Raw SQL | Plain SQL with `?` (rebound for PostgreSQL) through `Select`, `Insert`, `Update`, `Delete`, `Statement`. Every table and column is quoted and named exactly as stored. `Table(name)` does not quote identifiers and struct `Insert`/`Update` drop zero values, so neither is used on shared tables. A row struct tags every selected column `db:"camelCase"`: outside a transaction the scanner ignores an untagged column, inside one it fails with `missing destination name` |
+| Writes | A read-then-write runs in `Conn.Transaction(...)`; a returned error or a panic rolls back |
+| Raw SQL | Plain SQL with `?` (rebound for PostgreSQL) through `Select`, `Insert`, `Delete`, `Statement`. Every table and column is quoted and named exactly as stored. A row struct tags every selected column `db:"camelCase"`: outside a transaction the scanner ignores an untagged column, inside one it fails with `missing destination name` |
 | Lookups | A one-struct `Select` finding no row returns `sql.ErrNoRows` and logs an error holding the bound arguments. A lookup by secret (an API key) selects into a slice and checks its length |
 | Row types | Plain structs, never models, every table including analytics. A timestamp is a `string` (`TEXT`, `2006-01-02T15:04:05.000+07:00`: the server zone with its offset, `Z` when that zone is UTC); a boolean binds as 0 or 1. No mapper converts anything |
-| No implicit DDL | Nothing creates, alters or drops a shared table by itself. Additive changes are migrations registered with `WithMigrations`, planned first with `Schema.HasTable`, `Schema.GetIndexes` and a column read through the `DB` facade (`pragma_table_info` on SQLite, `information_schema.columns` on PostgreSQL, because `Schema.GetColumns` fails on a composite key). `HasColumn` and `HasIndex` are not used. When nothing is missing nothing is written. The plan runs `SELECT 1` first, because a `Schema` check returns false on a query error |
-| Helpers | Sealing at the storage boundary, `kv` scopes with exact key formats, unknown JSON keys kept, NUL bytes stripped and the timestamp format are thin wrappers in `app/store/repository` and `app/store/sealer` around the facade call |
+| No implicit DDL | Nothing creates, alters or drops a shared table by itself. An additive plan is computed first from `sqlite_master`/`information_schema` and the index lists, and when nothing is missing nothing is written. Otherwise the same idempotent DDL the plan describes is applied and a second transaction seals plain secrets and writes the check row; a start that stopped between the two finishes the work. There is no migration runner, and a `migrations` table an older database carries is left untouched and never read |
+| Helpers | Sealing at the storage boundary, `kv` scopes with exact key formats, unknown JSON keys kept, NUL bytes stripped and the timestamp format are thin wrappers in `internal/store/repository` and `internal/store/sealer` around the connection call |
 | Tests | One suite, one engine per run: SQLite by default, PostgreSQL when `TEST_PG_DSN` names a server (`make test-pg`). `tests.UsingPostgres` selects, `tests.OpenAny` opens; PostgreSQL gets one schema per test, created and dropped by the helper. A test green on SQLite and broken on PostgreSQL stays invisible until the variable is set |
 | Tests that stay SQLite | `tests.RequireSQLite` skips a test whose subject only exists in a file: `VACUUM INTO` backups and `OpenSnapshot`, `ExportPlain`, `Vacuum`, the WAL checkpoint, the pragma reads (`integrity_check`, `auto_vacuum`), the byte-for-byte `dumpTables` comparisons, and reopen-by-file. Each call site states why. Everything else, including the schema plan, migration, sealing, every repository, `Tx` and its advisory lock, `Check` and the analytics store, runs on both |
-| Fixture | `app/store/repository/fixture_test.go` opens a copy of a real 9router database from `references/data.sqlite` (or `RLLMX_FIXTURE`). Skips when absent; never writes the original and checks its size and mtime after. Proves the additive plan is empty, that reading writes nothing, that a written row keeps every column but `updatedAt`, and that migration seals every plain secret |
-| Dependencies | `tidwall/gjson` and `sjson` (row editing, below), `gofrs/flock` (the data lock), `subosito/gotenv`; approved in `docs/ARCHITECTURE.md` (Approved Modules) |
+| Fixture | `internal/store/repository/fixture_test.go` opens a copy of a real 9router database from `references/data.sqlite` (or `RLLMX_FIXTURE`). Skips when absent; never writes the original and checks its size and mtime after. Proves the additive plan is empty, that reading writes nothing, that a written row keeps every column but `updatedAt`, and that migration seals every plain secret |
+| Dependencies | `tidwall/gjson` and `sjson` (row editing, below), `gofrs/flock` (the data lock), `joho/godotenv`; approved in `docs/ARCHITECTURE.md` (Approved Modules) |
 
 ### Tables
 
@@ -55,7 +54,7 @@ DDL follows the reference (`src/lib/db/schema.js`, pinned in `PARITY.md`). Every
 | `combos` | `id PK`, `name NOT NULL UNIQUE`, `kind`, `models NOT NULL`, `createdAt NOT NULL`, `updatedAt NOT NULL` | `idx_combo_name (name)` |
 | `kv` | `scope NOT NULL`, `key NOT NULL`, `value NOT NULL`, `PRIMARY KEY (scope, key)` | `idx_kv_scope (scope)` |
 
-`accessRestricted` and `accessAllow` are the only columns an older file may lack; the migration adds them. The framework's migration table is `migrations` (`config/database.go`), a plain identifier 9router ignores.
+`accessRestricted` and `accessAllow` are the only columns an older file may lack; the migration adds them. A `migrations` table an older database carries is left as it is and never read.
 
 **Go-only tables.** Created beside the compatibility set by their own migrations (numbers 100 and 101). A 9router database gains them on open and every row it already had is untouched; the migration plan and the repair pass walk them like any other table, so a database opened before they existed gains them on its next start, but a fixture of the 9router layout is measured against the compatibility set alone.
 
@@ -98,7 +97,7 @@ DDL follows the reference (`src/lib/db/schema.js`, pinned in `PARITY.md`). Every
 | Atomic helpers | `MarkUnavailable`, `ClearLocks`, `TouchUsage`, `UpdateCredentials` each read and write in one transaction. This closes four reference races: backoff level read outside the write, lost counter increments, clearing from a stale snapshot, replacing `providerSpecificData` from the caller's copy |
 | Corrupt rows | A list returns a corrupt connection flagged `Corrupt` with raw text; every write refuses it (`ErrCorruptRow`); refresh, lock and backoff skip it. A restricted key whose `accessAllow` does not parse allows nothing; an unrestricted one stays unrestricted |
 
-### Sealed Secrets (`app/store/sealer`, format owner; divergences 139 to 141)
+### Sealed Secrets (`internal/store/sealer`, format owner; divergences 139 to 141)
 
 | Item | Detail |
 |---|---|
@@ -109,7 +108,7 @@ DDL follows the reference (`src/lib/db/schema.js`, pinned in `PARITY.md`). Every
 | Binding | Additional data names the place: `rllm/v1/apiKeys/key`, `rllm/v1/providerConnections/<id>/<path>`, `rllm/v1/settings/<field>`, `rllm/v1/check`. A ciphertext moved to another row or field does not open |
 | Sealed | `apiKeys.key`; connection `data`: `apiKey`, `accessToken`, `refreshToken`, `idToken`, `sessionToken`, `copilotToken`; `providerSpecificData`: `apiKey`, `sessionToken`, `copilotToken`, `accessKeyId`, `secretAccessKey`, `mimoPassToken`, `cookie`, `clientSecret`; `settings.oidcClientSecret` |
 | Not sealed | `password` (bcrypt hash), `mitmSudoEncrypted` (never read) |
-| Boundary | Sealing happens in `app/store/repository` only. A write keeps the stored ciphertext of an unchanged value, so untouched rows stay byte-identical. A field that does not open marks a connection `Corrupt` or a key `Unreadable` |
+| Boundary | Sealing happens in `internal/store/repository` only. A write keeps the stored ciphertext of an unchanged value, so untouched rows stay byte-identical. A field that does not open marks a connection `Corrupt` or a key `Unreadable` |
 
 ```mermaid
 flowchart TD
@@ -129,18 +128,18 @@ flowchart TD
 - A failed backup aborts. Rows with damaged JSON are left alone with a warning.
 - `pre-encryption-*` is never pruned; `schema-change-*` is pruned to 3.
 - PostgreSQL converts too, with a `pg_dump` warning. The read-only open used by commands never converts.
-- **Way back:** `rllmx artisan db:export-plain` (asks the dashboard password, SQLite only; the command is `rllmx artisan db:export-plain`, built on the `ExportPlain` store function) writes a `VACUUM INTO` copy with every secret opened and the `rllmCrypto` rows removed.
+- `rllmx db:export-plain` (asks the dashboard password, SQLite only; the command is `rllmx db:export-plain`, built on the `ExportPlain` store function) writes a `VACUUM INTO` copy with every secret opened and the `rllmCrypto` rows removed.
 - Old usage tables keep the plain keys they always had; `import-analytics --drop-old` removes them.
 
 ### Schema Handling
 
 | Item | Detail |
 |---|---|
-| `_meta` keys | `schemaVersion` 1 (migration level), `backupSchemaVersion` 2 (gates the pre-change backup). `appVersion`, `migratedAt`, `totalRequestsLifetime` are 9router bookkeeping: on an existing database rllmx never changes `schemaVersion`, `backupSchemaVersion` or `appVersion` and does not bump the counter (it lives in the analytics store). Go-only migrations are tracked by the framework in the `migrations` table, not in `_meta` |
+| `_meta` keys | `schemaVersion` 1 (migration level), `backupSchemaVersion` 2 (gates the pre-change backup). `appVersion`, `migratedAt`, `totalRequestsLifetime` are 9router bookkeeping: on an existing database rllmx never changes `schemaVersion`, `backupSchemaVersion` or `appVersion` and does not bump the counter (it lives in the analytics store). The Go-only tables are part of the same additive plan, not a migration table |
 | Fresh database | `_meta` empty or missing. Stamped `schemaVersion` 1, `backupSchemaVersion` 2, `appVersion` `rllmx-<version>` and `migratedAt`, each only when absent, so 9router opens it as migrated |
-| Plan first | Compute missing tables, columns, indexes and pending Go migrations. Nothing missing and the check row present means nothing written and no backup. Otherwise backup, then the framework migrator applies the forward-only migrations (one per table or column, created with exact DDL). Never drop, rename or retype. An added column is nullable or has a `DEFAULT` |
+| Plan first | Compute missing tables, columns and indexes. Nothing missing and the check row present means nothing written and no backup. Otherwise backup, then the plan's own forward-only DDL is applied (one statement per table, column or index). Never drop, rename or retype. An added column is nullable or has a `DEFAULT` |
 | Newer database | A newer `backupSchemaVersion` starts read-write only on known tables and columns, with a warning |
-| Backup | `VACUUM INTO` a full copy at `db/backups/<label>-rllmx-<version>-<YYYYMMDD-HHMMSS>/data.sqlite`, directory `0700`, file set to `0600` afterwards (the copy follows the umask). Three newest automatic backups kept; `rllmx artisan db:backup` never prunes. Includes `requestDetails` when present. PostgreSQL: use `pg_dump` |
+| Backup | `VACUUM INTO` a full copy at `db/backups/<label>-rllmx-<version>-<YYYYMMDD-HHMMSS>/data.sqlite`, directory `0700`, file set to `0600` afterwards (the copy follows the umask). Three newest automatic backups kept; `rllmx db:backup` never prunes. Includes `requestDetails` when present. PostgreSQL: use `pg_dump` |
 | Unknown objects | `proxyPools`, `proxyPoolFitness`, `sqlite_sequence`, a stale `sqlite_stat1` are left alone; `PRAGMA optimize` may add `sqlite_stat1/4`, which comparison tests ignore |
 | Names | Go-only tables use plain identifiers (letters, digits, underscore), so 9router's backup, which interpolates names unquoted, still works on a shared file |
 | PostgreSQL columns | `information_schema.columns` filtered by `table_schema = current_schema`, exact names; the migrator's `addColumn` uses `ADD COLUMN IF NOT EXISTS` |
@@ -149,14 +148,14 @@ flowchart TD
 
 **Files in `DATA_DIR`:** `jwt-secret`, `machine-id`, `db/data.sqlite`, `db/analytics.sqlite`, `db/backups/`, `db/analytics-backups/`, `skills/`, `model-catalog.json` (version 3; a copy another build wrote is rebuilt), `rllmx.lock`. Directories `0700`, files `0600`. `DATA_DIR` defaults to `storage/app`; logs sit in `storage/logs` (`rllmx.log`), so `storage/` is the one volume to keep. The main store holds only router configuration.
 
-**Seeding and import.** `rllmx artisan db:import-config` seeds an empty store from a 9router database (`app/store/importer`); `rllmx artisan db:import-analytics` moves old usage history. Steps and rules: `docs/WORKFLOWS.md`.
+**Seeding and import.** `rllmx db:import-config` seeds an empty store from a 9router database (`internal/store/importer`); `rllmx db:import-analytics` moves old usage history. Steps and rules: `docs/WORKFLOWS.md`.
 
-### 15.2 Analytics Store (`app/store/analytics/`)
+### 15.2 Analytics Store (`internal/store/analytics/`)
 
 | Item | Detail |
 |---|---|
 | Location | SQLite `${DATA_DIR}/db/analytics.sqlite`, created with `auto_vacuum=INCREMENTAL` (verified on open, warning if another mode). PostgreSQL: schema `rllmx_analytics` on the main server or the database named by `DB_DATABASE_ANALYTICS`, created before its tables (`Schema` has no create-schema call, so `CREATE SCHEMA IF NOT EXISTS` goes through `Statement`; `HasTable` looks in every schema, so PostgreSQL names are schema-qualified) |
-| Planning | The analytics tables are planned and created by their own idempotent pass in `app/store/analytics`, not through the framework's `migrations` table. A migration that runs on another connection is recorded in the default connection's table, and this file can be deleted and recreated on its own |
+| Planning | The analytics tables are planned and created by their own idempotent pass in `internal/store/analytics`; this file can be deleted and recreated on its own |
 | Privacy | The row type has no field for a body, header, prompt or upstream message; a test fails if one is added. Writing is unconditional |
 | `errorClass` | One of `none`, `auth`, `access_denied`, `key_quota`, `rate_limit`, `quota`, `invalid_request`, `not_found`, `no_account`, `upstream_5xx`, `network`, `timeout`, `stream_stall`, `truncated`, `connection_lost`, `client_closed`, `capacity`, `expired`, `unknown`; anything else is stored as `unknown`. `capacity` and `expired` are the two the pipeline writes for a pacer refusal and a reconnect-needed account; `truncated` is a stream that ended without a finish, and `connection_lost` one whose body read failed after it started answering. |
 | API key | Stored by id and `apiKeyName` (copied at write time, 64 characters, control characters removed; the only free text), never the secret |
@@ -181,17 +180,17 @@ Indexes on `requests`: `(ts)`, `(apiKeyId, ts)`, `(connectionId, ts)`, `(provide
 
 - `repository.Opener` builds one; `providers.SQLiteOpener` registers a fresh `database.connections.<name>` key per call, because the framework caches a built connection by name for the process's life. A shared name would hand every caller the first file it opened.
 - The pool is closed through `Conn.Close`.
-- The db commands take the same opener through `commands.Facades`, and both stores open through `data.OpenAnalytics`, so a command sees the file the server sees.
+- The db commands take the same opener through `commands.Deps`, and both stores open through `data.OpenAnalytics`, so a command sees the file the server sees.
 
 **Retention.** `ANALYTICS_RETENTION_DAYS` (90) prunes `requests` and `rollupHourly` in batches. `rollupDaily` is kept, so long charts and key quota totals stay correct.
 
 ### 15.3 Maintenance
 
-Jobs are registered with `WithSchedule` in `bootstrap/app.go`. They run in the server process and stop with it.
+Jobs are registered by `data.NewJobSet` and started by the schedule runner in `bootstrap/schedule.go` (robfig/cron). They run in the server process and stop with it.
 
 - Each event is named and uses `SkipIfStillRunning`; the framework always recovers a job panic.
-- The facade has no jitter, no clock injection and no context, so a job takes its start offset and clock as arguments (a fake in tests), watches the application context, and keeps its last start, end and error in memory for the API.
-- The crons come from `SCHEDULED_CRON_HOUSEKEEPING`, `SCHEDULED_CRON_ANALYTICS_RETENTION` and `SCHEDULED_CRON_AGENT_VERSION`, read once by `settings.LoadSchedule` with the facade's own parser: a value the facade would refuse (it logs and drops it, leaving zero jobs) falls back to the default and is reported at start. `SCHEDULED_CRON_VACUUM` is retired: it is still accepted so an existing file starts, and reported at start as no longer used. `SCHEDULED_ENABLED=false` registers no event at all and leaves only the start-up pass, which is what a second instance of a shared database wants. The agent version job is the exception: it is per instance, so it stays registered and runs its own cron even with the upkeep off.
+- The scheduler has no jitter and no clock injection of its own, so a job takes its start offset and clock as arguments (a fake in tests), watches the process context, and keeps its last start, end and error in memory for the API.
+- The crons come from `SCHEDULED_CRON_HOUSEKEEPING`, `SCHEDULED_CRON_ANALYTICS_RETENTION` and `SCHEDULED_CRON_AGENT_VERSION`, read once by `settings.LoadSchedule` with the scheduler's parser: a value the parser refuses falls back to the default and is reported at start. `SCHEDULED_CRON_VACUUM` is retired: it is still accepted so an existing file starts, and reported at start as no longer used. `SCHEDULED_ENABLED=false` registers no event at all and leaves only the start-up pass, which is what a second instance of a shared database wants. The agent version job is the exception: it is per instance, so it stays registered and runs its own cron even with the upkeep off.
 - Times are the server's local zone: `app.timezone` is `carbon.Local`, so `TZ` or the host zone decides, and a `CRON_TZ=` prefix overrides one expression. Stored timestamps are written in that same zone with its offset, and day buckets cut at its midnight.
 - Shutdown waits for a running job with no limit, so jobs stay short. A failing job is logged and kept in memory and never blocks start.
 - The start-up pass runs a job once after the gate opens, except those marked to wait for their cron: the vacuum and the retention prune. A restart therefore costs one `PRAGMA optimize` per file, never a file rewrite, a statistics rewrite or a batch delete. `SCHEDULED_ENABLED=false` keeps exactly that pass.
@@ -205,23 +204,23 @@ Jobs are registered with `WithSchedule` in `bootstrap/app.go`. They run in the s
 | Analytics prune | `SCHEDULED_CRON_ANALYTICS_RETENTION` (03:00 daily, offset 9 min) | Prune on the usage file, then `PRAGMA incremental_vacuum(1000)` only when more than 5% of its pages are free. Never at start |
 | Agent version | `SCHEDULED_CRON_AGENT_VERSION` (every six hours, offset 1 min) and at start | Reads the published version of every agent CLI the router imitates from the npm registry (design doc 14). Each product keeps the higher of the build's floor and the published value, so a read never lowers a fingerprint. Per instance, and skipped when `SCHEDULED_AGENT_VERSIONS=false` |
 
-Job names: `housekeeping`, `vacuum` (main file), `analytics-housekeeping`, `analytics-prune` (usage file), `agent-version` (per instance). Each takes its own start offset, since the Schedule facade has no jitter; the start-up pass skips it. On PostgreSQL only the prune is registered: autovacuum owns statistics there, so a scheduled `ANALYZE` would only repeat it.
+Job names: `housekeeping`, `vacuum` (main file), `analytics-housekeeping`, `analytics-prune` (usage file), `agent-version` (per instance). Each takes its own start offset, since the scheduler has no jitter; the start-up pass skips it. On PostgreSQL only the prune is registered: autovacuum owns statistics there, so a scheduled `ANALYZE` would only repeat it.
 
-The upkeep keeps only the steps that earn their I/O, heaviest first. A full `VACUUM` is the most expensive, since it reads and rewrites the whole file; it runs only when the free pages are worth that rewrite, and `rllmx artisan db:vacuum` stays the way to force one. The free-page return writes every page it truncates, and a daily prune frees a day of rows that the next day's inserts reuse, so it too runs only above 5% (a 30-day prune of the sample usage file, 57k rows, measured 6,151 WAL frames; returning 1,000 of its pages measured 578). `PRAGMA optimize` is the whole statistics step: since SQLite 3.46 it runs its own bounded analyze, only on a table whose statistics are stale, so a bare `ANALYZE` beside it would rewrite `sqlite_stat1` every night, make every pooled connection reload the schema, and drop the `sqlite_stat4` histograms the limit prevents. No scheduled checkpoint remains either: a `PASSIVE` checkpoint folds the pages the automatic one folds anyway. Shutdown and the migration keep `wal_checkpoint(TRUNCATE)`, where a running job has nothing else reading. The threshold reads `page_count` and `freelist_count`; the conditional vacuum costs one query per night. The budget check (`keyTotalsIn`) reads one key's totals over a closed bucket range on both rollups, so each rollup carries `(apiKeyId, bucket)`; `apiKeyId` is fifth in the primary key, and without the index the range starts at the first bucket of the table. Two costs are accepted: the implicit unique index on `requests.importId` is part of the column constraint, so dropping it means rebuilding the table, and usage totals are not cached for the budget check because a cached total lets a key overshoot by the cache's life.
+The upkeep keeps only the steps that earn their I/O, heaviest first. A full `VACUUM` is the most expensive, since it reads and rewrites the whole file; it runs only when the free pages are worth that rewrite, and `rllmx db:vacuum` stays the way to force one. The free-page return writes every page it truncates, and a daily prune frees a day of rows that the next day's inserts reuse, so it too runs only above 5% (a 30-day prune of the sample usage file, 57k rows, measured 6,151 WAL frames; returning 1,000 of its pages measured 578). `PRAGMA optimize` is the whole statistics step: since SQLite 3.46 it runs its own bounded analyze, only on a table whose statistics are stale, so a bare `ANALYZE` beside it would rewrite `sqlite_stat1` every night, make every pooled connection reload the schema, and drop the `sqlite_stat4` histograms the limit prevents. No scheduled checkpoint remains either: a `PASSIVE` checkpoint folds the pages the automatic one folds anyway. Shutdown and the migration keep `wal_checkpoint(TRUNCATE)`, where a running job has nothing else reading. The threshold reads `page_count` and `freelist_count`; the conditional vacuum costs one query per night. The budget check (`keyTotalsIn`) reads one key's totals over a closed bucket range on both rollups, so each rollup carries `(apiKeyId, bucket)`; `apiKeyId` is fifth in the primary key, and without the index the range starts at the first bucket of the table. Two costs are accepted: the implicit unique index on `requests.importId` is part of the column constraint, so dropping it means rebuilding the table, and the stored usage totals are reused for one second so the dashboard's headers and the pipeline's check read each window once. The queued part is added live, and the writer's flush counter invalidates the stored copy at once, so no request is ever counted in neither and a spent budget is refused as before.
 
 | Command | Behavior |
 |---|---|
 | `db:vacuum` | Full `VACUUM`; asks y/N or takes `--yes`; refuses while `rllmx.lock` is held (`gofrs/flock`) |
 | `db:check` | Full `integrity_check` plus a schema comparison naming tables, columns and indexes, never a row value. Changes nothing; exit 1 on any problem |
 | `db:migrate` | Creates or updates the schema the server expects, using the same migrator and the same backup-before-change rule; seals what is still plain. Takes `rllmx.lock`, so it refuses while a server runs. The one command that may open the empty file a start-up leaves behind; a path with no file is refused, so a mistyped `DB_DATABASE` never makes a database |
-| `db:backup [--out dir]` | `0600` copy. PostgreSQL: the command prints a `pg_dump` hint and calls `os.Exit(2)` itself, because Artisan only ever exits 0 or 1 |
+| `db:backup [--out dir]` | `0600` copy. PostgreSQL: the command prints a `pg_dump` hint and exits 2 itself, since a command has no other non-zero exit |
 | `db:import-analytics [--from file] [--drop-old]` | Copies the source with `VACUUM INTO`, imports in batches of 5,000 into the usage store, verifies the row count, the five token sums and the cost, and seeds the lifetime counter once. Takes `rllmx.lock`. `--drop-old` needs a terminal and a typed `DROP`, refuses when a row was unreadable, writes `db/backups/before-drop-*` and then drops `usageHistory`, `usageDaily` and `requestDetails` |
 | `db:import-config --from <file or dir> [--dry-run] [--yes] [--with-sso] [--skills-from <dir>]` | Seeds an **empty** destination from a legacy source read through a private copy: connections (locks and error state removed), API keys, nodes, combos, four `kv` scopes and the allow-listed settings, in one transaction with the original ids and timestamps. Secrets are re-sealed for the destination; a sealed source is refused. The destination needs the schema `db:migrate` creates; a missing or empty file is refused, and the dry run and the apply check it before anything is copied, skills included. Prints counts and key names only. Takes `rllmx.lock`, a dry run included |
 
-The framework's `migrate:*`, `db:wipe` and `db:seed` would drop or rewrite the 9router tables, and `WithCommandsFilter` does not reach them: the database provider registers without consulting the list.
+There is no `migrate:*`, `db:wipe` or `db:seed` command: the schema arrives through `db:migrate` and the additive migration only, so nothing drops or rewrites the 9router tables.
 
-- `providers.CommandsServiceProvider` wraps the bound `Artisan` and filters every `Register` through the same allow-list (see Framework Choices).
-- Prompts are typed answers read with `Ask`: y/N for `db:vacuum` and `db:import-config`, `DROP` for `--drop-old`. The framework's `Confirm` widget is not used.
+- `cmd/rllmx` declares the whole command set; `internal/command` holds the runtime, with `db`, `account`, `skills` and `system` as its families. Every command that writes takes the store lock.
+- Prompts are typed answers read through the `Console`: y/N for `db:vacuum` and `db:import-config`, `DROP` for `--drop-old`.
 - Each refuses without a terminal unless `--yes` is given.
 
 ---
@@ -231,15 +230,15 @@ The framework's `migrate:*`, `db:wipe` and `db:seed` would drop or rewrite the 9
 | Item | Reference | Status |
 |---|---|---|
 | Configuration tables and indexes (`backupSchemaVersion` 2) | `src/lib/db/schema.js` | done on SQLite; written but never run on PostgreSQL (`TEST_PG_DSN`, `make test-pg`; SQLite-only cases listed above) |
-| `usageHistory`, `usageDaily`, `requestDetails` tables | `src/lib/db/schema.js` | diverged (not created or written; read only by `rllmx artisan db:import-analytics`) |
+| `usageHistory`, `usageDaily`, `requestDetails` tables | `src/lib/db/schema.js` | diverged (not created or written; read only by `rllmx db:import-analytics`) |
 | `settings` single row with `CHECK (id = 1)` | `src/lib/db/schema.js` | done |
 | `_meta` keys and backup-before-change rule (`schemaVersion` 1 = migration level) | `src/lib/db/migrate.js` | done |
 | `_meta.totalRequestsLifetime` bump | `src/lib/db/repos/usageRepo.js` | diverged (counter in the analytics store; importer seeds from this key once) |
-| `modelLock_<model>` fields | `src/sse/services/auth.js` | done (written and cleared by `app/store/repository`, read by `app/gateway/account`) |
+| `modelLock_<model>` fields | `src/sse/services/auth.js` | done (written and cleared by `internal/store/repository`, read by `internal/gateway/account`) |
 | `kv` scope `rllmResponseCache` (per-key response-cache flag) | none | done: `KVRepo.ResponseCacheEnabled` reads it, the key API writes it, and a key's delete removes it |
 | `kv` scope `rllmKeyLimits` (a key's budget) | none | done: `quota.Limits` reads, writes and deletes it; the key API sets it |
 | `kv` scopes and key formats | `src/lib/db/repos/*` | done (the four shared scopes; Go-only scopes arrive with their step) |
-| API key, machine id, JWT and bcrypt formats | `src/shared/utils/apiKey.js`, `machineId.js`, `src/lib/auth/dashboardSession.js` | done (`app/access/identity` golden vectors, `app/access/auth` `iss`, `method`, `pv`) |
+| API key, machine id, JWT and bcrypt formats | `src/shared/utils/apiKey.js`, `machineId.js`, `src/lib/auth/dashboardSession.js` | done (`internal/access/identity` golden vectors, `internal/access/auth` `iss`, `method`, `pv`) |
 | `proxyPools`, `proxyPoolFitness` tables | `schema.js`, extended `proxyPoolFitnessRepo.js` | out (not created, read or dropped; left alone if present, divergences 202, 214) |
 | Legacy `db.json`, `usage.json`, `disabledModels.json`, `request-details.json` import | `src/lib/db/migrate.js` | out |
 
@@ -253,14 +252,14 @@ No reference counterpart.
 
 | Item | Status |
 |---|---|
-| Analytics store (`requests`, rollups, `meta`), writer, retention, legacy importer | done on SQLite; PostgreSQL paths built (`app/store/analytics`) |
+| Analytics store (`requests`, rollups, `meta`), writer, retention, legacy importer | done on SQLite; PostgreSQL paths built (`internal/store/analytics`) |
 | PostgreSQL mapping | built; run `make test-pg` with `TEST_PG_DSN` against a server |
 | Sealed secrets: `enc:v1:` values in `apiKeys.key`, connection `data`, `settings.oidcClientSecret`; check row in kv scope `rllmCrypto` | done (converted after a full backup; no plain secret left in the file or its WAL) |
-| Pre-encryption backup (never pruned), `rllmx artisan db:export-plain` | done (SQLite only) |
-| `rllmx artisan db:backup`, `check`, `vacuum` | done |
-| `rllmx artisan db:migrate` (rides the schema without a server start) | done |
-| `rllmx artisan db:import-config` (seed from a 9router database) | done |
-| `rllmx artisan db:import-analytics` (usage history import) | done |
+| Pre-encryption backup (never pruned), `rllmx db:export-plain` | done (SQLite only) |
+| `rllmx db:backup`, `check`, `vacuum` | done |
+| `rllmx db:migrate` (rides the schema without a server start) | done |
+| `rllmx db:import-config` (seed from a 9router database) | done |
+| `rllmx db:import-analytics` (usage history import) | done |
 | Skill folder import in `import-config` | new |
 
 ---
@@ -273,7 +272,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 |---|---|---|
 | 5, 13 | Not read; setting is the control; docs follow SQLite code | No dead switch |
 | 32 | `db import-config` into empty SQLite or PostgreSQL database | **New feature** |
-| 198 | Retired: the database layer is the `DB` facade with plain SQL | Recorded so the number stays citable (framework choice) |
+| 198 | Retired: the database layer is `internal/store/sqldb` with plain SQL over `database/sql` | Recorded so the number stays citable (architecture choice) |
 | 27, 36 | `VACUUM INTO` full copy (`0700`/`0600`); failed backup aborts | No change without restore point |
 | 37, 38, 39, 40 | Such column panics at start, `db check` reports it; one small pool, writes serialized by `BEGIN IMMEDIATE` and busy timeout (`db check` separate read-only connection); corrupt rows returned raw, never written; repeated key counts as corrupt; `db check` runs `integrity_check`, compares schema | Read runs while write transaction holds its own connection; unreadable data never destroyed |
 | 83, 92 | Skipped, counted, never written; one transaction each | Corrupt row not chosen then overwritten |
@@ -293,12 +292,16 @@ One row per lesson; the decision is what the code does because of it.
 
 | Finding | Decision |
 |---|---|
+| The framework migrator never reran a recorded migration, so a dropped column stayed missing until `repair`. | One additive plan applies the same idempotent DDL; the migrator and its table are gone. |
 | A database written before the memory skill was removed may hold `hermes-toolkitEnabled`, `hermes-toolkitRoutingMode` and `hermes-toolkit_char_limit`. | Nothing reads them and nothing deletes them; an import from 9router skips them. |
-| The Schema facade's SQLite column reader scans the primary-key position into a bool and fails on `kv`'s two-column key. | Columns are read with `pragma_table_info` / `information_schema.columns` instead. |
+| An earlier column reader scanned the primary-key position into a bool and failed on `kv`'s two-column key. | `sqldb.Columns` reads `pragma_table_info` / `information_schema.columns` instead. |
 | The framework migrator logs a migration once and never re-runs it. | `Store.Migrate` repairs a dropped index or column from its own plan. |
-| `WithCommandsFilter` does not reach the database provider, which registers fifteen commands with a bare `artisan.Register`. | `providers.CommandsServiceProvider` wraps the bound `Artisan` to close that (F-fix). |
+| The framework's database provider registered its own destructive commands with a bare `artisan.Register`, outside any filter. | The framework is gone: the only commands are the table in `internal/bootstrap/commands.go`. |
 | A database opened before the user tables existed got an empty plan, so `repair` never ran and every owner read logged `no such table`. | `readCatalog` and `computePlan` walk the compatibility set and the own tables; a missing own table or index is in the plan and `NeedsMigration` reports it. |
-| Quoted and unquoted rollup names differ on PostgreSQL, which folds the unquoted one. | One `quoted()` builds the name in both usage queries, and a test fails a query that splices a bare name. |
+| Quoted and unquoted rollup names differ on PostgreSQL, which folds the unquoted one. | `sqldb.QuoteIdent` builds every identifier in the usage queries and in the catalog DDL, and a test fails a query that splices a bare name. |
+| `DB_SCHEMA` was spliced into `CREATE SCHEMA` and the DSN without a check, and the analytics store accepted any caller's schema string. | `dialect.ValidIdent` holds a schema name to letters, digits and underscore, checked at config start and in `analytics.Open`; the refusal never repeats the value. |
+| A double-quoted identifier SQLite cannot resolve falls back to a string literal, so a mistyped column name silently compared against text. | Every SQLite DSN carries `_dqs=0`, so an unknown identifier is an error. |
+| The drivers were chosen by the framework, not by this build. | modernc's SQLite driver and lib/pq replace them; DSN pragmas are asserted from a live connection, lib/pq binds arguments in the extended protocol, and a meta-test lists each file that builds statement text so a new one is reviewed. |
 | A cap checked before the insert lets parallel first sign-ins each see room. | `CreateWithin` counts and inserts in one transaction. |
 | 4.102: a stored timestamp was UTC while the crons and the log were local, and the file said so; a host outside UTC could not read its own database in the clock it configured. | Stored timestamps are local with an offset, converted once at start behind a backup; every comparison that decides behaviour (`byLastUse`, `reorder`, the overrides page) orders by the instant a value names, not its bytes; SQL `ORDER BY createdAt` is left lexical and its one limit is in the roadmap. |
 | 4.94: the image ran as uid 1000 while its builder stage, README and MIGRATING said 65532, so a bind mount prepared as documented was unwritable, and the binary was owned by the user that runs it despite README saying it is root-owned. A failed start also dropped the path and the refusal. | The image keeps 1000:1000 and owns only `storage/`; the binary and `.env` are root-owned; the docs say 1000; the start error names the path and the cause; `tests/docker_test.go` fails any drift and `make test-docker` runs the image on a bind mount (design doc 15). |
@@ -308,3 +311,5 @@ One row per lesson; the decision is what the code does because of it.
 | 4.134: the upkeep ran a bare `ANALYZE` beside `PRAGMA optimize` every night, rewriting `sqlite_stat1` and making every pooled connection reload the schema whether or not a table was stale; on PostgreSQL it repeated autovacuum's autoanalyze. | `PRAGMA optimize` is the statistics step, and the upkeep is registered on SQLite only. |
 | 4.134: a scheduled `PASSIVE` checkpoint moved the pages the automatic checkpoint moves anyway, and the free-page return rewrote the end of the usage file every night for pages the next day's inserts reused. | No scheduled checkpoint; the free-page return runs only when more than 5% of the pages are free, still capped at 1,000 pages a night. |
 | 4.134: the usage file zeroed every page the prune freed, though it holds metadata alone. | `secure_delete(FAST)` on `analytics.sqlite`; `data.sqlite` keeps `ON` for its sealed secrets. |
+| 4.140: the storage settings lived in a dotted-key table, and the connection DSNs were built in `internal/config`, away from the driver that reads them. | `settings.Store` is typed and `internal/store/data` builds the DSNs beside the driver, so the engine and its pragmas stay in one place. |
+| 4.144: the schema lookups sent `?` to PostgreSQL unrebinded, so migrate and analytics open failed on that engine; `AS maxPrio` was lowercased by PostgreSQL and missed the `db:"maxPrio"` tag; the two added analytics columns were created as numbers while the DDL declares text, so the first insert on an upgraded store failed; `HasTable`'s new error was read as "table missing", so a sealing pass over an unreachable database wrote its check value; and the start-up ping had no deadline. | `dialect.Rebind` on all three lookups, the alias quoted, `addedColumns` carries a type and default per entry, every `hasTable` caller returns the error, and the ping has a 10 s budget. `Table.Seq`, `Column.Added` and the test-only `validateTables` are gone; the plan refuses a column `ALTER TABLE` cannot add, and a test exercises that against a real database. |

@@ -6,6 +6,7 @@ package login
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,13 +18,13 @@ import (
 	"testing/fstest"
 	"time"
 
-	"rllmx/app/llm/oauth"
-	"rllmx/app/llm/upstream"
-	"rllmx/app/platform/cache"
-	"rllmx/app/store/document"
-	"rllmx/app/store/repository"
-	"rllmx/tests"
-	"rllmx/tests/store"
+	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/cache"
+	"github.com/dimaskiddo/rllmx/internal/store/document"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
+	"github.com/dimaskiddo/rllmx/tests"
+	"github.com/dimaskiddo/rllmx/tests/store"
 )
 
 // Epoch is the clock every rig starts at.
@@ -415,4 +416,40 @@ func FakeRegistryPort(t *testing.T, tokenURL string, port int) *upstream.Registr
 		t.Fatal(err)
 	}
 	return reg
+}
+
+// Seen is one call a Recorder received.
+type Seen struct {
+	Path, Method, Type, Auth, Body string
+}
+
+// Recorder is a TLS provider that keeps every call and answers all of them with
+// the same status and body.
+type Recorder struct {
+	*httptest.Server
+	mu   sync.Mutex
+	seen []Seen
+}
+
+// NewRecorder starts a recorder and stops it with the test.
+func NewRecorder(t *testing.T, status int, body string) *Recorder {
+	t.Helper()
+	r := &Recorder{}
+	r.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		r.mu.Lock()
+		r.seen = append(r.seen, Seen{req.URL.Path, req.Method, req.Header.Get("Content-Type"), req.Header.Get("Authorization"), string(raw)})
+		r.mu.Unlock()
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(r.Close)
+	return r
+}
+
+// Seen is every call, in order.
+func (r *Recorder) Seen() []Seen {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Seen(nil), r.seen...)
 }

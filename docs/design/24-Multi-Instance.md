@@ -1,6 +1,6 @@
-# Design 24 — Running More Than One Instance
+# Design 24: Running More Than One Instance
 
-**Status:** partial — the supported topologies and the per-instance state are written down and the two correctness gaps that had a shared home are closed; health and breaker state stay per instance by design. The multi-instance tests run in one process over a shared cache and one database; a real two-process run on PostgreSQL and Redis (`make test-pg`) is the evidence still owed.
+**Status:** partial. The supported topologies and the per-instance state are written down, and the two correctness gaps that had a shared home are closed; health and breaker state stay per instance by design. The multi-instance tests run in one process over a shared cache and one database; a real two-process run on PostgreSQL and Redis (`make test-pg`) is the evidence still owed.
 
 ## Supported topologies
 
@@ -24,7 +24,7 @@ Each item is one of three kinds: **shared** (its source of truth is the database
 | Round-robin position and sticky counters of accounts | `providerConnections.data` | Shared | Written under a per-provider semaphore that is in memory: two instances can both take the same slot, which costs rotation accuracy and nothing else |
 | Settings, API keys, the model snapshot | Database, with a 5 s snapshot and the `settings`, `apikeys` and `models` cache groups | Shared | A write on one instance purges the cache group, which every instance on one Redis sees. With no Redis the others see it after the snapshot's TTL |
 | Usage and analytics rows | Database | Shared | The writer batches in memory, so the live feed and a budget meter read the rows already written plus this instance's queue |
-| Provider health and breaker | `app/gateway/health`, memory | Per instance | Each instance learns from its own failures: five in a row open its breaker. It only changes routing preference, never access, and a restart starts clean |
+| Provider health and breaker | `internal/gateway/health`, memory | Per instance | Each instance learns from its own failures: five in a row open its breaker. It only changes routing preference, never access, and a restart starts clean |
 | In-flight counts | memory | Per instance | The usage page shows this instance's |
 | Combo rotation and smart sticky choice | memory | Per instance | The combo starts at a different member on each instance. A smart choice is re-made once on the other instance |
 | Login, API-key and metrics lockout | memory floor plus the `limiter` cache group | Per instance with a shared floor | A lock is copied to the shared store; the failure count is not. With N instances a caller gets up to N times five tries before the first lock, then every instance honours the lock within two seconds |
@@ -45,19 +45,19 @@ Each item is one of three kinds: **shared** (its source of truth is the database
 
 ## Not done on purpose
 
-- **Health and breaker state are not shared.** Sharing them puts a Redis or database write on the request path for a preference that each instance relearns in five failures. The cost is a few extra attempts against an unhealthy provider, once per instance.
-- **No leader election.** Maintenance is idempotent; electing one instance would add a failure mode for no correctness gain. A deployer who wants one instance to own the schedule sets `SCHEDULED_ENABLED=false` on the others (design doc 15); the agent version job is the exception and keeps its own cron, because what it refreshes lives in one process's memory.
-- **One start at a time while the timestamp format changes.** The first start of this build converts every stored timestamp to the server's zone; an older instance still running reads an offset value as unparseable, and an unparseable lock counts as no lock. Stop the whole fleet, start the new build once, then scale out (design doc 15).
-- **No shared pending sign-in store.** It would move a secret (the PKCE verifier and nonce) into Redis; sticky routing keeps it in one process.
+- Health and breaker state are not shared. Sharing them puts a Redis or database write on the request path for a preference that each instance relearns in five failures. The cost is a few extra attempts against an unhealthy provider, once per instance.
+- There is no leader election. Maintenance is idempotent; electing one instance would add a failure mode for no correctness gain. A deployer who wants one instance to own the schedule sets `SCHEDULED_ENABLED=false` on the others (design doc 15); the agent version job is the exception and keeps its own cron, because what it refreshes lives in one process's memory.
+- Only one start runs while the timestamp format changes. The first start of this build converts every stored timestamp to the server's zone; an older instance still running reads an offset value as unparseable, and an unparseable lock counts as no lock. Stop the whole fleet, start the new build once, then scale out (design doc 15).
+- There is no shared pending sign-in store. It would move a secret (the PKCE verifier and nonce) into Redis; sticky routing keeps it in one process.
 
 ## Verification
 
 | Check | Where |
 |---|---|
-| Two limiters over one cache share a lock, end it on time, clear it on success, never write an address, survive the store failing | `app/access/auth/limiter_test.go` |
-| Two replay sets over one cache admit an assertion once, also under concurrency; no Redis stays per process | `app/access/saml/request_test.go` |
-| `Cache.Add` claims once across instances and never refuses what it could not check | `app/platform/cache/cache_test.go` |
-| A lock one selector's reporter writes is honoured by another selector on the same database; twelve concurrent failures from two reporters leave one lock | `app/gateway/account/select_test.go`, also run by `make test-pg` |
+| Two limiters over one cache share a lock, end it on time, clear it on success, never write an address, survive the store failing | `internal/access/auth/limiter_test.go` |
+| Two replay sets over one cache admit an assertion once, also under concurrency; no Redis stays per process | `internal/access/saml/request_test.go` |
+| `Cache.Add` claims once across instances and never refuses what it could not check | `internal/platform/cache/cache_test.go` |
+| A lock one selector's reporter writes is honoured by another selector on the same database; twelve concurrent failures from two reporters leave one lock | `internal/gateway/account/select_test.go`, also run by `make test-pg` |
 | Two real processes on one PostgreSQL and one Redis | Maintainer, not run |
 
 ## Findings

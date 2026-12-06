@@ -60,10 +60,9 @@ The binary, the container and the source build are in the [README's Deployment s
 
 ```sh
 cp .env.example .env
-./rllmx artisan key:generate     # from a source tree: ./artisan key:generate
 ```
 
-`key:generate` writes `APP_KEY`, the framework's own key; it is not the secret that seals provider credentials. Then edit `.env`.
+Then edit `.env`: set `DB_ENCRYPTION_SECRET`, `JWT_SECRET` and a dashboard password.
 
 SQLite, the default:
 
@@ -96,7 +95,7 @@ DB_PORT=5432
 DB_DATABASE=rllmx
 DB_USERNAME=rllmx
 DB_PASSWORD=
-DB_SSLMODE=require
+DB_SSLMODE=prefer
 # DB_SCHEMA=public
 # DB_DATABASE_ANALYTICS=          # empty: rllmx_analytics in the same database
 
@@ -112,12 +111,12 @@ Notes that save a support round trip:
 - A value containing `$` must be single-quoted, or the loader expands `$NAME`.
 - `.env` is read from the working directory and the process environment overrides it. That is the alternative: `export AUTH_API_KEY_SECRET=...` before the commands (PowerShell `$env:AUTH_API_KEY_SECRET = "..."`), and the secret stays out of the file.
 - Never commit `.env`. Back up `DB_ENCRYPTION_SECRET`: losing it loses every stored credential.
-- Do not reuse 9Router's `APP_KEY`; it is new to this install.
+- `APP_KEY`, `APP_NAME` and `APP_DEBUG` are not read; leave them in the file or delete them, either loads.
 
 ## 4. Create the schema
 
 ```sh
-./rllmx artisan db:migrate
+./rllmx db:migrate
 ```
 
 No server may be running against the same `DATA_DIR`; the command refuses while another `rllmx` holds the lock.
@@ -127,13 +126,13 @@ No server may be running against the same `DATA_DIR`; the command refuses while 
 Read the plan first. It prints counts and setting names, never a value:
 
 ```sh
-./rllmx artisan db:import-config --from ~/9router-source/data.sqlite --dry-run
+./rllmx db:import-config --from ~/9router-source/data.sqlite --dry-run
 ```
 
 Then run it. Add `--with-sso` to copy the login policy too:
 
 ```sh
-./rllmx artisan db:import-config --from ~/9router-source/data.sqlite --with-sso
+./rllmx db:import-config --from ~/9router-source/data.sqlite --with-sso
 ```
 
 It asks `y/N`; `--yes` skips the prompt. The destination must be empty; a run against one that already holds configuration stops with `the destination database is not empty; import-config only seeds an empty one`. The dry run checks the destination the same way.
@@ -141,7 +140,7 @@ It asks `y/N`; `--yes` skips the prompt. The destination must be empty; a run ag
 ## 6. Import the usage history
 
 ```sh
-./rllmx artisan db:import-analytics --from ~/9router-source/data.sqlite
+./rllmx db:import-analytics --from ~/9router-source/data.sqlite
 ```
 
 Row counts, token sums and cost are verified against the source, and a mismatch exits 1. A rerun adds nothing twice. Do not add `--drop-old`: it is for a source you still own, and this source is a copy.
@@ -151,8 +150,8 @@ With SQLite the rows land in `DATA_DIR/db/analytics.sqlite`; with PostgreSQL, in
 ## 7. Check, then start
 
 ```sh
-./rllmx artisan db:check
-./rllmx artisan keys:list
+./rllmx db:check
+./rllmx keys:list
 ./rllmx
 ```
 
@@ -170,7 +169,7 @@ Keep it stopped. Providers with rotating refresh tokens (Codex, xAI, MiniMax) wo
 
 The image has no entrypoint, so the command after the image name replaces the server. Run the migration commands as one-off containers against the same volume, then start the normal container as in the README.
 
-`rllmx.env` holds the same names as `.env`, in plain `KEY=value` lines (Docker's `--env-file` does not read quotes or expand `$`). It replaces `.env` for these commands, so it also needs `APP_KEY`; write a 32-character value there, for example from `openssl rand -hex 16`, because `key:generate` only edits `.env`:
+`rllmx.env` holds the same names as `.env`, in plain `KEY=value` lines (Docker's `--env-file` does not read quotes or expand `$`). It replaces `.env` for these commands, so it carries the same names:
 
 ```sh
 mkdir -p rllmx-source
@@ -180,17 +179,17 @@ sudo chmod 700 rllmx-source
 
 docker run --rm -it --env-file rllmx.env \
   -v rllmx-storage:/usr/local/rllmx/storage \
-  dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx artisan db:migrate
+  dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx db:migrate
 
 docker run --rm -it --env-file rllmx.env \
   -v rllmx-storage:/usr/local/rllmx/storage \
   -v "$PWD/rllmx-source:/import:ro" \
-  dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx artisan db:import-config --from /import/data.sqlite --with-sso
+  dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx db:import-config --from /import/data.sqlite --with-sso
 
 docker run --rm -it --env-file rllmx.env \
   -v rllmx-storage:/usr/local/rllmx/storage \
   -v "$PWD/rllmx-source:/import:ro" \
-  dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx artisan db:import-analytics --from /import/data.sqlite
+  dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx db:import-analytics --from /import/data.sqlite
 ```
 
 The image runs as uid 1000, which is why the copy is handed to that user. Leave `DATA_DIR` empty: the working directory is `/usr/local/rllmx` and the volume is mounted over `storage`.
@@ -218,7 +217,7 @@ While Router-LLM still runs on SQLite:
 
 ```sh
 mkdir -p ~/rllmx-export
-./rllmx artisan db:export-plain --out ~/rllmx-export
+./rllmx db:export-plain --out ~/rllmx-export
 ```
 
 The command asks for the dashboard password, then writes a `VACUUM INTO` copy with every credential opened and the sealing rows removed, under `~/rllmx-export/plain-rllmx-<version>-<time>-<id>/data.sqlite`. `--out` must name an existing directory; without it the copy goes under `DATA_DIR/db/backups`.
@@ -239,15 +238,30 @@ Two limits: the command refuses a PostgreSQL target, and it exports the configur
 
 ---
 
+## From an earlier Router-LLM build
+
+These changed after the framework removal, and none of them touches the database file:
+
+| Change | What to do |
+|---|---|
+| The Go module is `github.com/dimaskiddo/rllmx` and the tree is `cmd/rllmx`, `internal/` and `pkg/` | A source build runs `make build` or `go run ./cmd/rllmx`; the binary and its commands are unchanged |
+| A Headroom address stored in the dashboard no longer widens the outbound allow list by itself | If it names a private host, add that host or its range to `UPSTREAM_ALLOW_PRIVATE`, or set `SAVER_HEADROOM_URL` to it |
+| `DB_SCHEMA` must be a plain identifier: letters, digits or underscore, not starting with a digit | Rename a schema that uses another character; a bad value stops the start |
+| `skills:sync` pins the clone to the address it checked, which git honours from 2.37 | Run git 2.37 or newer; an older git ignores the pin and resolves the name again |
+| A `.env` line over 64 KiB, and a leading byte order mark, are handled the same way as before | Nothing; the parser changed and both limits are kept |
+| The log line format, the dated file names and `LOG_LEVEL`/`LOG_OUTPUT` are unchanged | Nothing |
+
+---
+
 ## Troubleshooting
 
 | Message | Meaning | Fix |
 |---|---|---|
 | `no such table: providerConnections` | `--from` is not an already-migrated 9Router database (a legacy `db.json`, an empty file, the wrong path) | Point it at 9Router's own `db/data.sqlite` after 9Router migrated it |
 | `the destination database is not empty; import-config only seeds an empty one` | The target already holds connections, keys, nodes, combos or `kv` rows | Use a fresh database, or export and remove the old one first |
-| `repository: the database needs a schema change; run rllmx artisan db:migrate, or start the server once` | The target has no schema yet | `./rllmx artisan db:migrate` |
+| `repository: the database needs a schema change; run rllmx db:migrate, or start the server once` | The target has no schema yet | `./rllmx db:migrate` |
 | `lock: another rllmx process is using this data directory` | The server or another command holds `DATA_DIR` | Stop it, then rerun |
 | `settings: unknown variable API_KEY_SECRET` (or another 9Router name) | A 9Router variable was pasted into `.env` | Use `AUTH_API_KEY_SECRET`, `AUTH_MACHINE_ID_SALT`, `JWT_SECRET` |
 | `keys:list` shows `mismatch` | The two key secrets do not match the source | Copy the old values again; empty is correct only when 9Router left both unset |
 | `repository: export-plain needs dialect.SQLite` | Going back was requested on a PostgreSQL install | Start 9Router on its original database file instead |
-| `APP_KEY` length or missing error at start-up | `key:generate` was not run in the folder holding `.env` | Rerun it there |
+| A start-up error names a variable the file carries | The value is unreadable or out of range | Fix it where the error says; no command edits `.env` |

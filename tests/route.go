@@ -3,32 +3,29 @@ package tests
 import (
 	"testing"
 
-	"github.com/goravel/framework/contracts/config"
-	goravelgin "github.com/goravel/gin"
+	"github.com/gin-gonic/gin"
 )
 
-// routeConfig answers the reads the driver makes while it builds a Route, with
-// every value unset.
-type routeConfig struct{ config.Config }
-
-func (routeConfig) Get(string, ...any) any        { return nil }
-func (routeConfig) GetBool(string, ...bool) bool  { return false }
-func (routeConfig) GetInt(_ string, d ...int) int { return 0 }
-
-// NewRoute returns a real driver Route that is not tied to the application.
-// Its stock middleware reads facades that do not exist here, so a test calls
-// SetGlobalMiddleware (and Recover, if it needs one) before declaring routes:
-// the driver rebuilds its engine on both and forgets earlier routes.
-func NewRoute(t testing.TB) *goravelgin.Route {
+// NewEngine builds an engine with no middleware, for a test that installs its
+// own and drives it with httptest.
+func NewEngine(t testing.TB) *gin.Engine {
 	t.Helper()
-	// The driver logs a malformed JSON body through this package variable, which
-	// the application sets and a test never does.
-	if goravelgin.LogFacade == nil {
-		goravelgin.LogFacade = &Log{}
+	gin.SetMode(gin.TestMode)
+	return gin.New()
+}
+
+// Use installs middleware in order. An item may be a gin.HandlerFunc or a value
+// with a Handle(*gin.Context) method, which is how the program's own middleware
+// is written.
+func Use(r *gin.Engine, mws ...any) {
+	for _, m := range mws {
+		switch v := m.(type) {
+		case gin.HandlerFunc:
+			r.Use(v)
+		case func(*gin.Context):
+			r.Use(v)
+		case interface{ Handle(*gin.Context) }:
+			r.Use(v.Handle)
+		}
 	}
-	r, err := goravelgin.NewRoute(routeConfig{}, map[string]any{"driver": "gin"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
 }

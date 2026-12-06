@@ -1,4 +1,4 @@
-# Design 10 — Token Savers (`app/gateway/saver`)
+# Design 10: Token Savers (`internal/gateway/saver`)
 
 **Status:** done
 
@@ -53,13 +53,13 @@ The proxy strips hop-by-hop headers, does not forward `Host`, follows no redirec
 | RTK filters (12) | `open-sse/rtk/filters/*` | `saver/rtk` | done |
 | Detection and the smaller-only rule | `open-sse/rtk/autodetect.js`, `applyFilter.js` | `saver/rtk` | done |
 | The two built-in prompt styles, level and activation mode | the reference's `rtk` prompt files, the extended fork's skill manifests | `saver/caveman`, `saver/ponytail`, `saver/prompt` | done |
-| Watermark Remover: the skill's prompt (smart or always) and the strip of invisible characters from every answer | `skills/watermarks-remover`, none for the strip | `app/gateway/skill`, `app/platform/text`, `app/gateway/pipeline` | done (the prompt is the extended fork's own text; the strip is D428); the usage row reports the prompt half under savers |
+| Watermark Remover: the skill's prompt (smart or always) and the strip of invisible characters from every answer | `skills/watermarks-remover`, none for the strip | `internal/gateway/skill`, `internal/platform/text`, `internal/gateway/pipeline` | done (the prompt is the extended fork's own text; the strip is D428); the usage row reports the prompt half under savers |
 | Custom prompt | `open-sse/rtk/customPrompt.js` | `saver`, `saver/prompt` | done |
 | Headroom client | `open-sse/rtk/headroom.js` | `saver/headroom` | done |
-| `/api/headroom/status`, `/api/headroom/proxy` | `src/app/api/headroom/{status,proxy}` | `app/http/controllers` | done |
+| `/api/headroom/status`, `/api/headroom/proxy` | `src/app/api/headroom/{status,proxy}` | `internal/server/handler` | done |
 | Sidecar process management (`start`, `stop`, `restart`, `detect-port`, `extras`, `auto-setup`, `update`) | `src/app/api/headroom/*`, `src/lib/headroom/process.js` | none | out (D398) |
 | Dashboard HTML rewrite inside the proxy | `headroom/proxy/[...path]/route.js` | none | out (D399) |
-| `x-9router-token-saver: off` bypass header | `open-sse/handlers/chatCore.js` | `app/gateway/pipeline` | done |
+| `x-9router-token-saver: off` bypass header | `open-sse/handlers/chatCore.js` | `internal/gateway/pipeline` | done |
 | Sliding-window trim (dead code in the extended fork) | extended `open-sse/rtk/trim.js` | none | out (D9) |
 | PXPIPE | `open-sse/rtk/pxpipe.js` | none | deferred |
 
@@ -97,5 +97,5 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | The extended fork's `routing_mode` is honored here and ignored there (D395) | fixed |
 | The settings row seeded `headroomUrl` with the localhost default, so `SAVER_HEADROOM_URL` was never read on a fresh install | the seed is empty |
 | The response key left out whether caveman and ponytail were on, so toggling one served the old style for the cache lifetime | both switches are in the key |
-| The scorer was a copy of the skill scorer (D400) | one package, `app/platform/relevance`; the 24 smart verdicts are pinned |
+| The scorer was a copy of the skill scorer (D400) | one package, `internal/platform/relevance`; the 24 smart verdicts are pinned |
 | The caveman and ponytail level texts are the reference's own, with their source named in each package (D396 retired) | kept verbatim; an edit tracks the reference |

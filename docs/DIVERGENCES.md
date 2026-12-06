@@ -9,7 +9,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | Design doc | Area | Rows | Link |
 |---|---|---|---|
 | 1 | HTTP Server & Routing | 14 | [01-…](design/01-HTTP-Server-and-Routing.md) |
-| 2 | Authentication & Access | 37 | [02-…](design/02-Authentication-and-Access.md) |
+| 2 | Authentication & Access | 39 | [02-…](design/02-Authentication-and-Access.md) |
 | 3 | Request Pipeline | 8 | [03-…](design/03-Request-Pipeline.md) |
 | 4 | Model Resolution & Combos | 37 | [04-…](design/04-Model-Resolution-and-Combos.md) |
 | 5 | Account Selection, Error Rules & Backoff | 6 | [05-…](design/05-Account-Selection-and-Backoff.md) |
@@ -21,7 +21,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 11 | Skills, Session & Auto Plan | 34 | [11-…](design/11-Skills-Session-and-Auto-Plan.md) |
 | 12 | Health, Circuit Breaker & Probe | 11 | [12-…](design/12-Health-Circuit-Breaker-and-Probe.md) |
 | 13 | Media Endpoints | 33 | [13-…](design/13-Media-Endpoints.md) |
-| 14 | Outbound Network | 15 | [14-…](design/14-Outbound-Network.md) |
+| 14 | Outbound Network | 16 | [14-…](design/14-Outbound-Network.md) |
 | 15 | Storage | 13 | [15-…](design/15-Storage.md) |
 | 16 | Usage, Pricing & Quota | 43 | [16-…](design/16-Usage-Pricing-and-Quota.md) |
 | 17 | Configuration | 6 | [17-…](design/17-Configuration.md) |
@@ -31,7 +31,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 21 | API Key Limits | 4 | [21-…](design/21-API-Key-Limits.md) |
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
-| **Total** | | **444** | |
+| **Total** | | **447** | |
 
 ## Kinds
 
@@ -39,7 +39,7 @@ Each row is counted once, by the marker in its Why column.
 
 | Kind | Meaning | Rows |
 |---|---|---|
-| Improvement | Differs from the reference for a stated reason | 389 |
+| Improvement | Differs from the reference for a stated reason | 392 |
 | New Feature | Something the reference does not have | 6 |
 | Trade-Off | A deliberate cost | 18 |
 | Scope Cut | A reference feature not adopted | 22 |
@@ -54,7 +54,7 @@ Each row names its own identifier; the design doc's `Divergences` table is the l
 How a row is counted:
 - One row is one entry, even when its # cell lists several identifiers; that is how a rule and its mechanical companion stay together.
 - The marker in the row decides its kind: the last parenthetical label in the Why column, and Improvement when there is none. `go test ./tests -run TestTheDivergenceIndexMatchesTheDocs` checks the row counts and the total against the docs, so the table cannot drift again.
-- 16 identifiers are used by two documents for different rows; the identifiers stay as they are because other docs cite them. They are listed below so no count silently merges two rows.
+- 17 identifiers are used by two documents for different rows; the identifiers stay as they are because other docs cite them. They are listed below so no count silently merges two rows.
 
 ## Identifier collisions
 
@@ -67,5 +67,6 @@ How a row is counted:
 | 425 | 06, 18 |
 | 426, 427 | 02, 18 |
 | 428 | 10, 18 |
+| 482 | 07, 14 |
 
 A divergence in a `done` design document is built and tested; in a `todo` one it is a decision taken, not yet code.

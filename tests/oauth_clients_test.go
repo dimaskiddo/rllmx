@@ -21,7 +21,7 @@ var clientIDHashes = map[string]string{
 	"xai":    "61a78c7973731798b0a57ea32dfdf330dc5f2274df5a85e6798f0c38d66f24ee",
 }
 
-var scanRoots = []string{"app", "bootstrap", "config", "routes", "pkg", "web"}
+var scanRoots = []string{"cmd", "internal", "pkg", "tests"}
 
 func isIDChar(r rune) bool {
 	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
