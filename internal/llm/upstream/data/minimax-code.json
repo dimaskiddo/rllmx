@@ -15,7 +15,8 @@
       "X-Mavis-Agent-Id": "main",
       "x-api-key": "sk-xxx",
       "anthropic-version": "2023-06-01"
-    }
+    },
+    "timeoutMs": 600000
   },
   "oauth": {
     "flow": "device",

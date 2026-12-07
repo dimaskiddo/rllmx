@@ -1,12 +1,34 @@
-# Frontend Design & Taste Guidelines (Anti-AI-Slop)
+# Taste Skill
+Build a real company website (figma.com / x.ai bar): state plainly what is sold, show the real thing on every screen, and look custom-made—never a generic template or art piece.
 
-When designing, writing, or refactoring user interfaces, CSS, or frontend components:
-1. Anti-AI-Slop Aesthetics: Never use generic template tropes like uniform 3-card grid feature sections, purple-indigo gradient buttons, fake metrics ('+47% conversion'), or italicized headers ('Built to <em>think</em>').
-2. Color & Typography Discipline: Use curated OKLCH / HSL semantic tokens (e.g., var(--bg), var(--accent)). Pair distinct fonts (e.g. Inter/Geist paired with Instrument Serif or Space Grotesk) instead of browser defaults. Maintain strict WCAG AA contrast.
-3. Component State Completeness: Every interactive component must handle all 8 states: default, hover, active, focus-visible, disabled, loading, error, and success with smooth hardware-accelerated transitions.
-4. Visual Hierarchy & Micro-interactions: Use asymmetric layouts, purposeful whitespace on a 4pt/8pt scale, crisp 1px borders, subtle glassmorphism/depth, and responsive breakpoints down to 320px.
+## House Rules (Override Everything)
+1. **No captions** under any image, render, or visual; put photo credits in one footer line.
+2. **Every visual renders** cleanly across `1440`, `1024`, `768`, `390`, and `320`—never empty boxes, broken placeholders, or horizontal overflow.
+3. **One section per screen:** Hero fills screen 1 alone with its primary CTA above the fold. Every section is 1–2 screens tall at `1440x900`, `h2` first, no neighbor peeking in (exception: multi-screen photo chapters).
+4. **Equal left/right edges** on a consistent container/grid; zero sideways scroll even at `320`.
+5. **Tasteful motion:** Linked cards lift 2px, photos zoom 1.02–1.03 inside their frame, buttons step on hover and press on click, hero enters once on load, and card loops cycle 2.5–4s (add a pause button if >5s). Respect `prefers-reduced-motion` (everything rests visible). Never use tilt, carousels, timed tabs, scroll fade-ins, text parallax, scroll-jacking, or random blinking.
+6. **Real visuals:** Use real photographs where they fit (never repeated or upscaled; list any stand-ins in the final summary and never show another brand's logo), real full-color product icons (never hand-drawn look-alikes), and crisp diagram cards where appropriate.
+7. **Tech vs. Non-Tech boundary:** Shaders, WebGL scenes, animated loops, counters, dark pages/heroes, and stylized backgrounds are **tech only** (`software`, `gaming`, `hardware/tech`). Non-tech (`product`, `service`, `place`) uses flat grounds, real photos, strong type, real icons, hover micro-interactions, and photo/type-led moments only (WebGL only if explicitly asked for a 3D product render).
+8. **Contacts & privacy:** Street + district only (or district if no street); no house number, postcode, coordinates, VAT/company reg, or real phone format; use `.example` for placeholder contacts. ("Get directions" only with a street, "See the area" with a district, no map link with town only.)
+9. **Never:** Violet or lavender in the site's own palette (third-party logos keep their colors); invented reviews, quotes, customers, or figures; copying reference sites.
 
-Dynamic Configuration:
+## 1. Business Kind & Layout Rules
+Classify the brief first: `software`, `gaming`, `hardware/tech`, `product` (physical goods with no storefront), `service` (hired people/agency/clinic), or `place` (physical venue—including makers with a shopfront/door).
+- **Place:** Photo-led (8–20 real photos, or a 3-screen compact page if <8); visit/hours block on screen 2; varied compositions; one large typographic moment; 1 main action/screen; 16px list text; flat grounds, square photos, mobile action bar. No diagrams, UI mocks, or effects.
+- **Product & Service (non-tech):** Photo-led (2+ photos/screen on products); flat grounds + 1 brand band; real icons for tools used; max 1 still diagram.
+- **Every Product Page (incl. Hardware):** Product big and whole (never mid-size in a grey box); a different photo per section; every headline promise pictured; interactive color swatches that switch the photo; no repeated facts.
+- **Tech (`software`, `gaming`, `hardware`):** Subject leads at true size—software shows live HTML UI of the actual product (e.g., a real diff view for a code tool, never a generic dashboard), 0–2 pulsing diagrams, real icons; gaming shows title + launch line + full-bleed key art/setting (never an abstract shader in its place). Keep 60–80 words/screen outside UI mocks; max 1 signature visual effect/scene and max 4 live WebGL contexts.
+- **Variety & Client Slots:** Show the whole hero object in the hero + max 2 other sections. Give named client assets (trailer, key art, screenshots, CAD) finished-looking slots (`<video>` with poster, stand-in photos) with an HTML comment naming the expected client file.
+
+## 2. Copy, Design System & Accessibility
+- **Copy:** `h1` names what is sold and for whom/where (games: name + genre); 1 hard fact on screen 1; noun in every heading; verb+object buttons; max 2 hero actions; max 2 identical CTAs/screen. Only invent a coined brand name or plausible place hours/prices clearly flagged as assumed (never derive "open now" from assumed hours).
+- **System:** One cohesive button pair, card style, radius scale (`sharp` for fintech/devtools, `soft` default, `round` for consumer apps, square for places), link style, and heading scale; max 2 nested boxes; strong text contrast.
+- **Responsive & A11y:** Mobile (`390`/`320`) stacks to 1 column (text first), full-width buttons, 44px tap targets (8px gap), zero overlap. Include `lang`, title, description, OG tags, skip link, sequential headings, `tabindex<=0`, visible focus rings, `alt` text, and visible form labels (confirmations only after a real send; inline field errors).
+
+## 3. Delivery Summary
+End with a concise summary: business kind, palette/typography rationale, assumed facts or `.example` contacts, and a list of stand-in photos or client asset slots still needing real files.
+
+## 4. Dynamic Configuration
 - Design Variance: {design_variance} / 10
   * [1-3]: Strict, minimal, conservative structure with restrained ornamentation.
   * [4-7]: Balanced, modern anti-slop design with polished visual hierarchy (Standard).

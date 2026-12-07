@@ -80,8 +80,20 @@ func (GeminiCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Reques
 					msg.Content = append(msg.Content, translate.Part{Type: translate.PartImage, MediaType: mt, Data: data})
 				case strings.HasPrefix(mt, "audio/"):
 					msg.Content = append(msg.Content, translate.Part{Type: translate.PartAudio, MediaType: mt, Data: data})
-				default:
+				case textLikeMedia(mt):
+					// A native client sends a text file as inline data, base64 with
+					// its charset; the model reads it as text.
+					text, ok := decodeInlineText(mt, data)
+					if !ok {
+						return nil, translate.ErrBadBody
+					}
+					msg.Content = append(msg.Content, translate.Part{Type: translate.PartText, Text: text})
+				case mt == "application/pdf" || strings.HasPrefix(mt, "video/"):
 					msg.Content = append(msg.Content, translate.Part{Type: translate.PartFile, MediaType: mt, Data: data})
+				default:
+					// Any other type is refused here rather than sent as a file the
+					// model cannot read.
+					return nil, translate.ErrBadBody
 				}
 			case p.Get("functionCall").Exists():
 				fc := p.Get("functionCall")
@@ -455,7 +467,9 @@ func geminiGenerationConfig(r *translate.Request, c *translate.Ctx) translate.Ob
 		if codec.Unmarshal(p.ResponseFormat, &rf) == nil && (rf.Type == "json_object" || rf.Type == "json_schema") {
 			gc["responseMimeType"] = "application/json"
 			if len(rf.JSONSchema.Schema) > 0 {
-				gc["responseSchema"] = CleanGeminiSchema(rf.JSONSchema.Schema)
+				if schema, ok := CleanGeminiResponseSchema(rf.JSONSchema.Schema); ok {
+					gc["responseSchema"] = schema
+				}
 			}
 		}
 	}

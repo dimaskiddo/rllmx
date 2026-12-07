@@ -18,15 +18,18 @@ type claudeReader struct {
 	c       *translate.Ctx
 	started bool
 	// kind is what each content block index holds: text, thinking, tool, skip.
-	kind   map[int]string
-	tool   map[int]int
+	kind map[int]string
+	tool map[int]int
+	// args marks the tool blocks that carried at least one argument delta, so a
+	// call that closes with none can be sent the "{}" it actually means.
+	args   map[int]bool
 	nTools int
 	finish bool
 }
 
 // NewStreamReader returns the reader for Messages API streams.
 func (ClaudeCodec) NewStreamReader(c *translate.Ctx) translate.StreamReader {
-	return &claudeReader{c: c, kind: map[int]string{}, tool: map[int]int{}}
+	return &claudeReader{c: c, kind: map[int]string{}, tool: map[int]int{}, args: map[int]bool{}}
 }
 
 func (r *claudeReader) Flush() []translate.Chunk { return nil }
@@ -93,8 +96,15 @@ func (r *claudeReader) Read(event string, data []byte) []translate.Chunk {
 		case "input_json_delta":
 			n, ok := r.tool[idx]
 			if ok && r.kind[idx] == "tool" && d.Get("partial_json").String() != "" {
+				r.args[idx] = true
 				return []translate.Chunk{{ToolCalls: []translate.ToolCallDelta{{Index: n, Arguments: d.Get("partial_json").String()}}}}
 			}
+		}
+	case "content_block_stop":
+		// A tool call that closes with no argument delta takes none: the empty
+		// object is what it means, and an OpenAI client refuses an empty string.
+		if n, ok := r.tool[idx]; ok && r.kind[idx] == "tool" && !r.args[idx] {
+			return []translate.Chunk{{ToolCalls: []translate.ToolCallDelta{{Index: n, Arguments: "{}"}}}}
 		}
 	case "message_delta":
 		ch := translate.Chunk{}

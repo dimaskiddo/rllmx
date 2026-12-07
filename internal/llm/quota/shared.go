@@ -68,6 +68,7 @@ func (r *Reader) ClaudeHeaders(h map[string]string) map[string]string {
 	h["anthropic-beta"] = "oauth-2025-04-20"
 	h["anthropic-version"] = "2023-06-01"
 	h["User-Agent"] = "claude-cli/" + r.Agents.Version("claude") + " (external, cli)"
+	h["X-Stainless-Arch"], h["X-Stainless-Os"] = upstream.StainlessArch(), upstream.StainlessOS()
 	return h
 }
 

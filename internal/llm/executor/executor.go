@@ -47,6 +47,10 @@ type Request struct {
 	Compact bool
 	// Levels are the reasoning efforts the model accepts; empty means any.
 	Levels []string
+	// MoreAccounts says another account of the provider can still serve this
+	// request. An executor that holds an answer before committing it uses it to
+	// decide whether holding is worth anything.
+	MoreAccounts bool
 	// LongDecode marks a model that continues one answer over several calls on
 	// a token. The caller sets it from the model's capabilities.
 	LongDecode bool

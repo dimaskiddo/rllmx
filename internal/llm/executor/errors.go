@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -65,6 +66,29 @@ func RetryAt(h http.Header, now time.Time) time.Time {
 		if t := time.Unix(n, 0); t.After(now) {
 			return t
 		}
+	}
+	return time.Time{}
+}
+
+// ResetTime reads one reset value: a small number is seconds from now, a large
+// one a Unix time in seconds, anything else an HTTP or RFC 3339 date. The zero
+// time says it was none of these.
+func ResetTime(raw string, now time.Time) time.Time {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}
+	}
+	if n, err := strconv.ParseFloat(raw, 64); err == nil {
+		if n < 1e9 {
+			return now.Add(time.Duration(n * float64(time.Second)))
+		}
+		return time.Unix(int64(n), 0)
+	}
+	if t, err := http.ParseTime(raw); err == nil {
+		return t
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t
 	}
 	return time.Time{}
 }

@@ -174,3 +174,60 @@ func TestASessionThatExpiresMidPollIsAnAuthFailureAtOnce(t *testing.T) {
 		t.Fatalf("an expired session was polled for %s", took)
 	}
 }
+
+// headerClient records the headers of each call and answers a tiny PNG.
+type headerClient struct{ seen []map[string]string }
+
+func (h *headerClient) Do(_ context.Context, _, _ string, headers map[string]string, _ []byte) (int, http.Header, []byte, error) {
+	h.seen = append(h.seen, headers)
+	return 200, nil, mediatest.PNG, nil
+}
+
+func (h *headerClient) DoCapped(ctx context.Context, method, target string, headers map[string]string, body []byte, _ int64) (int, http.Header, []byte, error) {
+	return h.Do(ctx, method, target, headers, body)
+}
+
+func TestAnOperatorBaseHostIsTheServicesOwnHost(t *testing.T) {
+	for target, wantAuth := range map[string]bool{
+		"https://chat.internal.test/backend-api/files/a.png": true,
+		"https://chatgpt.com/backend-api/files/a.png":        false,
+	} {
+		c := &headerClient{}
+		if _, _, ok := fetchImage(context.Background(), c, target, hostOf("https://chat.internal.test/x"), "tok-1", "sess=ok"); !ok {
+			t.Fatalf("%s: no image", target)
+		}
+		if got := c.seen[0]["Authorization"] != ""; got != wantAuth {
+			t.Errorf("%s: credential sent = %v", target, got)
+		}
+	}
+	c := &headerClient{}
+	fetchImage(context.Background(), c, "https://chatgpt.com/a.png", "", "tok-1", "sess=ok")
+	if c.seen[0]["Authorization"] != "" {
+		t.Error("an unknown own host still received the credential")
+	}
+}
+
+func TestTheAccountCredentialNeverLeavesTheServicesOwnHost(t *testing.T) {
+	for target, wantAuth := range map[string]bool{
+		"https://chatgpt.com/backend-api/files/a.png": true,
+		"https://ChatGPT.com/backend-api/files/a.png": true,
+		"https://files.example/a.png":                 false,
+		"https://chatgpt.com.evil.test/files/a.png":   false,
+		"https://cdn.oaiusercontent.com/files/a.png":  false,
+	} {
+		c := &headerClient{}
+		if _, _, ok := fetchImage(context.Background(), c, target, "chatgpt.com", "tok-1", "sess=ok"); !ok {
+			t.Fatalf("%s: no image", target)
+		}
+		h := c.seen[0]
+		if got := h["Authorization"] != ""; got != wantAuth {
+			t.Errorf("%s: credential sent = %v", target, got)
+		}
+		if h["User-Agent"] == "" {
+			t.Errorf("%s: no user agent", target)
+		}
+		if !wantAuth && (h["Cookie"] != "" || strings.Contains(strings.Join([]string{h["Authorization"], h["Cookie"]}, " "), "tok-1")) {
+			t.Errorf("%s: a credential reached another host: %v", target, h)
+		}
+	}
+}

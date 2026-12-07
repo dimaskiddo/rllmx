@@ -69,3 +69,15 @@ func TestAHugeLifetimeOrIntervalIsCappedNotWrapped(t *testing.T) {
 		}
 	}
 }
+
+// A device login flagged noReconnect refuses the reconnect instead of asking
+// the provider for a code.
+func TestAReconnectIsRefusedOnADeviceLoginThatCannotRenewInPlace(t *testing.T) {
+	r := login.NewLogin(t, "nk", `{"flow":"device","noReconnect":true,"deviceUrl":"@/device","tokenUrl":"@/token"}`, oauth.Dialects{})
+	if _, err := r.Service.StartDevice(context.Background(), "nk", "bind", "conn-1"); !errors.Is(err, oauth.ErrNoReconnect) {
+		t.Fatalf("%v", err)
+	}
+	if r.F.Last("/device").Path != "" {
+		t.Fatal("a refused reconnect still called the provider")
+	}
+}

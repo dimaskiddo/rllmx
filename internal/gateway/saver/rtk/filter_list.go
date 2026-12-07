@@ -8,52 +8,47 @@ import (
 	"strings"
 )
 
-// grepOutput groups "file:line:body" rows by file: a count, each file with its
-// first grepPerFile matches, and the remainder counted.
+// reGrepRow is one "path:line:content" row. A Windows drive prefix belongs to
+// the path.
+var reGrepRow = regexp.MustCompile(`^((?:[A-Za-z]:)?[^:]+):(\d+):(.*)$`)
+
+// grepOutput lists each file once with its matches under it, in the order the
+// files first appeared. Every match stays with its line number and its content
+// as written, indentation included. Any row that is not a match, such as a
+// context line, a separator or an error message, means the block is not plain
+// grep output and it comes back as it was.
 func grepOutput(in string) string {
 	type match struct{ line, body string }
+	var order []string
 	byFile := map[string][]match{}
 	total := 0
-	for line := range strings.SplitSeq(in, "\n") {
-		first := strings.IndexByte(line, ':')
-		if first < 0 {
+	for line := range strings.SplitSeq(strings.TrimRight(in, "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		second := strings.IndexByte(line[first+1:], ':')
-		if second < 0 {
-			continue
+		m := reGrepRow.FindStringSubmatch(line)
+		if m == nil {
+			return in
 		}
-		num := line[first+1 : first+1+second]
-		if _, err := strconv.Atoi(num); err != nil {
-			continue
+		if _, seen := byFile[m[1]]; !seen {
+			order = append(order, m[1])
 		}
-		file, body := line[:first], line[first+1+second+1:]
-		byFile[file] = append(byFile[file], match{num, strings.TrimSpace(body)})
+		byFile[m[1]] = append(byFile[m[1]], match{m[2], m[3]})
 		total++
 	}
 	if total == 0 {
 		return in
 	}
-	files := make([]string, 0, len(byFile))
-	for f := range byFile {
-		files = append(files, f)
-	}
-	sort.Strings(files)
-
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d matches in %dF:\n\n", total, len(files))
-	for _, f := range files {
+	fmt.Fprintf(&b, "%d matches in %d files\n", total, len(order))
+	for _, f := range order {
 		matches := byFile[f]
-		fmt.Fprintf(&b, "[file] %s (%d):\n", f, len(matches))
-		for _, m := range matches[:min(len(matches), grepPerFile)] {
-			fmt.Fprintf(&b, "%6s: %s\n", m.line, m.body)
+		fmt.Fprintf(&b, "\n%s (%d)\n", f, len(matches))
+		for _, m := range matches {
+			fmt.Fprintf(&b, "%s:%s\n", m.line, m.body)
 		}
-		if len(matches) > grepPerFile {
-			fmt.Fprintf(&b, "  +%d\n", len(matches)-grepPerFile)
-		}
-		b.WriteString("\n")
 	}
-	return b.String()
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // findOutput groups paths by directory, shows each basename, and caps the
@@ -144,7 +139,11 @@ func lsOutput(in string) string {
 			continue
 		}
 		fileType, size, name, ok := parseLS(line)
-		if !ok || name == "." || name == ".." || lsNoiseDirs[name] {
+		if !ok || name == "." || name == ".." {
+			continue
+		}
+		if lsNoiseDirs[name] {
+			dirs = append(dirs, name)
 			continue
 		}
 		switch fileType {
@@ -230,7 +229,7 @@ func humanSize(n int) string {
 	return strconv.Itoa(n) + "B"
 }
 
-// treeOutput drops a tree's summary line and blank edges, and caps the height.
+// treeOutput drops a tree's summary line and blank edges.
 func treeOutput(in string) string {
 	out := make([]string, 0, 64)
 	for line := range strings.SplitSeq(in, "\n") {
@@ -244,10 +243,6 @@ func treeOutput(in string) string {
 	}
 	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
 		out = out[:len(out)-1]
-	}
-	if len(out) > treeMaxLines {
-		cut := len(out) - treeMaxLines
-		return strings.Join(out[:treeMaxLines], "\n") + fmt.Sprintf("\n... +%d more lines", cut)
 	}
 	return strings.Join(out, "\n")
 }

@@ -75,6 +75,7 @@ func MergeUsage(a, b Usage) Usage {
 	a.Completion = max(a.Completion, b.Completion)
 	a.Cached = max(a.Cached, b.Cached)
 	a.CacheWrite = max(a.CacheWrite, b.CacheWrite)
+	a.CacheWrite1h = max(a.CacheWrite1h, b.CacheWrite1h)
 	a.Reasoning = max(a.Reasoning, b.Reasoning)
 	a.Estimated = a.Estimated && b.Estimated
 	return a

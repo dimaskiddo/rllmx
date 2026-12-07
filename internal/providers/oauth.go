@@ -29,6 +29,7 @@ func newLogin(app *App, reg *upstream.Registry, cfg *settings.OAuth, up *setting
 	svc := &oauth.Service{
 		Registry: reg, ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Sessions: sessions,
 		Tokens: tokens, Listeners: listeners, Log: app.Log, Now: time.Now, Dialects: table,
+		Reconnected: func(id string) { quota.ForgetClaudeAccount(app.Cache(), id) },
 		Accounts: func() oauth.Accounts {
 			store := app.Data().Runner.Store()
 			if store == nil {

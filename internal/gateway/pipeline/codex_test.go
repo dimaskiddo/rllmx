@@ -1,12 +1,15 @@
 package pipeline
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tidwall/gjson"
 
 	"github.com/dimaskiddo/rllmx/internal/gateway/prefetch"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
 )
 
@@ -187,4 +190,64 @@ func TestAGrokTurnDoesNotAdvanceWhenTheSameRequestMovesToAnotherAccount(t *testi
 	if len(calls) < 2 || calls[0].Header.Get("X-Grok-Turn-Idx") != "1" || calls[1].Header.Get("X-Grok-Turn-Idx") != "1" {
 		t.Fatalf("turn indexes %v", calls)
 	}
+}
+
+// fakeRecovery answers Recover and records the request it was asked about.
+type fakeRecovery struct {
+	clear bool
+	asked int
+	seen  []string
+}
+
+func (f *fakeRecovery) Recover(_ context.Context, provider, model string, locked []repository.Connection) bool {
+	f.asked++
+	f.seen = append(f.seen, provider+"/"+model)
+	return f.clear
+}
+
+func TestAStaleCodexLockIsProbedBeforeEveryAccountIsCalledLimited(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		clear  bool
+		status int
+	}{{"a released lock lets the request through", true, 200}, {"a real limit keeps it turned away", false, 503}} {
+		r := newRig(t, codexReply())
+		conn := r.conn("cdx", "k1")
+		if _, err := r.st.Connections().LockFromLevel(context.Background(), conn.ID, "cm", 429, "limit", func(int) (time.Time, int, bool) {
+			return time.Now().Add(time.Hour), 0, true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rec := &fakeRecovery{clear: tc.clear}
+		r.p.d.Recovery = rec
+		if tc.clear {
+			// The recoverer's contract is to have cleared the lock; the test does
+			// what a real one would.
+			r.p.d.Recovery = recovering{rec, r, conn.ID, "cm"}
+		}
+		out, _ := r.do("/v1/responses", `{"model":"cdx/cm","input":[{"type":"message","role":"user","content":"hi"}]}`)
+		if rec.asked != 1 || len(rec.seen) != 1 || rec.seen[0] != "cdx/cm" {
+			t.Errorf("%s: recovery asked %d times for %v", tc.name, rec.asked, rec.seen)
+		}
+		if out.Status != tc.status {
+			t.Errorf("%s: %d, want %d (%s)", tc.name, out.Status, tc.status, out.Body)
+		}
+	}
+}
+
+// recovering is a fakeRecovery that also clears the lock it was asked about, as
+// the real one does when the provider says the limit is gone.
+type recovering struct {
+	inner *fakeRecovery
+	r     *rig
+	id    string
+	model string
+}
+
+func (c recovering) Recover(ctx context.Context, provider, model string, locked []repository.Connection) bool {
+	if !c.inner.Recover(ctx, provider, model, locked) {
+		return false
+	}
+	_ = c.r.st.Connections().ClearLocks(ctx, c.id, repository.ClearAllModels, time.Now(), time.Time{})
+	return true
 }

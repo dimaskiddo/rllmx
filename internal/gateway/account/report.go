@@ -52,6 +52,9 @@ type FailInput struct {
 	Text     string
 	// ResetAt is when the provider says its limit ends, or the zero time.
 	ResetAt time.Time
+	// Scope is how far the provider's answer says the failure reaches; empty
+	// leaves it to the common rules.
+	Scope string
 }
 
 // Outcome is what the pipeline needs after a failure.
@@ -73,7 +76,7 @@ func (r *Reporter) Fail(ctx context.Context, in FailInput) (Outcome, error) {
 	}
 	now := r.now()
 	classify := func(level int) Decision {
-		return Classify(Input{Status: in.Status, Text: in.Text, Provider: in.Provider, Level: level, ResetAt: in.ResetAt, Now: now})
+		return Classify(Input{Status: in.Status, Text: in.Text, Provider: in.Provider, Level: level, ResetAt: in.ResetAt, Scope: in.Scope, Now: now})
 	}
 	probe := classify(0)
 	if !probe.Fallback {

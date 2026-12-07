@@ -4095,3 +4095,24 @@ func TestTheUsagePageNamesAFilteredAnswer(t *testing.T) {
 		t.Error("the status filter cannot select filtered answers")
 	}
 }
+
+// A routing select belongs to a skill whose mode may change: the list and the
+// Token Saver hide it for a fixed one, and the Studio sends the draft's own
+// value rather than a hard-coded request.
+func TestARoutingSelectShowsOnlyForARoutableSkill(t *testing.T) {
+	page := readWeb(t, "static/pages/skills.html")
+	if !strings.Contains(page, `x-show="skill.routable === true"`) {
+		t.Error("the skills row shows its routing select without asking whether the skill is routable")
+	}
+	if !strings.Contains(page, "skills.routingFixedAlways") {
+		t.Error("a fixed skill shows no mode")
+	}
+	saver := readWeb(t, "static/pages/token-saver.html")
+	if !strings.Contains(saver, "skill.enabled && skill.routable === true") {
+		t.Error("the token saver offers a mode for a fixed skill")
+	}
+	js := readWeb(t, "static/js/pages/skills-studio.js")
+	if !strings.Contains(js, "body.routable = s.routable === true") {
+		t.Error("the studio sends a routable value the operator never sees")
+	}
+}

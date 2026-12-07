@@ -18,7 +18,7 @@ func TestTheSeedLoginsDeclareTheirFlow(t *testing.T) {
 	claude, _ := reg.ByID("claude")
 	if o := claude.OAuth; o == nil || o.Redirect != RedirectLocal || o.Exchange != EncodingJSON || !o.EchoState || o.FixedPort != 0 ||
 		(o.Refresh.Encoding != EncodingJSON || o.Refresh.LeadSeconds != 14400) || len(o.Headers) != 0 ||
-		o.URLSuffix != "?beta=true" || !o.Disguise || o.Beta == nil || len(o.Beta.Base) != 9 || len(o.Beta.Heavy) != 2 ||
+		o.URLSuffix != "?beta=true" || !o.Disguise || o.Beta == nil || len(o.Beta.Base) != 4 ||
 		o.Session == nil || o.Session.Name != "x-claude-code-session-id" || o.Session.Keyed || o.Identity["User-Agent"] == "" {
 		t.Fatalf("claude: %+v", claude.OAuth)
 	}
@@ -75,7 +75,7 @@ func TestALoginBlockIsValidatedAtLoad(t *testing.T) {
 		{"beta flag with a comma", local + `,"beta":{"base":["a,b"]}`, "beta flag"},
 		{"beta flag with a newline", local + `,"beta":{"base":["a\nb"]}`, "beta flag"},
 		{"too many beta flags", local + `,"beta":{"base":[` + strings.TrimSuffix(strings.Repeat(`"f1",`, 33), ",") + `]}`, "beta"},
-		{"beta prefix with a space", local + `,"beta":{"base":["a"],"heavyPrefixes":["a b"]}`, "beta prefix"},
+		{"a removed beta field is refused", local + `,"beta":{"base":["a"],"heavyPrefixes":["a b"]}`, "unknown field"},
 		{"account without a source", local + `,"account":{"name":"X-Acct","from":[]}`, "oauth.account"},
 		{"account source not a field", local + `,"account":{"name":"X-Acct","from":["a.b"]}`, "field name"},
 		{"a good account", local + `,"account":{"name":"X-Acct","from":["accountId"]}`, ""},

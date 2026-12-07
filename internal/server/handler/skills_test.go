@@ -156,7 +156,7 @@ func TestTheStudioRefusesWhatItMayNotWrite(t *testing.T) {
 		code               int
 	}{
 		"traversal id":   {http.MethodPost, "/api/skills", `{"id":"../escape",` + base + `}`, 400},
-		"built-in id":    {http.MethodPut, "/api/skills/commit-lint", `{"id":"commit-lint",` + base + `}`, 400},
+		"built-in id":    {http.MethodPut, "/api/skills/human-commit", `{"id":"human-commit",` + base + `}`, 400},
 		"hook script":    {http.MethodPost, "/api/skills", `{"id":"x",` + base + `,"hook_script":"process.exit(1)"}`, 400},
 		"install":        {http.MethodPost, "/api/skills", `{"id":"x",` + base + `,"install_command":"npm i"}`, 400},
 		"source":         {http.MethodPost, "/api/skills", `{"id":"x",` + base + `,"source":"ecc"}`, 400},
@@ -406,5 +406,23 @@ func TestTheSkillListMarksWhatItsSwitchesLock(t *testing.T) {
 		if got := locked()[m.ID]; got != want {
 			t.Errorf("%s (source %q) locked=%v after the built-in group went off, want %v", m.ID, m.Source, got, want)
 		}
+	}
+}
+
+// A skill that pins its own routing refuses a write to its mode, while its
+// on/off switch and a routable skill's mode still save.
+func TestARoutingModeOfAFixedSkillIsRefused(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	db := func() *repository.Store { return m.st.Store }
+	m.settingsRoutes(&Settings{DB: db, Auth: m.auth, Skills: skillRegistry(t)})
+	if code, _, raw := m.call(http.MethodPatch, "/api/settings", `{"terseRoutingMode":"smart"}`, true); code != 400 || !strings.Contains(raw, "fixed") {
+		t.Fatalf("a fixed skill's mode was accepted: %d %s", code, raw)
+	}
+	if code, _, raw := m.call(http.MethodPatch, "/api/settings", `{"terseEnabled":false}`, true); code != 200 {
+		t.Fatalf("a fixed skill's switch was refused: %d %s", code, raw)
+	}
+	if code, _, raw := m.call(http.MethodPatch, "/api/settings", `{"simpleRoutingMode":"smart"}`, true); code != 200 {
+		t.Fatalf("a routable skill's mode was refused: %d %s", code, raw)
 	}
 }

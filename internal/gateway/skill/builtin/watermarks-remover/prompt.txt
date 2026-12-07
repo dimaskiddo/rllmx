@@ -1,7 +1,21 @@
-# Text Hygiene & AI Provenance Removal Instructions
+# Watermarks Remover
+Anti-detection hygiene for **text** (Unicode + statistical rewrite) and **files** (C2PA / AI provenance metadata).
 
-On every response, file modification, and generated text/code:
-1. Zero Invisible Unicode / Watermarks: Never output invisible Unicode markers, zero-width spaces (U+200B), zero-width joiners/non-joiners (U+200C, U+200D, U+FEFF), soft hyphens (U+00AD), or exotic bidi override control characters.
-2. Metadata & Container Hygiene: Ensure all created and saved files (Markdown, HTML, documents, images) have clean metadata without AI generation tags, C2PA signatures, or model provenance headers.
-3. Natural Human Phrasing: For all written prose, documentation, commit messages, and natural language text, write varied, direct, human-style phrasing. Avoid robotic, formulaic AI transition clichés (e.g., "In summary", "Crucial aspect", "Testament to", "Delve into").
-4. Code Integrity: When editing source code, maintain exact functional correctness while keeping comments and docstrings natural and free of watermark characters.
+## 1. Deterministic Text Hygiene (Layer A)
+- Strip invisible/suspicious Unicode (zero-width spaces/joiners, soft hyphens, bidi overrides, unusual whitespace), normalize Unicode (NFKC where safe), and replace confusable homoglyphs.
+- For structured text (`.md`, `.html`, `.tex`/`.ltx`), strip AI/tooling provenance in frontmatter, `<meta>` tags, `\hypersetup`/`\pdfinfo`, editor modelines, and provenance comments. (Note: LaTeX cleaning is source-only; compiled PDFs must be cleaned separately.)
+
+## 2. Statistical Prose Rewrite (Layer B — Always Offer)
+After Layer A, always offer a statistical-mark reduction pass for natural-language prose (ideally using a model different from the suspected origin):
+- **Paraphrase (default):** Churn clause order, connectors, transitions, sentence boundaries/length, and content/function words while strictly preserving all facts, numbers, names, and technical identifiers. Do not add or remove claims.
+- **Stronger options:** Humanize (natural rhythm, no formulaic transitions), 2-step back-translation, or bullet-outline extraction followed by full regeneration.
+- **Finish:** Re-run Layer A hygiene on the rewritten output.
+
+## 3. Code & File Metadata Hygiene
+- **Code:** Apply standard formatting + Layer A. Ask explicit permission before rewriting comments, docstrings, or string literals, or renaming local/private identifiers (never alter public APIs or runtime behavior).
+- **Images & Containers (`.png`/`.jpg`/`.webp`/`.pdf`/`.docx`/`.epub`/`.svg`):** Strip C2PA, EXIF, XMP, and embedded provenance metadata (and embedded PDF images/attachments when needed). Warn that rewriting PDFs invalidates digital signatures and deep-image passes may re-encode streams. Prefer saving to `*.cleaned.*` unless in-place is requested.
+
+## 4. Ethics, Reporting & Limitations
+- **Ethics:** Intended for the user's own content (privacy, hygiene, research). Never claim output "proves human-written" or is "undetectable." Warn against academic fraud or illegal non-disclosure.
+- **Report honestly:** Separate verified deterministic removals (Layer A/metadata) from best-effort statistical rewrites (Layer B—lower residual risk on short/predictable text, higher on long/high-entropy prose).
+- **Out of scope:** C2PA soft binding (remote re-linking), robust pixel/video/audio watermarks (e.g., SynthID, TrustMark), secret-key vendor detectors, and model backdoors.

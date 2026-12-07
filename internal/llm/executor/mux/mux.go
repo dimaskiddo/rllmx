@@ -62,6 +62,12 @@ type Options struct {
 	// KiroCreateResponse is when a Kiro request uses its Responses transport;
 	// empty is auto.
 	KiroCreateResponse settings.KiroCreateResponse
+	// Antigravity429 is the upstream 429s one Antigravity request may spend; zero
+	// takes the default.
+	Antigravity429 int
+	// FirstEvent is how long an Antigravity stream may stay silent after its
+	// headers before the attempt is failed over; zero waits without a bound.
+	FirstEvent time.Duration
 }
 
 // New builds a Mux around the default executor, with the specialized ones
@@ -79,7 +85,7 @@ func New(d *executor.Default, o Options) *Mux {
 		upstream.ExecutorMinimaxCode:   &codebuddy.MinimaxCode{Default: d},
 
 		upstream.ExecutorGeminiCLI:     &google.CloudCode{Default: d},
-		upstream.ExecutorAntigravity:   &google.CloudCode{Default: d, Antigravity: true},
+		upstream.ExecutorAntigravity:   &google.CloudCode{Default: d, Antigravity: true, Refused: google.NewRefusals(), Budget429: o.Antigravity429, FirstEvent: o.FirstEvent},
 		upstream.ExecutorVertex:        &google.Vertex{Default: d, Tokens: o.VertexTokens},
 		upstream.ExecutorVertexPartner: &google.Vertex{Default: d, Tokens: o.VertexTokens, Partner: true},
 

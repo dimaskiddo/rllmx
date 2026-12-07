@@ -394,3 +394,21 @@ func FuzzParseError(f *testing.F) {
 		}
 	})
 }
+
+func TestAResetTimeReadsSecondsUnixStampsAndDates(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for raw, want := range map[string]time.Time{
+		"90":                            now.Add(90 * time.Second),
+		"1.5":                           now.Add(1500 * time.Millisecond),
+		"1800000000":                    time.Unix(1800000000, 0),
+		"Mon, 07 Dec 2026 11:00:00 GMT": time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC),
+		"2026-12-07T12:00:00Z":          time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC),
+		" 30 ":                          now.Add(30 * time.Second),
+		"":                              {},
+		"soon":                          {},
+	} {
+		if got := ResetTime(raw, now); !got.Equal(want) {
+			t.Errorf("%q: %v, want %v", raw, got, want)
+		}
+	}
+}

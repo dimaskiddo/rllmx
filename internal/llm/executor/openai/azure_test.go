@@ -88,3 +88,37 @@ func TestAzureRefusesAnythingThatCouldRedirectTheKey(t *testing.T) {
 		t.Fatalf("no key: %v", err)
 	}
 }
+
+func TestAPoolConnectionRoutesByTheRequestedModelAndAFixedOneWinsOtherwise(t *testing.T) {
+	pool := map[string]string{"azureEndpoint": "https://res.openai.azure.com", "deployment": "prod", "deploymentMode": "pool"}
+	r, err := azureRun(t, pool, llm.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.URL.Path; got != "/openai/deployments/gpt-4o/chat/completions" {
+		t.Fatalf("a pool routed to %s", got)
+	}
+	// A pool with no model named falls back to the fixed deployment.
+	cap := &capture{}
+	a := &Azure{Default: &executor.Default{Client: &http.Client{Transport: cap}}}
+	resp, err := a.Execute(context.Background(), executor.Request{
+		Entry: upstream.Entry{Executor: upstream.ExecutorAzure}, Key: llm.Secret, Body: []byte(`{}`),
+		Account: tests.Account(map[string]string{"azureEndpoint": "https://res.openai.azure.com", "deployment": "prod", "deploymentMode": "pool"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if cap.got.URL.Path != "/openai/deployments/prod/chat/completions" {
+		t.Fatalf("a pool with no model: %s", cap.got.URL.Path)
+	}
+	// Fixed mode keeps its deployment whatever the model is.
+	r, err = azureRun(t, map[string]string{"azureEndpoint": "https://res.openai.azure.com", "deployment": "prod"}, llm.Secret)
+	if err != nil || r.URL.Path != "/openai/deployments/prod/chat/completions" {
+		t.Fatalf("%v %v", err, r.URL)
+	}
+	// A pool name is still validated: nothing that could redirect the key.
+	if _, err := azureRun(t, map[string]string{"azureEndpoint": "https://res.openai.azure.com", "deploymentMode": "pool"}, llm.Secret); err != nil {
+		t.Fatalf("a plain model id is refused: %v", err)
+	}
+}

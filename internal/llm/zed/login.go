@@ -71,13 +71,17 @@ func (s SignIn) Decrypt(encrypted string) (string, error) {
 	return validToken(out)
 }
 
+// minToken is the shortest token the service issues. A shorter answer is not one:
+// a decryption that reads as text by chance still cannot be a credential.
+const minToken = 16
+
 // validToken holds a decrypted answer to text a credential can be.
 func validToken(b []byte) (string, error) {
 	if len(b) == 0 || len(b) > 8<<10 || !utf8.Valid(b) {
 		return "", ErrDecrypt
 	}
 	s := strings.TrimSpace(string(b))
-	if s == "" || text.HasASCIIControl(s) {
+	if len(s) < minToken || text.HasASCIIControl(s) {
 		return "", ErrDecrypt
 	}
 	return s, nil

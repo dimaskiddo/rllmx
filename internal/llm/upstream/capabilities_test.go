@@ -498,3 +498,122 @@ func TestTheSharedFamiliesAnswerVisionAndReasoning(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCapabilitiesOfTheSyncAreResolved(t *testing.T) {
+	c := caps(t)
+	for name, tc := range map[string]struct {
+		provider, model string
+		want            Capability
+	}{
+		"glm 5.4 keeps the 1M window and forced thinking": {"glm", "glm-5.4", Capability{Reasoning: true, ThinkingFormat: "zai", ThinkingEffortSupported: true, ThinkingCanOff: false, ContextWindow: 1000000, MaxOutput: 128000}},
+		"a hyphenated glm id reaches the same row":        {"glm", "glm-5-4", Capability{Reasoning: true, ThinkingFormat: "zai", ThinkingEffortSupported: true, ThinkingCanOff: false, ContextWindow: 1000000, MaxOutput: 128000}},
+		"nvidia's miniMax m3.1 flash":                     {"nvidia", "minimaxai/minimax-m3.1-flash", Capability{Vision: true, Tools: true, Reasoning: true, ThinkingFormat: "openai", ThinkingCanOff: false, ContextWindow: 262144, MaxOutput: 131072}},
+		"kiro's auto is vision capable":                   {"kiro", "auto", Capability{Vision: true}},
+	} {
+		got := c.For(tc.provider, tc.model)
+		if got.Vision != tc.want.Vision || got.Reasoning != tc.want.Reasoning {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
+		}
+		if tc.want.ThinkingFormat != "" && got.ThinkingCanOff != tc.want.ThinkingCanOff {
+			t.Errorf("%s: thinkingCanOff %v, want %v", name, got.ThinkingCanOff, tc.want.ThinkingCanOff)
+		}
+		if tc.want.Tools && !got.Tools {
+			t.Errorf("%s: tools off", name)
+		}
+		if tc.want.ContextWindow != 0 && got.ContextWindow != tc.want.ContextWindow {
+			t.Errorf("%s: context %d, want %d", name, got.ContextWindow, tc.want.ContextWindow)
+		}
+		if tc.want.MaxOutput != 0 && got.MaxOutput != tc.want.MaxOutput {
+			t.Errorf("%s: maxOutput %d, want %d", name, got.MaxOutput, tc.want.MaxOutput)
+		}
+		if tc.want.ThinkingFormat != "" && got.ThinkingFormat != tc.want.ThinkingFormat {
+			t.Errorf("%s: thinking format %q, want %q", name, got.ThinkingFormat, tc.want.ThinkingFormat)
+		}
+		if tc.want.ThinkingEffortSupported && !got.ThinkingEffortSupported {
+			t.Errorf("%s: effort off", name)
+		}
+	}
+}
+
+func TestEveryCommandCodeModelIsCappedAtTheOutputTheWireTakes(t *testing.T) {
+	c := caps(t)
+	for _, model := range []string{"deepseek/deepseek-v4-pro", "deepseek/deepseek-v4.1-flash", "zai-org/GLM-5.4", "moonshotai/Kimi-K3.1-Pro", "a-model-no-row-names"} {
+		if got := c.For("commandcode", model); got.MaxOutput != 200000 {
+			t.Errorf("%s: maxOutput %d, want the wire's 200000", model, got.MaxOutput)
+		}
+	}
+	if got := c.For("deepseek", "deepseek-v4-pro"); got.MaxOutput != 384000 {
+		t.Errorf("another provider kept its own cap: %d", got.MaxOutput)
+	}
+}
+
+// The cap rule once matched first and left every model without reasoning, a
+// thinking format and its window.
+func TestACommandCodeModelKeepsItsReasoningWindowAndImageInput(t *testing.T) {
+	c := caps(t)
+	for model, vision := range map[string]bool{
+		"zai-org/GLM-5.4": true, "moonshotai/Kimi-K3.1-Pro": true, "Qwen/Qwen3.7-Plus": true, "a-model-no-row-names": true,
+		"deepseek/deepseek-v4-pro": false, "zai-org/GLM-5.2": false, "Qwen/Qwen3.7-Max": false, "stepfun/Step-3.5-Flash": false,
+	} {
+		got := c.For("commandcode", model)
+		if !got.Reasoning || got.ThinkingFormat != "commandcode" || got.ContextWindow != 1000000 {
+			t.Errorf("%s lost what the lane gives every model: %+v", model, got)
+		}
+		if got.Vision != vision {
+			t.Errorf("%s: vision %v, want %v", model, got.Vision, vision)
+		}
+	}
+}
+
+func TestAComboSeatUnderTheProvidersAliasGetsTheSameCapabilities(t *testing.T) {
+	c := caps(t)
+	// "kr" is Kiro's operator-facing alias; capability rows are keyed by its id.
+	for _, provider := range []string{"kiro", "kr"} {
+		if got := c.For(provider, "auto"); !got.Vision {
+			t.Errorf("%s/auto: vision %v", provider, got.Vision)
+		}
+		if got := c.For(provider, "glm-5-4"); !got.Reasoning || got.ThinkingCanOff {
+			t.Errorf("%s/glm-5-4: %+v", provider, got)
+		}
+	}
+}
+
+func TestTheDataSwitchesOnWhatTheTranslatorsOnlyActOnWhenAskedTo(t *testing.T) {
+	c := caps(t)
+	var coerce bool
+	for _, r := range c.ParamRules("nvidia", "some-model") {
+		coerce = coerce || r.CoerceSchemaNumbers
+	}
+	if !coerce {
+		t.Error("nvidia schemas are not coerced")
+	}
+	for _, r := range c.ParamRules("openai", "gpt-4o") {
+		if r.CoerceSchemaNumbers {
+			t.Error("another provider's schemas are coerced")
+		}
+	}
+	for _, model := range []string{"claude-opus-5.5", "claude-opus-5-5", "claude-opus-5-5-high", "claude-opus-5.5-thinking-agentic"} {
+		if got := c.For("anthropic", model); !got.RelaxToolChoice {
+			t.Errorf("%s keeps a forced tool choice that it refuses", model)
+		}
+	}
+	if c.For("anthropic", "claude-opus-5").RelaxToolChoice || c.For("anthropic", "claude-sonnet-5-5").RelaxToolChoice {
+		t.Error("a model that takes a forced tool choice has it relaxed")
+	}
+}
+
+func TestModelNamesAddTheDottedGLMVersionInAnyCaseAndOnlyForGLM(t *testing.T) {
+	for model, want := range map[string][]string{
+		"glm-5-4":           {"glm-5-4", "glm-5.4"},
+		"zai-org/GLM-5-4":   {"zai-org/GLM-5-4", "GLM-5-4", "zai-org/glm-5.4", "glm-5.4"},
+		"GLM-5-4-fast":      {"GLM-5-4-fast", "glm-5.4-fast"},
+		"glm-5.4":           {"glm-5.4"},
+		"deepseek-v4-pro":   {"deepseek-v4-pro"},
+		"vendor/some-model": {"vendor/some-model", "some-model"},
+	} {
+		got := modelNames(model)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", model, got, want)
+		}
+	}
+}

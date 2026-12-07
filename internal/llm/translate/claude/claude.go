@@ -118,7 +118,7 @@ func readClaudeMessage(m gjson.Result) []translate.Message {
 	// Anthropic only accepts as a user turn.
 	if role == "system" {
 		if t := claudeBlocksText(content); strings.TrimSpace(t) != "" {
-			return []translate.Message{{Role: translate.RoleUser, Content: translate.TextPart("<instructions>\n" + t + "\n</instructions>")}}
+			return []translate.Message{{Role: translate.RoleUser, Content: translate.TextPart("<instructions>\n" + t + "\n</instructions>"), MidSystem: t}}
 		}
 		return nil
 	}

@@ -10,13 +10,14 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 )
 
-// toolDiff is a tool result the detector recognises and the filter shrinks.
+// toolDiff is a tool result the detector recognises and a lossless filter
+// shrinks: a build log, whose progress lines collapse to a count.
 func toolDiff() string {
 	var b strings.Builder
-	b.WriteString("diff --git a/foo.go b/foo.go\n@@ -1 +1,2 @@\n")
 	for i := 0; i < 200; i++ {
-		fmt.Fprintf(&b, "-old line %d\n+new line %d\n", i, i)
+		fmt.Fprintf(&b, "Compiling crate%d v1.0.%d\n", i, i)
 	}
+	b.WriteString("Finished dev profile in 3s\n")
 	return b.String()
 }
 
@@ -37,7 +38,7 @@ func TestApplyCompactsSuccessfulToolResultsOnly(t *testing.T) {
 		toolMessage(kept, true),
 	)
 	st := Apply(context.Background(), nil, r, Options{RTK: true})
-	if !st.Changed() || st.Saved <= 0 || len(st.Filters) != 1 || st.Filters[0] != "git-diff" {
+	if !st.Changed() || st.Saved <= 0 || len(st.Filters) != 1 || st.Filters[0] != "build-output" {
 		t.Fatalf("stats %+v", st)
 	}
 	if got := r.Messages[1].Content[0].Text; len(got) >= len(diff) {
@@ -45,6 +46,30 @@ func TestApplyCompactsSuccessfulToolResultsOnly(t *testing.T) {
 	}
 	if got := r.Messages[2].Content[0].Text; got != kept {
 		t.Fatal("a failed tool result was rewritten")
+	}
+}
+
+func TestAReadToolsOutputIsNeverRewrittenAndAnotherToolsIs(t *testing.T) {
+	out := toolDiff()
+	call := func(id, name string) translate.Message {
+		return translate.Message{Role: translate.RoleAssistant, ToolCalls: []translate.ToolCall{{ID: id, Name: name}}}
+	}
+	result := func(id, text string) translate.Message {
+		return translate.Message{Role: translate.RoleTool, ToolCallID: id, Content: translate.TextPart(text)}
+	}
+	r := requestWith(call("c1", "Read"), result("c1", out), call("c2", "Bash"), result("c2", out), result("c3", out))
+	st := Apply(context.Background(), nil, r, Options{RTK: true})
+	if got := r.Messages[1].Content[0].Text; got != out {
+		t.Fatal("a Read result was rewritten")
+	}
+	if got := r.Messages[3].Content[0].Text; len(got) >= len(out) {
+		t.Fatalf("a Bash result was not compacted: %d bytes", len(got))
+	}
+	if got := r.Messages[4].Content[0].Text; len(got) >= len(out) {
+		t.Fatalf("a result with no known call still takes a lossless filter: %d bytes", len(got))
+	}
+	if len(st.Filters) != 1 {
+		t.Fatalf("stats %+v", st)
 	}
 }
 

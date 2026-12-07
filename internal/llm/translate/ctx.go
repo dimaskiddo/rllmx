@@ -47,6 +47,10 @@ type Ctx struct {
 	// Set only while the attempt was disguised (see Cloak) and nil otherwise, so
 	// a name is never changed on an attempt that renamed nothing.
 	ToolName func(name string) string
+	// Placeholders are the stand-in thought signatures the router and the vendors'
+	// clients put on a call that has none. A client signature that is one of them
+	// proves nothing, so a signature remembered from the real answer wins over it.
+	Placeholders []string
 	// Signature is the placeholder thought signature a Gemini-family writer puts
 	// on the first function call that has none. Empty means none is added.
 	Signature string

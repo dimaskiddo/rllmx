@@ -637,3 +637,29 @@ func TestAnImageModelOfAChatProviderIsNotListedAsAChatModel(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+const azure = `{"id":"azure","category":"apikey","display":{"name":"Z"},"transport":{"baseUrl":"https://{accountId}.openai.azure.com","format":"openai"},"auth":{"scheme":"raw","header":"api-key"},"models":[{"id":"gpt-4o"}]}`
+
+func TestAzurePoolDeploymentsArePublishedBesideTheStaticModels(t *testing.T) {
+	reg, err := upstream.Load(fstest.MapFS{"data/azure.json": {Data: []byte(azure)}}, "data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := upstream.LoadCapabilities(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{t: t, kv: &fakeKV{scopes: map[string]map[string]string{}, disabled: map[string][]string{}},
+		conns: &fakeConns{list: []repository.Connection{
+			conn("c1", "azure", `{"apiKey":"k","providerSpecificData":{"deploymentMode":"pool","enabledModels":["prod-east","prod-west","prod-east"]}}`),
+			conn("c2", "azure", `{"apiKey":"k","providerSpecificData":{"deployment":"fixed"}}`),
+		}}, nodes: &fakeNodes{}, combos: &fakeCombos{}}
+	r.wire(reg, caps)
+	got := r.ids(anyone)
+	if !has(got, "azure/gpt-4o", "azure/prod-east", "azure/prod-west") {
+		t.Fatalf("%v", got)
+	}
+	if len(got) != 3 {
+		t.Fatalf("a pooled name repeated or a fixed deployment was published: %v", got)
+	}
+}

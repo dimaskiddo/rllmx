@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 )
@@ -620,5 +622,57 @@ func TestAThinkingDecisionOwnsTheEffortButKeepsTheOtherOutputConfigKeys(t *testi
 		if name == "budget" && cfg["effort"] != nil {
 			t.Errorf("%s: the client's effort rode along: %s", name, out)
 		}
+	}
+}
+
+func TestAMidConversationSystemTurnStaysASystemTurnOnlyWhereAnthropicTakesIt(t *testing.T) {
+	const tools = `"tools":[{"name":"a","input_schema":{"type":"object"}}]`
+	body := func(system, extra string) string {
+		return `{"model":"m","max_tokens":9,` + system + extra + `"messages":[{"role":"user","content":"a"},{"role":"system","content":"be terse"},{"role":"user","content":"b"}]}`
+	}
+	roles := func(b, provider, model string) []string {
+		c := cctx()
+		c.Provider, c.Model = provider, model
+		req, err := ClaudeCodec{}.ReadRequest([]byte(b), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := ClaudeCodec{}.WriteRequest(req, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, m := range gjson.GetBytes(out, "messages").Array() {
+			got = append(got, m.Get("role").String())
+		}
+		return got
+	}
+	system := `"system":"s",`
+	cases := []struct {
+		name, body, provider, model string
+		want                        string
+	}{
+		{"kept", body(system, tools+","), "claude", "claude-opus-5", "user,system,user"},
+		{"sonnet 5.5", body(system, tools+","), "claude", "claude-sonnet-5-5", "user,system,user"},
+		{"another provider folds it", body(system, tools+","), "other", "claude-opus-5", "user"},
+		{"a model that does not take it", body(system, tools+","), "claude", "claude-haiku-4-5", "user"},
+		{"no tools", body(system, ""), "claude", "claude-opus-5", "user"},
+		{"no top level system", body("", tools+","), "claude", "claude-opus-5", "user"},
+	}
+	for _, tc := range cases {
+		got := strings.Join(roles(tc.body, tc.provider, tc.model), ",")
+		if tc.want == "user" {
+			if strings.Contains(got, "system") {
+				t.Errorf("%s: roles %s must hold no system turn", tc.name, got)
+			}
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("%s: roles %s, want %s", tc.name, got, tc.want)
+		}
+	}
+	lead := `{"model":"m","max_tokens":9,"system":"s",` + tools + `,"messages":[{"role":"system","content":"first"},{"role":"user","content":"a"}]}`
+	if got := strings.Join(roles(lead, "claude", "claude-opus-5"), ","); strings.Contains(got, "system") {
+		t.Errorf("a leading system turn is not mid-conversation: %s", got)
 	}
 }

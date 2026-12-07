@@ -25,7 +25,7 @@ Every change uses the `humanizer` skill for prose (docs, comments, commit and re
 
 ## Clean-Room & Parity
 
-- 9router is a behavior reference only. Never copy, port, import or commit its code, layout or filenames.
+- 9router and RTK (`references/rtk`, Rust, Apache-2.0) are behavior references only. Never copy, port, import or commit their code, layout or filenames. RTK is the reference for the token-saver filters alone (`design doc 10`); no code or text of it is copied, so no NOTICE file is needed.
 - Re-author data tables (providers, prices, capabilities, models) by hand from the reference. Never convert with a script.
 - Docs may name 9router. Code, comments, identifiers, tests and fixtures never do, except the on-disk compatibility surface (database identifiers, `modelLock_` keys, API key format) and the one response header existing video clients read, `x-9router-connection-id`.
 - **Reference first:** read how 9router does a mechanism before asking. Ask only when it is silent, ambiguous or conflicts with a rule here.
@@ -143,7 +143,7 @@ Full wording and reasons for the Go rules: `docs/ARCHITECTURE.md`, Go Convention
 | `internal/web/` | Embedded dashboard files |
 | `tests/` | Shared test helpers and doubles |
 | `tools/mutant.sh` | Mutation check |
-| `references/` | Read-only 9router sources (git-ignored; Clean-Room) |
+| `references/` | Read-only 9router and RTK sources (git-ignored; Clean-Room) |
 | `docs/design/` | One design doc per area: status, design, parity rows, divergences, findings. **Design authority**; index in `docs/design/README.md` |
 | `.env.example` | Every variable with its default |
 | `ROADMAP.md` | What is built, partial and planned, written for readers |

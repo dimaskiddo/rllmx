@@ -16,6 +16,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 	"github.com/dimaskiddo/rllmx/internal/platform/settings"
 	"github.com/dimaskiddo/rllmx/internal/server"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
 // bindName keeps this binding apart from the sign-in cookies' own.
@@ -27,6 +28,8 @@ type OAuth struct {
 	Service *oauth.Service
 	Auth    *auth.Authenticator
 	Server  *settings.Server
+	// DB reads the row a reconnect names; nil refuses every reconnect.
+	DB func() *repository.Store
 }
 
 func (h *OAuth) bind(r *http.Request) string {
@@ -288,10 +291,14 @@ func (h *OAuth) start(c *gin.Context, app *oauth.App) {
 	}
 	local := server.IsLocalRequest(r, h.Auth.TrustLoopback)
 	base, _ := sso.PublicBase(h.Server, r, local)
+	reconnect, ok := h.reconnectTarget(c, c.Param("provider"))
+	if !ok {
+		return
+	}
 	started, err := h.Service.Start(oauth.StartRequest{
 		Provider: c.Param("provider"), Bind: bind, Local: local,
 		RouterPort: h.routerPort(r, local), PublicBase: base, App: app,
-		Variant: strings.TrimSpace(c.Query("variant")),
+		Variant: strings.TrimSpace(c.Query("variant")), Reconnect: reconnect,
 	})
 	switch {
 	case errors.Is(err, oauth.ErrUnsupported):
@@ -309,11 +316,43 @@ func (h *OAuth) start(c *gin.Context, app *oauth.App) {
 	case errors.Is(err, oauth.ErrPublicBase):
 		flat(c, http.StatusBadRequest, "Set APP_URL to the address of this gateway to use this login")
 		return
+	case errors.Is(err, oauth.ErrNoReconnect):
+		flat(c, http.StatusBadRequest, "This provider's login cannot refresh an account in place")
+		return
 	case err != nil:
 		flat(c, http.StatusServiceUnavailable, "The login could not be started")
 		return
 	}
 	c.JSON(http.StatusOK, started)
+}
+
+// reconnectTarget reads the connection a reconnect names and checks it is an
+// OAuth login of this provider, so a login can never overwrite another
+// provider's account or put a token on a key-based row.
+// It answers the 404 itself and reports false when it did.
+func (h *OAuth) reconnectTarget(c *gin.Context, provider string) (string, bool) {
+	id := strings.TrimSpace(c.Query("reconnectConnectionId"))
+	if id == "" {
+		return "", true
+	}
+	var st *repository.Store
+	if h.DB != nil {
+		st = h.DB()
+	}
+	if st == nil {
+		flat(c, http.StatusServiceUnavailable, "Storage is not available")
+		return "", false
+	}
+	conn, found, err := st.Connections().Get(c.Request.Context(), id)
+	if err != nil {
+		flat(c, http.StatusServiceUnavailable, "Storage is not available")
+		return "", false
+	}
+	if !found || conn.Provider != provider || conn.AuthType != "oauth" {
+		flat(c, http.StatusNotFound, "Connection not found")
+		return "", false
+	}
+	return id, true
 }
 
 // DeviceCode answers GET /api/oauth/{provider}/device-code: it starts a device
@@ -326,13 +365,20 @@ func (h *OAuth) DeviceCode(c *gin.Context) {
 		flat(c, http.StatusUnauthorized, "Sign in to the dashboard first")
 		return
 	}
-	started, err := h.Service.StartDevice(r.Context(), c.Param("provider"), bind)
+	reconnect, ok := h.reconnectTarget(c, c.Param("provider"))
+	if !ok {
+		return
+	}
+	started, err := h.Service.StartDevice(r.Context(), c.Param("provider"), bind, reconnect)
 	switch {
 	case errors.Is(err, oauth.ErrUnsupported):
 		flat(c, http.StatusNotFound, "This provider has no device login")
 		return
 	case errors.Is(err, oauth.ErrDisabled):
 		flat(c, http.StatusBadRequest, "This login is switched off: its client id is not configured")
+		return
+	case errors.Is(err, oauth.ErrNoReconnect):
+		flat(c, http.StatusBadRequest, "This provider's login cannot refresh an account in place")
 		return
 	case oauth.ClassOf(err) == oauth.ClassTransport:
 		flat(c, http.StatusBadGateway, "The provider could not be reached")

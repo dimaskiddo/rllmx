@@ -102,6 +102,7 @@
     },
     {
       "provider": "nvidia",
+      "coerceSchemaNumbers": true,
       "drop": [
         "client_metadata",
         "prompt_cache_key",
@@ -110,6 +111,13 @@
         "thinking_budget",
         "user_id",
         "custom_field"
+      ]
+    },
+    {
+      "provider": "nvidia",
+      "pattern": "*minimax*",
+      "drop": [
+        "thinking"
       ]
     },
     {

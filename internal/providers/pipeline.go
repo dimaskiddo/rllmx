@@ -80,7 +80,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Executor: mux.New(&executor.Default{Client: client, Fresh: freshClient(h.Upstream), Agents: h.Agents}, mux.Options{
 			PeekIdle: h.Stream.Stall, VertexTokens: h.Google.Vertex, MimoCookies: h.Google.Mimo, OpenCodeClient: freeLane,
 			ZedTokens: h.Zed, FreebuffSessions: h.Freebuff, QoderKey: qoderKey(h.Registry), Cache: app.Cache(),
-			KiroCreateResponse: h.Upstream.KiroCreateResponse,
+			KiroCreateResponse: h.Upstream.KiroCreateResponse, Antigravity429: h.Upstream.AntigravityMax429, FirstEvent: h.Stream.FirstChunk,
 		}),
 		Nodes:          store.Nodes(),
 		Registry:       h.Registry,
@@ -106,6 +106,8 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Replay:         signatureCache(app),
 		Refresher:      h.Refresher,
 		Minter:         h.Minter,
+		Accounts:       h.Quota,
+		Recovery:       codexRecoverer(store.Connections(), h.Quota, log),
 		Projects:       h.Google.Projects,
 		Targets:        zed.Targets{Client: h.Zed},
 		Catalog:        CatalogGuard(h, app),

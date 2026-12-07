@@ -10,29 +10,224 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
-// betaList is the anthropic-beta value for one request: the provider's base
-// flags, the heavy ones for the models that use them, minus the summary flag
-// when the client asked for thinking summaries, then the client's own flags.
-// Order is kept and nothing repeats.
-func betaList(b *upstream.Beta, model string, body []byte, client []string) string {
+// Anthropic beta flags the list is built from. The first group is always sent;
+// the rest follow the model or something in the body.
+const (
+	betaOAuth             = "oauth-2025-04-20"
+	betaContext1M         = "context-1m-2025-08-07"
+	betaRedactThinking    = "redact-thinking-2026-02-12"
+	betaMidSystem         = "mid-conversation-system-2026-04-07"
+	betaMidOutputConfig   = "mid-conversation-output-config-2026-07-01"
+	betaPerTurnControl    = "per-turn-control-2026-07-01"
+	betaMidToolChanges    = "mid-conversation-tool-changes-2026-07-01"
+	betaInlineTools       = "inline-tools-2026-09-15"
+	betaClearAt           = "mid-conversation-system-clear-at-2026-08-21"
+	betaDangerousToolUse  = "dangerous-tool-use-2026-09-03"
+	betaAdvisorTool       = "advisor-tool-2026-03-01"
+	betaAdvancedToolUse   = "advanced-tool-use-2025-11-20"
+	betaEffort            = "effort-2025-11-24"
+	betaServerFallback    = "server-side-fallback-2026-06-01"
+	betaFallbackCredit    = "fallback-credit-2026-06-01"
+	betaStructuredOutputs = "structured-outputs-2025-12-15"
+	betaThinkingDisplay   = "thinking-display-updates-2026-08-18"
+	betaThinkingBinding   = "thinking-binding-controls-2026-08-01"
+	betaExtendedCache     = "extended-cache-ttl-2025-04-11"
+	betaCacheEvict        = "prompt-caching-evict-2026-05-12"
+	betaCacheDiagnosis    = "cache-diagnosis-2026-04-07"
+	betaFastMode          = "fast-mode-2026-02-01"
+	betaClaudeCode        = "claude-code-20250219"
+)
+
+// betaInput is what the beta list of one Claude request depends on besides the
+// model and the body.
+type betaInput struct {
+	// OAuth says the request carries a Claude login's token.
+	OAuth bool
+	// FirstParty says the request ends on the provider's own API.
+	FirstParty bool
+	// Native says the client is a confirmed Claude Code, which keeps its own list.
+	Native bool
+	// Client is the flags the client sent, already checked.
+	Client []string
+}
+
+// betaList is the anthropic-beta value for one request. The provider's base
+// flags always go; the rest follow the model, the body and what the client
+// asked for, so the list matches the tool's current wire shape instead of a
+// fixed superset. A confirmed native client starts from its own list, minus the
+// redaction flag when it asks for summarized thinking, and the flags the model
+// and the body call for are added to it. Order is kept and
+// nothing repeats; a flag the table does not know is forwarded.
+func betaList(b *upstream.Beta, model string, body []byte, in betaInput) string {
 	if b == nil {
-		return strings.Join(dedupe(client), ",")
+		return strings.Join(dedupe(in.Client), ",")
 	}
-	flags := make([]string, 0, len(b.Base)+len(b.Heavy)+len(client))
-	summaries := gjson.GetBytes(body, "thinking.display").String() == "summarized"
+	flags := make([]string, 0, len(b.Base)+len(in.Client)+12)
+	display := gjson.GetBytes(body, "thinking.display").String()
+	if in.Native {
+		for _, f := range in.Client {
+			if f == betaRedactThinking && (display == "summarized" || display == "updates") {
+				continue
+			}
+			flags = append(flags, f)
+		}
+		if in.OAuth && !slices.Contains(flags, betaOAuth) {
+			at := slices.Index(flags, betaClaudeCode) + 1
+			flags = slices.Insert(flags, at, betaOAuth)
+		}
+	}
+	has := func(f string) bool { return slices.Contains(in.Client, f) }
+	add := func(f string) {
+		if !slices.Contains(flags, f) {
+			flags = append(flags, f)
+		}
+	}
+	when := func(f string, cond bool) {
+		if cond || has(f) {
+			add(f)
+		}
+	}
+
+	m := canonicalModel(model)
+	heavy := strings.HasPrefix(m, "claude-opus") || strings.HasPrefix(m, "claude-sonnet")
+	sonnet5 := m == "claude-sonnet-5" || strings.HasPrefix(m, "claude-sonnet-5-")
+	facts := readBody(body)
+	mid := facts.midSystem || has(betaMidSystem)
+
 	for _, f := range b.Base {
-		if f == b.Summary && summaries {
+		if f == betaOAuth && !in.OAuth {
 			continue
 		}
-		flags = append(flags, f)
+		add(f)
 	}
-	for _, p := range b.HeavyPrefixes {
-		if strings.HasPrefix(model, p) {
-			flags = append(flags, b.Heavy...)
-			break
+	if in.OAuth {
+		add(betaOAuth)
+	}
+	when(betaContext1M, strings.Contains(strings.ToLower(model), "[1m]"))
+	if mid {
+		add(betaMidSystem)
+	}
+	when(betaMidToolChanges, !sonnet5 && (in.FirstParty && heavy || mid))
+	when(betaMidOutputConfig, facts.outputConfig)
+	when(betaPerTurnControl, m == "claude-opus-5-5" || strings.Contains(m, "fable-5-1"))
+	when(betaInlineTools, in.FirstParty && heavy)
+	when(betaAdvisorTool, in.FirstParty && heavy || toolNamed(body, "advisor_"))
+	when(betaAdvancedToolUse, heavy || toolNamed(body, "tool_search"))
+	when(betaClearAt, facts.clearAt)
+	when(betaDangerousToolUse, gjson.GetBytes(body, "safeguards").Exists())
+	when(betaEffort, heavy)
+	when(betaServerFallback, gjson.GetBytes(body, "fallbacks").Exists())
+	when(betaFallbackCredit, gjson.GetBytes(body, "fallback_credit_token").Exists() || in.OAuth && gjson.GetBytes(body, "fallbacks").Exists())
+	when(betaStructuredOutputs, gjson.GetBytes(body, "output_config.format.type").String() == "json_schema" || gjson.GetBytes(body, "response_format").IsObject())
+	when(betaThinkingBinding, gjson.GetBytes(body, "thinking.block_binding").Exists())
+	if gjson.GetBytes(body, "thinking.type").String() != "disabled" {
+		when(betaThinkingDisplay, display == "updates")
+	}
+	when(betaFastMode, gjson.GetBytes(body, "speed").String() == "fast")
+	when(betaExtendedCache, in.OAuth || facts.hourTTL)
+	when(betaCacheEvict, gjson.GetBytes(body, "evict_on_complete").Exists())
+	when(betaCacheDiagnosis, gjson.GetBytes(body, "diagnostics").Exists())
+	for _, f := range in.Client {
+		if in.Native && f == betaRedactThinking && (display == "summarized" || display == "updates") {
+			continue
+		}
+		add(f)
+	}
+	return strings.Join(flags, ",")
+}
+
+// canonicalModel is the model id without a context suffix or a provider prefix.
+func canonicalModel(model string) string {
+	m := strings.ToLower(model)
+	if i := strings.LastIndexByte(m, '['); i >= 0 && strings.HasSuffix(m, "]") {
+		m = m[:i]
+	}
+	if i := strings.LastIndexByte(m, '/'); i >= 0 {
+		m = m[i+1:]
+	}
+	return m
+}
+
+// bodyFacts are what the beta list reads out of a request's messages and
+// cache-control marks, found in one walk of the body.
+type bodyFacts struct {
+	midSystem    bool // a system turn after the first user turn, the only shape its beta is for
+	outputConfig bool // a message that carries output_config
+	clearAt      bool // a clear_at on a message or a content block
+	hourTTL      bool // a one-hour cache_control anywhere
+}
+
+// readBody walks the system blocks, the tools and each message once.
+func readBody(body []byte) bodyFacts {
+	var f bodyFacts
+	hour := func(v gjson.Result) bool { return v.Get("cache_control.ttl").String() == "1h" }
+	gjson.GetBytes(body, "system").ForEach(func(_, b gjson.Result) bool {
+		f.hourTTL = f.hourTTL || hour(b)
+		return !f.hourTTL
+	})
+	if !f.hourTTL {
+		gjson.GetBytes(body, "tools").ForEach(func(_, t gjson.Result) bool {
+			f.hourTTL = f.hourTTL || hour(t)
+			return !f.hourTTL
+		})
+	}
+	sawUser := false
+	gjson.GetBytes(body, "messages").ForEach(func(_, m gjson.Result) bool {
+		// One pass over the message's own keys, so a long content array is walked
+		// once and never searched for by path.
+		m.ForEach(func(k, v gjson.Result) bool {
+			switch k.String() {
+			case "role":
+				switch v.String() {
+				case "user":
+					sawUser = true
+				case "system":
+					f.midSystem = f.midSystem || sawUser
+				}
+			case "output_config":
+				f.outputConfig = true
+			case "clear_at":
+				f.clearAt = f.clearAt || v.Type != gjson.Null
+			case "content":
+				v.ForEach(func(_, b gjson.Result) bool {
+					if !b.IsObject() {
+						return true
+					}
+					b.ForEach(func(bk, bv gjson.Result) bool {
+						switch bk.String() {
+						case "clear_at":
+							f.clearAt = f.clearAt || bv.Type != gjson.Null
+						case "cache_control":
+							f.hourTTL = f.hourTTL || bv.Get("ttl").String() == "1h"
+						}
+						return true
+					})
+					return true
+				})
+			}
+			return true
+		})
+		return true
+	})
+	return f
+}
+
+// toolNamed reports a tool whose type or name starts with, or for a tool search,
+// contains the word.
+func toolNamed(body []byte, word string) bool {
+	for _, t := range gjson.GetBytes(body, "tools").Array() {
+		typ, name := strings.ToLower(t.Get("type").String()), strings.ToLower(t.Get("name").String())
+		if strings.HasPrefix(word, "advisor") {
+			if strings.HasPrefix(typ, word) || strings.HasPrefix(name, word) {
+				return true
+			}
+			continue
+		}
+		if strings.Contains(typ, word) || strings.Contains(name, word) {
+			return true
 		}
 	}
-	return strings.Join(dedupe(append(flags, client...)), ",")
+	return false
 }
 
 func dedupe(in []string) []string {

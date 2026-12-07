@@ -86,10 +86,11 @@ func ReadClaudeUsage(u gjson.Result) Usage {
 	cached := u.Get("cache_read_input_tokens").Int()
 	write := u.Get("cache_creation_input_tokens").Int()
 	return NormalizeUsage(Usage{
-		Prompt:     u.Get("input_tokens").Int() + cached + write,
-		Completion: u.Get("output_tokens").Int(),
-		Cached:     cached,
-		CacheWrite: write,
+		Prompt:       u.Get("input_tokens").Int() + cached + write,
+		Completion:   u.Get("output_tokens").Int(),
+		Cached:       cached,
+		CacheWrite:   write,
+		CacheWrite1h: FirstPositive(u.Get("cache_creation.ephemeral_1h_input_tokens").Int(), u.Get("cache_creation_1h_input_tokens").Int()),
 	})
 }
 

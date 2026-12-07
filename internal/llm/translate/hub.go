@@ -71,7 +71,11 @@ type Message struct {
 	Reasoning string
 	// ReasoningSignature signs Reasoning for providers that check it.
 	ReasoningSignature string
-	Extra              map[string]codec.RawMessage
+	// MidSystem is the text of a system turn that came after the conversation
+	// started. The turn itself is a user instruction for every upstream; a Claude
+	// writer on a model that accepts the beta sends the text as a system turn.
+	MidSystem string
+	Extra     map[string]codec.RawMessage
 }
 
 // Tool is a function or custom tool a request offers.
@@ -142,7 +146,10 @@ type Usage struct {
 	Completion int64
 	Cached     int64
 	CacheWrite int64
-	Reasoning  int64
+	// CacheWrite1h is the part of CacheWrite written for an hour, which is
+	// billed at a higher rate than the five-minute write.
+	CacheWrite1h int64
+	Reasoning    int64
 	// Estimated marks counts the gateway guessed because none were reported.
 	Estimated bool
 }

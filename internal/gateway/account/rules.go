@@ -58,6 +58,9 @@ type Input struct {
 	Level int
 	// ResetAt is when the provider says its limit ends, or the zero time.
 	ResetAt time.Time
+	// Scope narrows the failure when the provider's own answer says how far it
+	// reaches: ScopeRequest locks nothing, ScopeQuota locks until the reset.
+	Scope string
 	// Now is the clock; the zero value means time.Now().
 	Now time.Time
 }
@@ -90,6 +93,13 @@ func classify(rules []Rule, in Input) Decision {
 		text = text[:maxScanned]
 	}
 	text = strings.ToLower(text)
+
+	switch in.Scope {
+	case ScopeRequest:
+		return Decision{RequestScoped: true}
+	case ScopeQuota:
+		return reported(Decision{Fallback: true, AccountWide: true, Cooldown: transient, NextLevel: in.Level}, in, now)
+	}
 
 	if in.Provider == githubProvider && in.Status == 402 && strings.Contains(text, githubMonthly) {
 		u := now.UTC()
@@ -133,7 +143,10 @@ func reported(d Decision, in Input, now time.Time) Decision {
 		return d
 	}
 	d.Cooldown = in.ResetAt.Sub(now)
-	if in.Provider != antigravity {
+	switch {
+	case in.Scope == ScopeQuota:
+		d.Cooldown = min(d.Cooldown, MaxQuotaWindow)
+	case in.Provider != antigravity:
 		d.Cooldown = min(d.Cooldown, maxReported)
 	}
 	d.NextLevel = 0

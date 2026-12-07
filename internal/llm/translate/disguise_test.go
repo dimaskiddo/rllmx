@@ -8,6 +8,10 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
+
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
 
 const cloakBody = `{"model":"claude-opus-5","max_tokens":10,"system":"be brief","messages":[` +
@@ -18,51 +22,117 @@ const cloakBody = `{"model":"claude-opus-5","max_tokens":10,"system":"be brief",
 	`{"type":"web_search_20250305","name":"web_search"}],"tool_choice":{"type":"tool","name":"read_file"}}`
 
 func disguise() *Disguise {
-	return &Disguise{Seed: "sk-ant-oat01-abc", Session: "claude:11111111-2222-3333-4444-555555555555", Tools: true}
+	return &Disguise{Conn: "conn-1", Account: "0a1b2c3d-1111-4222-8333-444455556666", Session: "claude:11111111-2222-3333-4444-555555555555", Tools: true, Official: true}
 }
 
-func TestTheBillingBlockComesFirstAndHashesTheBodyBeforeAnyRename(t *testing.T) {
+var billingShape = regexp.MustCompile(`^x-anthropic-billing-header: cc_version=2\.1\.337\.([0-9a-f]{3}); cc_entrypoint=cli; cch=([0-9a-f]{5});$`)
+
+func TestTheBillingBlockComesFirstAndIsSignedOverTheBytesThatAreSent(t *testing.T) {
 	out, _ := Cloak([]byte(cloakBody), disguise())
 	first := gjson.GetBytes(out, "system.0.text").String()
-	re := regexp.MustCompile(`^x-anthropic-billing-header: cc_version=2\.1\.322\.[0-9a-f]{3}; cc_entrypoint=sdk-cli; cch=([0-9a-f]{5});$`)
-	m := re.FindStringSubmatch(first)
+	m := billingShape.FindStringSubmatch(first)
 	if m == nil {
 		t.Fatalf("billing block = %q", first)
 	}
-	sum := sha256.Sum256([]byte(cloakBody))
-	if m[1] != hex.EncodeToString(sum[:])[:5] {
-		t.Fatalf("cch = %s: it must hash the body as it was before the block, the user id and the renames", m[1])
+	if want := cch(withPlaceholder(out, first)); m[2] != want {
+		t.Fatalf("cch = %s, want %s over the body with the placeholder", m[2], want)
 	}
-	if gjson.GetBytes(out, "system.1.text").String() != "be brief" || len(gjson.GetBytes(out, "system").Array()) != 2 {
-		t.Fatalf("the client's system prompt was lost: %s", gjson.GetBytes(out, "system").Raw)
+	if gjson.GetBytes(out, "system.1.text").String() != identityLine || gjson.GetBytes(out, "system.2.text").String() != "be brief" {
+		t.Fatalf("identity line and the client's prompt follow: %s", gjson.GetBytes(out, "system").Raw)
+	}
+}
+
+func withPlaceholder(body []byte, line string) []byte {
+	return []byte(strings.Replace(string(body), line, strings.Replace(line, line[strings.Index(line, "cch=")+4:strings.Index(line, "cch=")+9], cchPlaceholder, 1), 1))
+}
+
+// The vectors were computed outside this program, with a separate xxHash64
+// that matches the published test values for "" and "abc".
+func TestTheChecksumAndTheBuildHashMatchIndependentVectors(t *testing.T) {
+	const body = `{"model":"claude-opus-5","messages":[{"role":"user","content":"hello world from a long first message"}],` +
+		`"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.337.XXX; cc_entrypoint=cli; cch=00000;"}],"max_tokens":10}`
+	if got := cch([]byte(body)); got != "76ac3" {
+		t.Errorf("cch = %s, want 76ac3", got)
+	}
+	if got := buildHash("hello world from a long first message", "2.1.337"); got != "7e8" {
+		t.Errorf("build hash = %s, want 7e8", got)
+	}
+	if got := buildHash("", "2.1.337"); got != buildHashOf("000", "2.1.337") {
+		t.Errorf("missing positions must count as the digit 0: %s", got)
+	}
+}
+
+func buildHashOf(units, version string) string {
+	sum := sha256.Sum256([]byte(fingerprintSalt + units + version))
+	return hex.EncodeToString(sum[:])[:3]
+}
+
+func TestTheBuildHashSkipsASystemReminderAndCountsUTF16Units(t *testing.T) {
+	body := `{"messages":[{"role":"user","content":[{"type":"text","text":"<system-reminder>x</system-reminder>"},{"type":"text","text":"hello world"}]}]}`
+	if got := firstUserText([]byte(body)); got != "hello world" {
+		t.Fatalf("first user text = %q", got)
+	}
+	// U+1F600 is two UTF-16 units, so index 4 is the second half of the pair's
+	// predecessor: "ab" + pair(2 units) puts 'c' at unit 4.
+	if got, want := buildHash("ab\U0001F600cdefghij", "1.0.0"), buildHashOf("cf0", "1.0.0"); got != want {
+		t.Fatalf("units: %s, want %s", got, want)
 	}
 }
 
 func TestTheBillingBlockJoinsAnArraySystemAndNoSystem(t *testing.T) {
-	arr, _ := Cloak([]byte(`{"system":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}}],"messages":[]}`), &Disguise{Seed: "t"})
-	if gjson.GetBytes(arr, "system.#").Int() != 2 || gjson.GetBytes(arr, "system.1.cache_control.type").String() != "ephemeral" {
+	arr, _ := Cloak([]byte(`{"system":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}}],"messages":[]}`), &Disguise{Conn: "t", Official: true})
+	if gjson.GetBytes(arr, "system.#").Int() != 3 || gjson.GetBytes(arr, "system.2.cache_control.type").String() != "ephemeral" {
 		t.Fatalf("%s", arr)
 	}
-	none, _ := Cloak([]byte(`{"messages":[]}`), &Disguise{Seed: "t"})
-	if gjson.GetBytes(none, "system.#").Int() != 1 || !strings.HasPrefix(gjson.GetBytes(none, "system.0.text").String(), billingPrefix) {
+	none, _ := Cloak([]byte(`{"messages":[]}`), &Disguise{Conn: "t", Official: true})
+	if gjson.GetBytes(none, "system.#").Int() != 2 || !strings.HasPrefix(gjson.GetBytes(none, "system.0.text").String(), billingPrefix) {
 		t.Fatalf("%s", none)
 	}
 }
 
-func TestAnExistingBillingBlockIsNotInjectedTwice(t *testing.T) {
-	once, _ := Cloak([]byte(`{"system":"s","messages":[]}`), &Disguise{Seed: "t"})
-	twice, _ := Cloak(once, &Disguise{Seed: "t"})
-	if gjson.GetBytes(twice, "system.#").Int() != 2 {
-		t.Fatalf("%s", twice)
+func TestAClientsOwnBillingLineIsReplacedNotKept(t *testing.T) {
+	const own = "x-anthropic-billing-header: cc_version=2.1.1.abc; cc_entrypoint=sdk-cli; cch=12345;"
+	out, _ := Cloak([]byte(`{"system":[{"type":"text","text":"`+own+`"},{"type":"text","text":"You are Claude Code."}],"messages":[]}`), disguise())
+	if gjson.GetBytes(out, "system.#").Int() != 2 || strings.Contains(string(out), "cc_version=2.1.1") || !billingShape.MatchString(gjson.GetBytes(out, "system.0.text").String()) {
+		t.Fatalf("%s", gjson.GetBytes(out, "system").Raw)
+	}
+	again, _ := Cloak(out, disguise())
+	if gjson.GetBytes(again, "system.#").Int() != 2 {
+		t.Fatalf("a second pass added a line: %s", gjson.GetBytes(again, "system").Raw)
 	}
 }
 
-const clientBilling = "x-anthropic-billing-header: cc_version=2.1.322.abc; cc_entrypoint=sdk-cli; cch=12345;"
+func TestAnotherBaseNeverReceivesTheBillingFingerprintOrTheIdentity(t *testing.T) {
+	d := disguise()
+	d.Official = false
+	out, _ := Cloak([]byte(`{"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=1; cch=1;"},{"type":"text","text":"mine"}],"messages":[]}`), d)
+	if gjson.GetBytes(out, "system.#").Int() != 1 || gjson.GetBytes(out, "system.0.text").String() != "mine" || gjson.GetBytes(out, "metadata").Exists() {
+		t.Fatalf("%s", out)
+	}
+}
+
+func TestTheIdentityLineIsAddedOnlyWhenTheSystemHasNone(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		lines      int
+	}{
+		{"none", `{"messages":[]}`, 2},
+		{"a client prompt", `{"system":"be brief","messages":[]}`, 3},
+		{"already claude code", `{"system":"You are Claude Code, Anthropic's official CLI.","messages":[]}`, 2},
+		{"an agent sdk", `{"system":[{"type":"text","text":"Built on the Claude Agent SDK"}],"messages":[]}`, 2},
+	} {
+		out, _ := Cloak([]byte(tc.body), disguise())
+		if got := int(gjson.GetBytes(out, "system.#").Int()); got != tc.lines {
+			t.Errorf("%s: %d blocks, want %d: %s", tc.name, got, tc.lines, gjson.GetBytes(out, "system").Raw)
+		}
+	}
+}
 
 func TestBillingOfReadsTheLineOutOfAStringOrAnArray(t *testing.T) {
+	const line = "x-anthropic-billing-header: cc_version=2.1.337.abc; cc_entrypoint=cli; cch=12345;"
 	for _, tc := range []struct{ name, body, want string }{
-		{"array", `{"system":[{"type":"text","text":"` + clientBilling + `"},{"type":"text","text":"rest"}]}`, clientBilling},
-		{"string", `{"system":"` + clientBilling + `\nrest"}`, clientBilling},
+		{"array", `{"system":[{"type":"text","text":"` + line + `"},{"type":"text","text":"rest"}]}`, line},
+		{"string", `{"system":"` + line + `\nrest"}`, line},
 		{"another first block", `{"system":[{"type":"text","text":"rest"}]}`, ""},
 		{"no system", `{"messages":[]}`, ""},
 		{"a line without the prefix", `{"system":"hello"}`, ""},
@@ -73,28 +143,15 @@ func TestBillingOfReadsTheLineOutOfAStringOrAnArray(t *testing.T) {
 	}
 }
 
-func TestWithBillingLinePutsTheClientsOwnLineBack(t *testing.T) {
-	out := WithBillingLine([]byte(`{"system":[{"type":"text","text":"You are Claude Code."}],"messages":[]}`), clientBilling)
-	if gjson.GetBytes(out, "system.0.text").String() != clientBilling || gjson.GetBytes(out, "system.1.text").String() != "You are Claude Code." {
-		t.Fatalf("%s", out)
-	}
-	if again := WithBillingLine(out, clientBilling); gjson.GetBytes(again, "system.#").Int() != 2 {
-		t.Fatalf("the line was added twice: %s", again)
-	}
-	if got := string(WithBillingLine([]byte(`{"messages":[]}`), "hello")); got != `{"messages":[]}` {
-		t.Fatalf("a line without the prefix changed the body: %s", got)
-	}
-}
-
-func TestTheUserIDIsClaudeCodesAndStablePerAccount(t *testing.T) {
+func TestTheUserIDBindsToTheConnectionAndNotToTheToken(t *testing.T) {
 	out, _ := Cloak([]byte(cloakBody), disguise())
 	uid := gjson.GetBytes(out, "metadata.user_id").String()
-	device := sha256.Sum256([]byte("device:sk-ant-oat01-abc"))
+	device := sha256.Sum256([]byte("claude-device:conn-1"))
 	if gjson.Get(uid, "device_id").String() != hex.EncodeToString(device[:]) {
 		t.Fatalf("device id: %s", uid)
 	}
-	if !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(gjson.Get(uid, "account_uuid").String()) {
-		t.Fatalf("account uuid: %s", uid)
+	if gjson.Get(uid, "account_uuid").String() != "0a1b2c3d-1111-4222-8333-444455556666" {
+		t.Fatalf("the reported account uuid must be used: %s", uid)
 	}
 	if gjson.Get(uid, "session_id").String() != "11111111-2222-3333-4444-555555555555" {
 		t.Fatalf("the claude: prefix must go: %s", uid)
@@ -105,24 +162,50 @@ func TestTheUserIDIsClaudeCodesAndStablePerAccount(t *testing.T) {
 	}
 	again, _ := Cloak([]byte(cloakBody), disguise())
 	if gjson.GetBytes(again, "metadata.user_id").String() != uid {
-		t.Fatal("the user id changed between two requests of one account and session")
+		t.Fatal("the user id changed between two requests of one connection and session")
 	}
-	other, _ := Cloak([]byte(cloakBody), &Disguise{Seed: "sk-ant-oat01-other", Session: "s", Tools: true})
-	if gjson.Get(gjson.GetBytes(other, "metadata.user_id").String(), "device_id").String() == gjson.Get(uid, "device_id").String() {
-		t.Fatal("two accounts share a device id")
-	}
-}
-
-func TestAClientsOwnUserIDIsKept(t *testing.T) {
-	out, _ := Cloak([]byte(`{"metadata":{"user_id":"mine","x":1},"messages":[]}`), &Disguise{Seed: "t"})
-	if gjson.GetBytes(out, "metadata.user_id").String() != "mine" || gjson.GetBytes(out, "metadata.x").Int() != 1 {
-		t.Fatalf("%s", out)
+	other := disguise()
+	other.Conn = "conn-2"
+	out2, _ := Cloak([]byte(cloakBody), other)
+	if gjson.Get(gjson.GetBytes(out2, "metadata.user_id").String(), "device_id").String() == gjson.Get(uid, "device_id").String() {
+		t.Fatal("two connections share a device id")
 	}
 }
 
-func TestASessionThatCouldBreakTheUserIDGetsAFreshOne(t *testing.T) {
-	for _, bad := range []string{"", `a"b`, `a\b`, "a\nb"} {
-		out, _ := Cloak([]byte(`{"messages":[]}`), &Disguise{Seed: "t", Session: bad})
+func TestWithNoReportedAccountTheStandInIsStablePerConnection(t *testing.T) {
+	d := disguise()
+	d.Account = ""
+	a, _ := Cloak([]byte(cloakBody), d)
+	b, _ := Cloak([]byte(cloakBody), d)
+	ua := gjson.Get(gjson.GetBytes(a, "metadata.user_id").String(), "account_uuid").String()
+	if ua != gjson.Get(gjson.GetBytes(b, "metadata.user_id").String(), "account_uuid").String() || ua != deriveUUID("claude-account:conn-1") {
+		t.Fatalf("account uuid %q is not derived from the connection", ua)
+	}
+}
+
+func TestAClientsOwnUserIDIsRebuiltKeepingItsUUIDSessionAndParent(t *testing.T) {
+	const sess, parent = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "ffffffff-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	mine := `{"device_id":"theirs","account_uuid":"theirs","session_id":"` + sess + `","parent_session_id":"` + parent + `"}`
+	body, _ := sjson.Set(`{"messages":[]}`, "metadata.user_id", mine)
+	out, _ := Cloak([]byte(body), disguise())
+	uid := gjson.GetBytes(out, "metadata.user_id").String()
+	if strings.Contains(uid, "theirs") || gjson.Get(uid, "session_id").String() != sess || gjson.Get(uid, "parent_session_id").String() != parent {
+		t.Fatalf("%s", uid)
+	}
+}
+
+func TestASessionThatIsNotAUUIDBecomesAStableOne(t *testing.T) {
+	d := disguise()
+	d.Session = "not a uuid"
+	a, _ := Cloak([]byte(`{"messages":[]}`), d)
+	b, _ := Cloak([]byte(`{"messages":[]}`), d)
+	sa := gjson.Get(gjson.GetBytes(a, "metadata.user_id").String(), "session_id").String()
+	if !text.IsUUID(sa) || sa != gjson.Get(gjson.GetBytes(b, "metadata.user_id").String(), "session_id").String() {
+		t.Fatalf("session %q", sa)
+	}
+	for _, bad := range []string{"", `a"b`, "a\nb"} {
+		d.Session = bad
+		out, _ := Cloak([]byte(`{"messages":[]}`), d)
 		if !gjson.Valid(gjson.GetBytes(out, "metadata.user_id").String()) {
 			t.Errorf("session %q broke the user id: %s", bad, out)
 		}
@@ -181,7 +264,7 @@ func TestABodyWithNoToolsGetsNeitherRenamesNorDecoys(t *testing.T) {
 	}
 }
 
-func TestOnlyTheBillingHalfAppliesWhenToolsAreOff(t *testing.T) {
+func TestOnlyTheIdentityHalfAppliesWhenToolsAreOff(t *testing.T) {
 	d := disguise()
 	d.Tools = false
 	out, names := Cloak([]byte(cloakBody), d)
@@ -193,17 +276,24 @@ func TestOnlyTheBillingHalfAppliesWhenToolsAreOff(t *testing.T) {
 	}
 }
 
-func TestAClientToolAlreadyNamedLikeADecoyOrWithTheSuffixRoundTrips(t *testing.T) {
+func TestANativeToolNameKeepsItsNameAndGetsNoDuplicateDecoy(t *testing.T) {
 	body := `{"messages":[],"tools":[{"name":"Bash","input_schema":{}},{"name":"x_ide","input_schema":{}}]}`
 	out, names := Cloak([]byte(body), disguise())
-	if gjson.GetBytes(out, "tools.0.name").String() != "Bash_ide" || gjson.GetBytes(out, "tools.1.name").String() != "x_ide_ide" {
+	if gjson.GetBytes(out, "tools.0.name").String() != "Bash" || gjson.GetBytes(out, "tools.1.name").String() != "x_ide_ide" {
 		t.Fatalf("%s", gjson.GetBytes(out, "tools").Raw)
 	}
-	if Uncloak("Bash_ide", names, true) != "Bash" || Uncloak("x_ide_ide", names, true) != "x_ide" {
-		t.Fatalf("the map must decide: %v", names)
+	seen := map[string]int{}
+	for _, tl := range gjson.GetBytes(out, "tools").Array() {
+		seen[tl.Get("name").String()]++
+	}
+	if seen["Bash"] != 1 || len(gjson.GetBytes(out, "tools").Array()) != 2+len(decoyNames)-1 {
+		t.Fatalf("a duplicate name is refused upstream: %v", seen)
+	}
+	if _, ok := names["Bash"]; ok || len(names) != 1 || Uncloak("x_ide_ide", names, true) != "x_ide" {
+		t.Fatalf("names = %v", names)
 	}
 	if Uncloak("Bash", names, true) != "Bash" {
-		t.Fatal("the decoy Bash came back changed")
+		t.Fatal("a native tool name came back changed")
 	}
 }
 
@@ -363,5 +453,45 @@ func TestTheBillingVersionIsTheOneTheRouterAdvertises(t *testing.T) {
 	out, _ := Cloak([]byte(cloakBody), d)
 	if got := gjson.GetBytes(out, "system.0.text").String(); !strings.Contains(got, "cc_version=9.9.9.") {
 		t.Fatalf("%q", got)
+	}
+}
+
+// A client that sends its session in upper case keeps it: the user id and the
+// session header it agrees with are the client's own.
+func TestAClientsSessionKeepsTheCaseItSent(t *testing.T) {
+	const sess = "ABCDEF01-2345-4678-9ABC-DEF012345678"
+	body := `{"messages":[],"metadata":{"user_id":"{\"device_id\":\"d\",\"account_uuid\":\"0a1b2c3d-1111-4222-8333-444455556666\",\"session_id\":\"` + sess + `\"}"}}`
+	out, _ := Cloak([]byte(body), disguise())
+	uid := gjson.GetBytes(out, "metadata.user_id").String()
+	if got := gjson.Get(uid, "session_id").String(); got != sess {
+		t.Fatalf("session %q, want %q", got, sess)
+	}
+	if got := SessionOf(uid); got != sess {
+		t.Fatalf("header value %q", got)
+	}
+}
+
+func BenchmarkCloakOnALargeSystemPrompt(b *testing.B) {
+	blocks := make([]string, 64)
+	for i := range blocks {
+		blocks[i] = `{"type":"text","text":"` + strings.Repeat("x", 2048) + `"}`
+	}
+	body := []byte(`{"system":[` + strings.Join(blocks, ",") + `],"messages":[{"role":"user","content":"hi"}]}`)
+	d := disguise()
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		Cloak(body, d)
+	}
+}
+
+func BenchmarkSanitizeClaude(b *testing.B) {
+	body := []byte(`{"thinking":{"type":"enabled"},"tool_choice":{"type":"auto"},"top_p":0.9,"top_k":10,` +
+		`"messages":[{"role":"user","content":"` + strings.Repeat("x", 200000) + `"}]}`)
+	caps := upstream.Capability{}
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		SanitizeClaude(body, caps)
 	}
 }

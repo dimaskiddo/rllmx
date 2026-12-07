@@ -38,13 +38,19 @@ const (
 
 // ScopeResponseCache is a Go-only scope: key = API key id, value
 // {"enabled":true} when that key may use the response cache. A key with no row
-// is off. The 9router schema ignores it.
+// is off. A database written by the reference ignores it.
 const ScopeResponseCache = "rllmResponseCache"
 
 // ScopeKeyLimits is a Go-only scope: key = API key id, value is that key's
 // budget ({"requests":{"day":1000},"tokens":{"month":…},"cost":{"total":…}}). A
-// key with no row has no budget. The 9router schema ignores it.
+// key with no row has no budget. A database written by the reference ignores it.
 const ScopeKeyLimits = "rllmKeyLimits"
+
+// ScopeSkillKeys is a Go-only scope: key = skill id, value = the JSON array of
+// settings keys that skill owned when it was last seen. A skill missing from
+// the settings row cannot be found there once it is gone, so the next start
+// deletes what this ledger recorded for it. A database written by the reference ignores it.
+const ScopeSkillKeys = "rllmSkillKeys"
 
 // KVRepo reads and writes the kv table.
 type KVRepo struct{ s *Store }

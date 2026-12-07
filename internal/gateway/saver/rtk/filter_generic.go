@@ -31,8 +31,8 @@ func smartTruncate(in string) string {
 	return strings.Join(head, "\n") + fmt.Sprintf("\n... +%d lines truncated\n", cut) + strings.Join(tail, "\n")
 }
 
-// dedupLog collapses consecutive repeats, keeps one blank line between blocks
-// and caps the height, for a log with more noise than signal.
+// dedupLog collapses consecutive repeats and keeps one blank line between
+// blocks, for a log with more noise than signal.
 func dedupLog(in string) string {
 	out := make([]string, 0, 64)
 	prev := ""
@@ -61,10 +61,6 @@ func dedupLog(in string) string {
 		flush()
 		out = append(out, line)
 		prev, run = line, 1
-		if len(out) >= dedupLineMax {
-			out = append(out, fmt.Sprintf("... (truncated at %d lines)", dedupLineMax))
-			return strings.Join(out, "\n")
-		}
 	}
 	flush()
 	return strings.Join(out, "\n")

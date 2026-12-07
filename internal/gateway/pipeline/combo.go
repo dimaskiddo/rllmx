@@ -348,6 +348,7 @@ func (c *call) comboContext(ctx context.Context, dest destination, t routing.Tar
 	c.tctx.Provider, c.tctx.Model, c.tctx.Caps, c.tctx.Entry = dest.provider, dest.model, caps, dest.entry
 	c.tctx.BudgetOf = c.p.d.Caps.Budget
 	c.tctx.Levels = c.servedLevels(dest)
+	c.tctx.Placeholders = c.p.d.Caps.Placeholders()
 	if store := newSignatureStore(c.p.d.Signatures, c.in.Caller.ID, dest.model); store != nil {
 		c.tctx.Calls = store
 	}

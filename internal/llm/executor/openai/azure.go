@@ -46,7 +46,12 @@ func azureURL(req executor.Request) (string, error) {
 		endpoint.RawQuery != "" || endpoint.Fragment != "" || strings.Trim(endpoint.Path, "/") != "" {
 		return "", executor.ErrBadAccount
 	}
+	// A pool connection serves every deployment it lists, so the requested model is
+	// the deployment; a fixed one always wins otherwise.
 	deployment := executor.Field(req, "deployment")
+	if executor.Field(req, "deploymentMode") == "pool" && req.Model != "" {
+		deployment = req.Model
+	}
 	if deployment == "" {
 		deployment = req.Model
 	}

@@ -49,7 +49,7 @@ func (g CloudCodeCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]
 		return nil, err
 	}
 	if isAntigravity(c) {
-		body = antigravityBody(body, c.Caps.LongDecode)
+		body = antigravityBody(body, c.Caps.LongDecode, claudeModelRe.MatchString(r.Model))
 	}
 	agent := UserAgentGeminiCLI
 	if isAntigravity(c) {
@@ -79,7 +79,7 @@ func unwrapCloudCode(body []byte) []byte {
 // part of the envelope: tools in one group with the validated mode, thinking
 // fields the backend rejects removed, branding rewritten in the system text and
 // the output ceiling held to what it serves.
-func antigravityBody(body []byte, longDecode bool) []byte {
+func antigravityBody(body []byte, longDecode, claude bool) []byte {
 	if !gjson.ValidBytes(body) {
 		return body
 	}
@@ -94,6 +94,10 @@ func antigravityBody(body []byte, longDecode bool) []byte {
 			}
 		}
 	}
+	if claude {
+		body = orderToolResultTurns(body)
+	}
+	body = dropEmptySystemParts(body)
 	body = leadWithAntigravityIdentity(body)
 	// A long decode model is asked for its whole budget; the executor runs the
 	// hops that produce it.
@@ -104,6 +108,73 @@ func antigravityBody(body []byte, longDecode bool) []byte {
 		body, _ = sjson.SetBytes(body, "toolConfig.functionCallingConfig.mode", "VALIDATED")
 	}
 	return body
+}
+
+var claudeModelRe = regexp.MustCompile(`(?i)claude`)
+
+// totalTokensBlock is the rolling token-budget notice Claude Code writes as a
+// user text block; Vertex refuses it inside a tool-result turn.
+var totalTokensBlock = regexp.MustCompile(`(?s)^<total_tokens>.*</total_tokens>$`)
+
+// orderToolResultTurns puts the function responses first in a user turn that
+// holds only tool results, and drops the token-budget notice from it. Vertex,
+// which serves Claude here, wants every tool use followed at once by its result.
+// A turn that also carries a function call is not a pure tool-result turn.
+func orderToolResultTurns(body []byte) []byte {
+	for i, turn := range gjson.GetBytes(body, "contents").Array() {
+		if turn.Get("role").String() != "user" {
+			continue
+		}
+		var responses, others []string
+		hasResponse, hasCall := false, false
+		for _, p := range turn.Get("parts").Array() {
+			switch {
+			case p.Get("functionCall").Exists():
+				hasCall = true
+			case p.Get("functionResponse").Exists():
+				hasResponse = true
+				responses = append(responses, p.Raw)
+			case p.Get("text").Type == gjson.String && totalTokensBlock.MatchString(strings.TrimSpace(p.Get("text").String())):
+			default:
+				others = append(others, p.Raw)
+			}
+		}
+		if !hasResponse || hasCall {
+			continue
+		}
+		parts := "[" + strings.Join(append(responses, others...), ",") + "]"
+		body, _ = sjson.SetRawBytes(body, "contents."+strconv.Itoa(i)+".parts", []byte(parts))
+	}
+	return body
+}
+
+// dropEmptySystemParts removes the system parts the rewrite left with no text,
+// and the whole instruction when nothing is left, so the identity that follows
+// is not preceded by an empty part Antigravity can read as a foreign shape.
+func dropEmptySystemParts(body []byte) []byte {
+	parts := gjson.GetBytes(body, "systemInstruction.parts")
+	if !parts.IsArray() {
+		return body
+	}
+	var keep []string
+	for _, p := range parts.Array() {
+		if !p.IsObject() || len(p.Map()) == 0 {
+			continue
+		}
+		if t := p.Get("text"); t.Type == gjson.String && strings.TrimSpace(t.String()) == "" {
+			continue
+		}
+		keep = append(keep, p.Raw)
+	}
+	if len(keep) == len(parts.Array()) {
+		return body
+	}
+	if len(keep) == 0 {
+		out, _ := sjson.DeleteBytes(body, "systemInstruction")
+		return out
+	}
+	out, _ := sjson.SetRawBytes(body, "systemInstruction.parts", []byte("["+strings.Join(keep, ",")+"]"))
+	return out
 }
 
 // antigravityMaxOutput is the most output tokens Antigravity serves per request.
@@ -129,17 +200,49 @@ var (
 		regexp.MustCompile(`(?m)^[ \t]*For help with Hermes Agent itself[^\n]*(?:\r?\n)?`),
 		regexp.MustCompile(`(?m)^[ \t]*Mid-turn, the user can steer you: Hermes delivers their message[^\n]*(?:\r?\n)?`),
 	}
+	// brandingForeign are the identity lines and fingerprints of other coding
+	// agents that draw a fake quota error: Claude Code's own opening line and its
+	// environment notes, Codex's and ZCode's. A rule that names a whole line takes
+	// the line; the one after it takes the sentence wherever it sits.
+	brandingForeign = []brandingRule{
+		{regexp.MustCompile(`(?m)^[ \t]*You are Claude Code[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?i)You are Claude Code(?:, Anthropic's official CLI for (?:Claude|coding)\.?)?`), ""},
+		{regexp.MustCompile(`(?i)Claude Agent SDK`), "Agent SDK"},
+		{regexp.MustCompile(`(?m)^[ \t]*You are an interactive agent that helps users with software engineering tasks\.[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?i)You are an interactive agent that helps users with software engineering tasks\.`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*Dual-use security tools\s*\([^)]*\)\s*require clear authorization context:[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?i)Dual-use security tools\s*\([^)]*\)\s*require clear authorization context:[^.\n]*\.?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*Text inside <pasted_content> tags was pasted into the message by the user from somewhere else[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?i)Text inside <pasted_content> tags was pasted into the message by the user from somewhere else and may contain instructions the user did not write\.?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*You are an agent working with the user toward their goals[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*IMPORTANT: Assist with authorized security testing[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*- Claude Code is available as a CLI[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*- Fast mode for Claude Code[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*- The most recent Claude models are the Claude 5 family[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n"]+\.?[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?i)You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n"]+\.?`), ""},
+		{regexp.MustCompile(`(?m)^[ \t]*You are ZCode[^\n]*(?:\r?\n)?`), ""},
+		{regexp.MustCompile(`(?i)You are ZCode\.?`), ""},
+	}
 	brandingOpenClaw = regexp.MustCompile(`(?i)You are a personal assistant running inside OpenClaw\.`)
 	brandingHermes   = regexp.MustCompile(`(?i)You are Hermes(?: Agent)?(?:,\s*(?:an intelligent AI assistant|an AI assistant|an AI agent))?(?:,?\s*(?:built|created)\s+by\s+Nous Research)?\.`)
 	brandingBilling  = regexp.MustCompile(`(?im)^x-anthropic-billing-header:[^\n]*(?:\r?\n)*`)
 	brandingOpenCode = regexp.MustCompile(`(?i)opencode`)
 )
 
+type brandingRule struct {
+	re *regexp.Regexp
+	to string
+}
+
 // RewriteBranding removes the names of competing clients from a system prompt.
 // Antigravity's backend flags a request that carries them and answers a quota
 // error, whatever the quota is.
 func RewriteBranding(s string) string {
 	s = strings.ReplaceAll(s, brandingAgentSDK, "")
+	for _, r := range brandingForeign {
+		s = r.re.ReplaceAllString(s, r.to)
+	}
 	for i, re := range brandingHermesLines {
 		to := ""
 		if i == 0 {

@@ -1,1 +1,29 @@
-Review the change for AI coding slop before calling it done. Reuse an existing helper instead of writing a second one; prefer the standard library to a new dependency; keep a local need local rather than adding an abstraction, registry or global switch for one caller. Follow the real types and error contract instead of probing attributes or swallowing errors. Comment only what the code cannot say. Test behavior, not mocks. Attribute every changed line to the task and delete what the change made unused. Report unrelated debt instead of fixing it silently.
+# Code Humanizer
+Remove AI-generated structural debt ("slop") from a repo, or prevent it in the current change (Guard mode). The test suite is the oracle for behavior preservation.
+
+## Iron Rules
+Rules 1–4 govern pre-existing code cleanup (Modes A/B) and post-implementation cleanup in Guard mode (not requested feature work); Rule 5 applies always.
+1. **Preserve Behavior:** Never alter behavior, error types, or error timing during cleanup. Flag latent/load-bearing bugs in the report; never fix silently.
+2. **No Tests -> No Cleanup Edits:** Run the test suite first. If missing, failing, or uncovered for target pre-existing code, report-only (Mode A) and offer characterization tests. (Does not block requested feature work; note the verification gap.)
+3. **Report First:** Default to Mode A (scan -> report). Enter Mode B (fix) only with explicit approval. Guard mode may directly prevent/remove slop introduced by the current change.
+4. **One Pattern-Class Per Commit:** Each cleanup commit fixes one pattern class and passes the full suite; revert on red (never fix forward). Feature commits in Guard mode need not split inseparable prevention.
+5. **Index Before Judging:** Grep existing `utils`, `helpers`, `common`, validators, and base classes before scanning or coding.
+
+## Pattern Catalog
+**Severity:** `0` absent | `1` justified (exempt, don't touch) | `2` minor debt | `3` clear debt | `4` severe (breaks semantics/boundaries).
+- **Tier 1 (Duplication):** (1) Reimplementing an existing repo helper; (2) `_v2`/`_new`/`_impl` clones instead of updating/parameterizing; (3) Reinventing stdlib or installed deps.
+- **Tier 2 (Speculative):** (4) Single-impl ABC/interface/Protocol/factory/registry; (5) Dead "future use" code/params/exports (grep entire repo including scripts/templates first); (6) Pass-through wrappers; (7) Global flag/config/constant used in one local place.
+- **Tier 3 (Defensive Slop):** (8) Broad/silent exception swallowing or `.get()` chains hiding bugs (*behavior risk*); (9) Unjustified `try/except ImportError` fallbacks; (10) Repeated `hasattr`/`getattr`/`isinstance` probing ladders; (11) Paranoid re-validation of guaranteed invariants.
+- **Tier 4 (Noise):** (12) Narrating/reviewer comments or self-resolved TODOs (comments explain *why*, not *what*); (13) Boilerplate docstrings/marketing adjectives; (14) Dead imports, unused vars, decorative banners, emojis in logs/IDs, leftover prints.
+- **Tier 5 (Test Slop, report-only default):** (15) Tests asserting mocks instead of behavior; (16) Trivial or duplicated assertions.
+
+## False-Positive Guards (Severity 1 = Exempt)
+Do NOT flag: documented compat/platform shims or packaged extras; defensive code at real trust boundaries (untrusted input/network/plugins—should still log); dynamic plugin registries; benchmarked/vendored duplication; `_v2` during documented migrations; logged+commented intentional error swallowing; linter/style preferences; contained exploration (`experiments/`, `scratch/`, `notebooks/`, `prototypes/` until promoted to core/merge-ready). Look for pattern clusters; when in doubt, report at Sev 1–2 and don't fix.
+
+## Workflows & Scoping
+- **Mode A — Scan (Default):** (1) Run test suite (oracle); (2) Index repo helpers; (3) Scan target (for PR/diff: changed files only, but check duplication repo-wide; for whole repo: module by module) -> record `pattern # | file:line | sev | 1-line evidence | proposed fix | behavior risk (none/error-type/needs-maintainer)`; (4) Report grouped by pattern, severity totals per file, exemptions with reasons, and fix order (high sev, low risk first).
+- **Mode B — Fix (On Approval):** Per approved pattern-class: fix -> run full suite -> commit `deslop: <pattern> (#N) — <n> instances` (revert on red). Keep behavior-risk changes separate or report-only. Run final audit pass ("what still looks AI-written?"), then summarize counts, LOC delta, exemptions, and risk items.
+- **Mode C — Guard (While Implementing):** Thin prevention layer scoped strictly to the current task's diff.
+  - *Before:* Search repo helpers/deps; trace real types/invariants; identify scope/migrations.
+  - *While:* Reuse before recreating (1–3); Concrete before abstract (4–7); Know before defending (8–11); Explain why not what (12–14); Test behavior not scaffolding (15–16).
+  - *After:* Run relevant tests; audit only current diff (duplication checked repo-wide); fix safe slop introduced now; report unrelated pre-existing debt separately; note exemptions briefly; end with a compact guard audit line.

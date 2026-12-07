@@ -11,10 +11,10 @@ import (
 )
 
 // Strings that mark an error event inside a stream. A retry one means the
-// upstream is busy and the same account may be tried again; a capacity one means
-// this model is full for everybody, so another account should serve.
+// upstream refused before it produced anything, so another account may serve it;
+// a capacity one means this model is full for everybody.
 var (
-	peekRetry    = patterns("server_is_overloaded", "service_unavailable_error")
+	peekRetry    = patterns("server_is_overloaded", "service_unavailable_error", `"rate_limit_error"`, `"rate_limit_exceeded"`)
 	peekCapacity = patterns("selected model is at capacity", "model_at_capacity")
 	// peekOutput marks real output: from here on nothing is retried.
 	peekOutput = patterns(
@@ -36,25 +36,45 @@ type peekVerdict int
 
 const (
 	peekClean peekVerdict = iota
+	// peekBusy is an error before any output: the account may be tried again, or
+	// another account may serve it.
 	peekBusy
 	peekFull
 )
 
-// peekStream reads the start of a stream answer. A busy or full verdict means
-// the body is closed and nothing is to be replayed; a clean one returns a body
-// that yields every byte again.
-func peekStream(ctx context.Context, body io.ReadCloser, idle time.Duration) (peekVerdict, io.ReadCloser) {
+// maxBootstrapFrames bounds how many handshake frames are held before the stream
+// is committed, so a provider that keeps talking without producing anything is
+// not held forever.
+const maxBootstrapFrames = 16
+
+// peekStreamMode reads the start of a stream answer. A busy or full verdict
+// means the body is closed and nothing is to be replayed; a clean one returns a
+// body that yields every byte again. Eager mode commits at the first frame that
+// carries anything at all: with no other account to fail over to, holding the
+// stream buys nothing and only delays the client.
+func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration, eager bool) (peekVerdict, io.ReadCloser) {
 	var scan peekScan
 	verdict := peekClean
-	done := 0
+	done, frames := 0, 0
 	_, rest, _ := executor.PeekUntil(ctx, body, idle, func(seen []byte) (int, bool, bool) {
-		v, output := scan.add(seen[done:])
+		chunk := seen[done:]
 		done = len(seen)
+		v, output := scan.add(chunk)
 		if v != peekClean {
 			verdict = v
 			return 0, true, false
 		}
-		return 0, false, output
+		if output {
+			return 0, false, true
+		}
+		// Every frame boundary in this read is one held handshake frame.
+		if n := bytes.Count(chunk, []byte("\n\n")); n > 0 {
+			frames += n
+			if eager || frames >= maxBootstrapFrames {
+				return 0, false, true
+			}
+		}
+		return 0, false, false
 	})
 	return verdict, rest
 }

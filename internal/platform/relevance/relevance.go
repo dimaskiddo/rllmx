@@ -7,6 +7,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
@@ -130,25 +131,79 @@ func Weigh(tokens []string, df map[string]int, docs int) map[string]float64 {
 }
 
 // Cosine is the dot product of two unit-length weight vectors, scaled, plus the
-// trigger boost, and capped at one.
-func Cosine(query, doc map[string]float64, triggers []string, lowerQuery string) float64 {
+// trigger boost, and capped at one. triggers are folded by Triggers and phrase by
+// Phrase.
+func Cosine(query, doc map[string]float64, triggers []string, phrase string) float64 {
 	var dot float64
 	for term, w := range query {
 		dot += w * doc[term]
 	}
-	return math.Min(1, dot*Scale+TriggerBoost(triggers, lowerQuery))
+	return math.Min(1, dot*Scale+TriggerBoost(triggers, phrase))
 }
 
-// TriggerBoost is the fixed bonus for a trigger phrase present in the text,
-// ignoring very short ones that would match by accident. lowerQuery is already
-// folded to lower case.
-func TriggerBoost(triggers []string, lowerQuery string) float64 {
+// Triggers folds trigger phrases once into the form TriggerBoost searches for,
+// dropping the ones too short to count. A caller that scores many texts against
+// the same triggers folds them here and keeps the result.
+func Triggers(triggers []string) []string {
+	var out []string
 	for _, trig := range triggers {
-		if len(trig) > boostMinLen && strings.Contains(lowerQuery, strings.ToLower(trig)) {
+		if len(strings.TrimSpace(trig)) <= boostMinLen {
+			continue
+		}
+		if p := Phrase(trig); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// TriggerBoost is the fixed bonus for a folded trigger (see Triggers) present in
+// the text. phrase is the text already folded by Phrase.
+func TriggerBoost(folded []string, phrase string) float64 {
+	for _, p := range folded {
+		if strings.Contains(phrase, p) {
 			return Boost
 		}
 	}
 	return 0
+}
+
+// Phrase folds a text into the form a trigger is found in: lower case, words
+// separated by one space and padded at both ends. The pads make the containment
+// check word-exact, so "clean up" cannot fire inside "clean update". Splitting
+// on every rune that is not a letter or a digit also makes punctuation, hyphens
+// and line breaks in the trigger irrelevant, and keeps a word in another script. A script written without spaces is one word, so a trigger in it matches only where punctuation or a space sets it off. Both sides fold a plural to its singular,
+// so "commit message" finds "commit messages".
+func Phrase(s string) string {
+	s = strings.ToLower(text.CutBytes(s, QueryBytes))
+	var words []string
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		words = append(words, singular(w))
+	}
+	if len(words) == 0 {
+		return ""
+	}
+	return " " + strings.Join(words, " ") + " "
+}
+
+// singular folds a plural to its singular. Both the trigger and the text pass
+// through it, so a word folded wrongly still folds the same on both sides.
+func singular(w string) string {
+	if len(w) <= 3 {
+		return w
+	}
+	switch {
+	case strings.HasSuffix(w, "ies") && len(w) > 4:
+		return w[:len(w)-3] + "y"
+	case strings.HasSuffix(w, "sses"), strings.HasSuffix(w, "shes"), strings.HasSuffix(w, "ches"),
+		strings.HasSuffix(w, "xes"), strings.HasSuffix(w, "zes"):
+		return w[:len(w)-2]
+	case strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") && !strings.HasSuffix(w, "us") && !strings.HasSuffix(w, "is"):
+		return w[:len(w)-1]
+	}
+	return w
 }
 
 // Cut bounds a text to what is scored.

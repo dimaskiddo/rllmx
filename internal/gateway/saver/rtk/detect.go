@@ -29,11 +29,19 @@ func mostlyPorcelain(head string) bool {
 	if len(lines) < 3 {
 		return false
 	}
-	hits := 0
+	// A padded line-number gutter ("  1|x") can mimic the two status columns, so
+	// a block that is mostly numbered lines is never porcelain.
+	numbered, hits := 0, 0
 	for _, l := range lines {
+		if reNumberedLine.MatchString(l) {
+			numbered++
+		}
 		if rePorcelain.MatchString(l) {
 			hits++
 		}
+	}
+	if float64(numbered)/float64(len(lines)) >= 0.6 {
+		return false
 	}
 	return float64(hits)/float64(len(lines)) >= 0.6
 }

@@ -532,7 +532,7 @@ func TestTheOverridesRouteShowsTheLiveAgentVersion(t *testing.T) {
 		t.Fatalf("saved override = %v", headers)
 	}
 	builtin, _ := got["builtinHeaders"].(map[string]any)
-	if builtin["User-Agent"] != "claude-cli/2.1.900 (external, sdk-cli)" {
+	if builtin["User-Agent"] != "claude-cli/2.1.900 (external, cli)" {
 		t.Fatalf("built-in = %v", builtin)
 	}
 }

@@ -21,39 +21,75 @@ var embeddedPrices []byte
 const maxPriceName = 256
 
 // Rates are dollars per million tokens. Cached and CacheCreation fall back to
-// Input and Reasoning to Output when the data leaves them out.
+// Input and Reasoning to Output when the data leaves them out. CacheCreation is
+// the five-minute write rate; CacheCreation1h falls back to twice Input, which is
+// what a one-hour write costs.
 type Rates struct {
-	Input         float64
-	Output        float64
-	Cached        float64
-	Reasoning     float64
-	CacheCreation float64
+	Input           float64
+	Output          float64
+	Cached          float64
+	Reasoning       float64
+	CacheCreation   float64
+	CacheCreation1h float64
+	// LongContext replaces every rate above when a request's whole prompt, the
+	// cached and written tokens included, is longer than its threshold.
+	LongContext *LongContext
+}
+
+// LongContext is the price of a long prompt: the threshold in tokens and the
+// rates that apply once a prompt is longer than it. A rate it leaves out keeps
+// the base value.
+type LongContext struct {
+	Threshold       int64
+	Input           float64
+	Output          float64
+	Cached          float64
+	Reasoning       float64
+	CacheCreation   float64
+	CacheCreation1h float64
 }
 
 // Usage is the token counts of one request. Prompt includes the cached and
 // cache-creation tokens, Completion includes the reasoning tokens.
+// CacheCreation1h is the part of CacheCreation that was written for an hour.
 type Usage struct {
-	Prompt        int64
-	Completion    int64
-	Cached        int64
-	CacheCreation int64
-	Reasoning     int64
+	Prompt          int64
+	Completion      int64
+	Cached          int64
+	CacheCreation   int64
+	CacheCreation1h int64
+	Reasoning       int64
 }
 
 // Cost is the price of u in dollars. A share larger than the total it belongs
-// to is cut back to it, and a negative count is zero.
+// to is cut back to it, and a negative count is zero. A prompt longer than the
+// long-context threshold (exactly the threshold is still the base price) is
+// priced at the tier's rates throughout.
 func (r Rates) Cost(u Usage) float64 {
 	prompt := max(u.Prompt, 0)
 	cached := min(max(u.Cached, 0), prompt)
 	creation := min(max(u.CacheCreation, 0), prompt-cached)
+	hour := min(max(u.CacheCreation1h, 0), creation)
 	completion := max(u.Completion, 0)
 	reasoning := min(max(u.Reasoning, 0), completion)
+	if lc := r.LongContext; lc != nil && prompt > lc.Threshold {
+		r = r.at(lc)
+	}
 	total := float64(prompt-cached-creation)*r.Input +
 		float64(cached)*r.Cached +
-		float64(creation)*r.CacheCreation +
+		float64(creation-hour)*r.CacheCreation +
+		float64(hour)*r.CacheCreation1h +
 		float64(completion-reasoning)*r.Output +
 		float64(reasoning)*r.Reasoning
 	return total / 1e6
+}
+
+// at is r with the tier's rates laid over it.
+func (r Rates) at(lc *LongContext) Rates {
+	r.Input, r.Output, r.Cached = lc.Input, lc.Output, lc.Cached
+	r.Reasoning, r.CacheCreation, r.CacheCreation1h = lc.Reasoning, lc.CacheCreation, lc.CacheCreation1h
+	r.LongContext = nil
+	return r
 }
 
 type rawRates struct {
@@ -64,7 +100,24 @@ type rawRates struct {
 	CacheCreation *float64 `json:"cacheCreation"`
 	// CacheCreationStored is the spelling an existing database uses. It loses to
 	// the camelCase one when a row carries both.
+	CacheCreationStored   *float64 `json:"cache_creation"`
+	CacheCreation1h       *float64 `json:"cacheCreation1h"`
+	CacheCreation1hStored *float64 `json:"cache_creation_1h"`
+	// LongContext is the tier a long prompt is priced at, under either spelling.
+	LongContext       *rawLongContext `json:"longContext"`
+	LongContextStored *rawLongContext `json:"long_context"`
+}
+
+type rawLongContext struct {
+	Threshold           *int64   `json:"threshold"`
+	Input               *float64 `json:"input"`
+	Output              *float64 `json:"output"`
+	Cached              *float64 `json:"cached"`
+	Reasoning           *float64 `json:"reasoning"`
+	CacheCreation       *float64 `json:"cacheCreation"`
 	CacheCreationStored *float64 `json:"cache_creation"`
+	CacheCreation1h     *float64 `json:"cacheCreation1h"`
+	CacheCreation1hSnk  *float64 `json:"cache_creation_1h"`
 }
 
 func (w rawRates) rates() (Rates, error) {
@@ -97,7 +150,64 @@ func (w rawRates) rates() (Rates, error) {
 			return Rates{}, err
 		}
 	}
+	r.CacheCreation1h = 2 * in
+	for _, src := range []*float64{w.CacheCreation1hStored, w.CacheCreation1h} {
+		if src == nil {
+			continue
+		}
+		if r.CacheCreation1h, err = val(src); err != nil {
+			return Rates{}, err
+		}
+	}
+	lc := w.LongContext
+	if lc == nil {
+		lc = w.LongContextStored
+	}
+	if lc != nil {
+		if r.LongContext, err = lc.tier(r, val); err != nil {
+			return Rates{}, err
+		}
+	}
 	return r, nil
+}
+
+// tier reads a long-context block over the base rates it belongs to: a rate the
+// block leaves out keeps the base value. A threshold is required and positive.
+func (l *rawLongContext) tier(base Rates, val func(*float64) (float64, error)) (*LongContext, error) {
+	if l.Threshold == nil || *l.Threshold <= 0 {
+		return nil, errors.New("a long-context tier needs a positive threshold")
+	}
+	out := &LongContext{Threshold: *l.Threshold, Input: base.Input, Output: base.Output, Cached: base.Cached,
+		Reasoning: base.Reasoning, CacheCreation: base.CacheCreation, CacheCreation1h: base.CacheCreation1h}
+	if l.Input != nil {
+		v, err := val(l.Input)
+		if err != nil {
+			return nil, err
+		}
+		out.Input = v
+	}
+	if l.Output != nil {
+		v, err := val(l.Output)
+		if err != nil {
+			return nil, err
+		}
+		out.Output, out.Reasoning = v, v
+	}
+	for _, f := range []struct {
+		src *float64
+		dst *float64
+	}{{l.Cached, &out.Cached}, {l.Reasoning, &out.Reasoning}, {l.CacheCreationStored, &out.CacheCreation}, {l.CacheCreation, &out.CacheCreation},
+		{l.CacheCreation1hSnk, &out.CacheCreation1h}, {l.CacheCreation1h, &out.CacheCreation1h}} {
+		if f.src == nil {
+			continue
+		}
+		v, err := val(f.src)
+		if err != nil {
+			return nil, err
+		}
+		*f.dst = v
+	}
+	return out, nil
 }
 
 type pricesFile struct {
@@ -121,13 +231,39 @@ type Overrides map[string]map[string]Rates
 // MarshalJSON writes a card under the field names a stored row uses, so this
 // build and the reference read each other's rows.
 func (r Rates) MarshalJSON() ([]byte, error) {
-	return codec.Marshal(struct {
-		Input         float64 `json:"input"`
-		Output        float64 `json:"output"`
-		Cached        float64 `json:"cached"`
-		Reasoning     float64 `json:"reasoning"`
-		CacheCreation float64 `json:"cache_creation"`
-	}{r.Input, r.Output, r.Cached, r.Reasoning, r.CacheCreation})
+	type tier struct {
+		Threshold       int64   `json:"threshold"`
+		Input           float64 `json:"input"`
+		Output          float64 `json:"output"`
+		Cached          float64 `json:"cached"`
+		Reasoning       float64 `json:"reasoning"`
+		CacheCreation   float64 `json:"cache_creation"`
+		CacheCreation1h float64 `json:"cache_creation_1h"`
+	}
+	out := struct {
+		Input           float64 `json:"input"`
+		Output          float64 `json:"output"`
+		Cached          float64 `json:"cached"`
+		Reasoning       float64 `json:"reasoning"`
+		CacheCreation   float64 `json:"cache_creation"`
+		CacheCreation1h float64 `json:"cache_creation_1h"`
+		LongContext     *tier   `json:"long_context,omitempty"`
+	}{Input: r.Input, Output: r.Output, Cached: r.Cached, Reasoning: r.Reasoning, CacheCreation: r.CacheCreation, CacheCreation1h: r.CacheCreation1h}
+	if lc := r.LongContext; lc != nil {
+		out.LongContext = &tier{lc.Threshold, lc.Input, lc.Output, lc.Cached, lc.Reasoning, lc.CacheCreation, lc.CacheCreation1h}
+	}
+	return codec.Marshal(out)
+}
+
+// UnmarshalJSON reads a card the way a stored one is read, so a rate card inside
+// a file this program wrote comes back as it went out.
+func (r *Rates) UnmarshalJSON(body []byte) error {
+	card, err := ParseCard(body)
+	if err != nil {
+		return err
+	}
+	*r = card
+	return nil
 }
 
 // ParseCard reads one rate card with the rule the stored rows get: an unknown
@@ -176,6 +312,8 @@ type Table struct {
 	patterns  []pattern
 	overrides Overrides
 	registry  *Registry
+	// synced is the list price a catalog sync published; nil reads none.
+	synced func() *Overlay
 }
 
 // DefaultTable is the embedded baseline. The registry, which may be nil, lets
@@ -232,6 +370,16 @@ func compileGlob(glob string) *regexp.Regexp {
 	return regexp.MustCompile("(?i)^" + strings.Join(parts, ".*") + "$")
 }
 
+// WithSynced returns a table that prices from the catalog a sync installed, as
+// read at each lookup, after the operator's overrides and the provider's own
+// embedded price and before the static model prices. A free model is never
+// priced from it.
+func (t *Table) WithSynced(overlay func() *Overlay) *Table {
+	c := *t
+	c.synced = overlay
+	return &c
+}
+
 // WithOverrides returns a table that checks o before anything embedded.
 func (t *Table) WithOverrides(o Overrides) *Table {
 	c := *t
@@ -262,8 +410,9 @@ func (t *Table) Cards() map[string]map[string]Rates {
 
 // Lookup finds the rates for a model as a provider serves it. The order is the
 // administrator override, the embedded price of that provider, the free
-// namespaces, the canonical model price and the glob patterns. A name over 256
-// bytes, or an empty one, has no price.
+// namespaces, the price a catalog sync published for that provider, the
+// canonical model price and the glob patterns. A name over 256 bytes, or an
+// empty one, has no price.
 func (t *Table) Lookup(provider, model string) (Rates, bool) {
 	if model == "" || len(model) > maxPriceName {
 		return Rates{}, false
@@ -292,6 +441,15 @@ func (t *Table) Lookup(provider, model string) (Rates, bool) {
 	for _, ns := range t.free {
 		if strings.HasPrefix(lower, ns) {
 			return Rates{}, true
+		}
+	}
+	if t.synced != nil {
+		if o := t.synced(); o != nil {
+			for _, own := range owners {
+				if r, ok := o.Price(own, model); ok {
+					return r, true
+				}
+			}
 		}
 	}
 	for _, n := range names {

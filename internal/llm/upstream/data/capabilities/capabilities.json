@@ -578,6 +578,15 @@
         "thinkingFormat": "openai",
         "contextWindow": 1000000,
         "maxOutput": 65536
+      },
+      "minimaxai/minimax-m3.1-flash": {
+        "tools": true,
+        "vision": true,
+        "reasoning": true,
+        "thinkingFormat": "openai",
+        "thinkingCanDisable": false,
+        "contextWindow": 262144,
+        "maxOutput": 131072
       }
     },
     "sensenova-intl": {
@@ -729,6 +738,11 @@
         "contextWindow": 262144,
         "maxOutput": 131072
       }
+    },
+    "kiro": {
+      "auto": {
+        "vision": true
+      }
     }
   },
   "models": {
@@ -861,6 +875,96 @@
       "contextWindow": 1000000,
       "maxOutput": 128000
     },
+    "claude-opus-5.5": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5.5-thinking": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5.5-agentic": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5.5-thinking-agentic": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5-5": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5-5-thinking": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5-5-high": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5-5-medium": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
+    "claude-opus-5-5-low": {
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "search": true,
+      "thinkingFormat": "claude-adaptive",
+      "contextWindow": 1000000,
+      "maxOutput": 64000,
+      "relaxToolChoice": true
+    },
     "claude-opus-5-5-max": {
       "vision": true,
       "pdf": true,
@@ -869,7 +973,8 @@
       "thinkingFormat": "claude-adaptive",
       "contextWindow": 1000000,
       "maxOutput": 128000,
-      "thinkingCanDisable": false
+      "thinkingCanDisable": false,
+      "relaxToolChoice": true
     },
     "claude-sonnet-5-5-max": {
       "vision": true,
@@ -1097,7 +1202,261 @@
         "thinkingCanDisable": false,
         "thinkingRequired": true,
         "contextWindow": 1000000,
-        "maxOutput": 384000
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "deepseek-v4-pro",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "deepseek-v4-flash",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "deepseek-v4-flash-fast",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "glm-5.3",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "glm-5.2",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "glm-5.2-fast",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "glm-5.1",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "glm-5",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "minimax-m2.7",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "minimax-m2.7-free",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "minimax-m2.5",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "qwen3.6-max-preview",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "qwen3.7-max",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "longcat-2.0:free",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "step-3.5-flash",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "hy4-preview",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "hy3",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "hy3-paid",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "nemotron-3-ultra-550b-a55b",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "laguna-s-2.1-free",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "ling-3.0-flash-free",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "ling-3.0-flash-sante:free",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
+      }
+    },
+    {
+      "provider": "commandcode",
+      "pattern": "*",
+      "set": {
+        "vision": true,
+        "reasoning": true,
+        "thinkingFormat": "commandcode",
+        "thinkingEffortSupported": true,
+        "contextWindow": 1000000,
+        "maxOutput": 200000
       }
     },
     {
@@ -1272,6 +1631,17 @@
         "reasoning": true,
         "thinkingFormat": "qwen",
         "contextWindow": 262144
+      }
+    },
+    {
+      "pattern": "*glm-5.4*",
+      "set": {
+        "reasoning": true,
+        "thinkingFormat": "zai",
+        "thinkingEffortSupported": true,
+        "thinkingCanDisable": false,
+        "contextWindow": 1000000,
+        "maxOutput": 128000
       }
     },
     {

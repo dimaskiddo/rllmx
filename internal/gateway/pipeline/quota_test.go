@@ -86,15 +86,16 @@ func (r *rig) agy(token string) repository.Connection {
 const agyBody = `{"model":"antigravity/claude-opus-5-5-high","messages":[{"role":"user","content":"hi"}]}`
 
 func TestASpentAntigravityAccountIsPassedOverWithoutALockAndTheNextServes(t *testing.T) {
-	// The executor retries a 429 in place three more times before it gives the
-	// answer to the pipeline, so the first account takes four of the replies.
+	// A request may spend two upstream 429s (UPSTREAM_ANTIGRAVITY_MAX_429), so the
+	// first account takes the call and one in-place retry before the answer goes
+	// to the pipeline.
 	quota := tests.Reply{Status: 429, ContentType: "application/json", Body: `{"error":{"message":"quota"}}`}
-	r := newRig(t, quota, quota, quota, quota, tests.Reply{ContentType: "application/json", Body: geminiAnswer})
+	r := newRig(t, quota, quota, tests.Reply{ContentType: "application/json", Body: geminiAnswer})
 	a, b := r.agy("TOK-A"), r.agy("TOK-B")
 	q := &fakeQuota{refused: map[string]time.Time{a.ID: time.Now().Add(2 * time.Hour), b.ID: time.Now().Add(2 * time.Hour)}}
 	r.p.d.Quota = q
 	out, _ := r.do("/v1/chat/completions", agyBody)
-	if out.Status != 200 || len(r.up.Calls()) != 5 {
+	if out.Status != 200 || len(r.up.Calls()) != 3 {
 		t.Fatalf("%d %s, %d calls", out.Status, out.Body, len(r.up.Calls()))
 	}
 	first := gjson.GetBytes(r.up.Calls()[0].Body, "project").String()

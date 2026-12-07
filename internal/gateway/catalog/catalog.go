@@ -146,9 +146,45 @@ func (c *Catalog) providerEntries(ctx context.Context, out []Entry, byProvider m
 		if owner == "" {
 			owner = e.ID
 		}
-		out = append(out, c.entries(e.ID, owner, merge(baseModels(e), names, custom, aliases, off), cs)...)
+		models := baseModels(e)
+		if e.ID == azureProvider {
+			models = append(models, pooledDeployments(cs)...)
+		}
+		out = append(out, c.entries(e.ID, owner, merge(models, names, custom, aliases, off), cs)...)
 	}
 	return out, nil
+}
+
+// azureProvider is the one provider whose connections may each name their own
+// deployments, published beside the static list.
+const azureProvider = "azure"
+
+// pooledDeployments lists the deployment names a pool connection publishes, so a
+// request can name any of them.
+func pooledDeployments(conns []repository.Connection) []Model {
+	return enabledFrom(conns, "connection", func(psd string) bool {
+		return gjson.Get(psd, "deploymentMode").String() == "pool"
+	})
+}
+
+// enabledFrom is the union, in first-seen order, of the models the connections
+// enable, taking a connection only when keep accepts its provider data.
+func enabledFrom(conns []repository.Connection, source string, keep func(psd string) bool) []Model {
+	var out []Model
+	seen := map[string]bool{}
+	for _, cn := range conns {
+		raw, ok := cn.Doc().GetRaw("providerSpecificData")
+		if !ok || (keep != nil && !keep(raw)) {
+			continue
+		}
+		for _, v := range gjson.Get(raw, "enabledModels").Array() {
+			if id := v.String(); v.Type == gjson.String && !seen[id] {
+				seen[id] = true
+				out = append(out, Model{ID: id, Source: source})
+			}
+		}
+	}
+	return out
 }
 
 // nodeEntries adds the models of the operator's provider nodes to out.
@@ -258,21 +294,7 @@ func (c *Catalog) nodeLists(ctx context.Context, nodes []repository.Node, byProv
 
 // enabledModels is the union of the models the node's connections enable.
 func enabledModels(conns []repository.Connection) []Model {
-	var out []Model
-	seen := map[string]bool{}
-	for _, cn := range conns {
-		raw, ok := cn.Doc().GetRaw("providerSpecificData")
-		if !ok {
-			continue
-		}
-		for _, v := range gjson.Get(raw, "enabledModels").Array() {
-			if id := v.String(); v.Type == gjson.String && !seen[id] {
-				seen[id] = true
-				out = append(out, Model{ID: id, Source: "node"})
-			}
-		}
-	}
-	return out
+	return enabledFrom(conns, "node", nil)
 }
 
 // fetch asks one node, through the cache. A node that fails or answers nothing

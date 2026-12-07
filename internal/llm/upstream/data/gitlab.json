@@ -9,6 +9,7 @@
     "baseUrl": "{baseUrl}/api/v4/chat/completions"
   },
   "oauth": {
+    "noReconnect": true,
     "flow": "code-pkce",
     "authorizeUrl": "https://gitlab.com/oauth/authorize",
     "tokenUrl": "https://gitlab.com/oauth/token",

@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -57,6 +58,22 @@ func TestThePriceReaderPricesWithTheTableThatStandsNow(t *testing.T) {
 	}
 	if _, ok := read.Cost("", "unknown", upstream.Usage{}); ok {
 		t.Fatal("an unknown model reported a price")
+	}
+}
+
+func TestAFailedOverrideReadKeepsTheSyncedRates(t *testing.T) {
+	synced := func() *upstream.Overlay {
+		return &upstream.Overlay{Prices: map[string]upstream.Rates{"p:m": {Input: 7, Output: 1}}}
+	}
+	var warned int
+	table, err := withOverrides(priced(t, 2).WithSynced(synced), func() (map[string]string, error) {
+		return nil, errors.New("read failed")
+	}, func(string, ...any) { warned++ })
+	if !errors.Is(err, ErrPricingOverrides) || warned != 1 {
+		t.Fatalf("err %v, %d warnings", err, warned)
+	}
+	if cost, ok := table.Cost("p", "m", upstream.Usage{Prompt: 1_000_000}); !ok || cost != 7 {
+		t.Fatalf("the synced rate was lost: %v %v", cost, ok)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
 
 //go:embed data/capabilities/capabilities.json
@@ -143,6 +144,10 @@ type ParamRule struct {
 	FlattenContent bool `json:"flattenContent,omitempty"`
 	// CapOutput limits max_tokens; zero means no cap.
 	CapOutput int `json:"capOutput,omitempty"`
+	// CoerceSchemaNumbers turns a string-valued numeric constraint inside a tool's
+	// schema ("maxItems": "12") back into a number, which an upstream that
+	// otherwise answers a tool call with an empty completion expects.
+	CoerceSchemaNumbers bool `json:"coerceSchemaNumbers,omitempty"`
 }
 
 type paramsFile struct {
@@ -160,11 +165,13 @@ type Capabilities struct {
 	caps     capabilityFile
 	capRules []compiledRule
 	thinking thinkingFile
-	thinkRe  []*regexp.Regexp
-	visionNo *regexp.Regexp
-	visionOk *regexp.Regexp
-	params   []paramCompiled
-	registry *Registry
+	// placeholders is the fixed list Placeholders returns, built once.
+	placeholders []string
+	thinkRe      []*regexp.Regexp
+	visionNo     *regexp.Regexp
+	visionOk     *regexp.Regexp
+	params       []paramCompiled
+	registry     *Registry
 	// overlay is the synced catalog, swapped whole; nil means the tables alone.
 	overlay atomic.Pointer[Overlay]
 	// custom is what an operator declared for a custom model, keyed
@@ -203,6 +210,7 @@ func NewCapabilities(capData, thinkData, visionData, paramData []byte, reg *Regi
 	if err := strictDecode("thinking.json", thinkData, &c.thinking); err != nil {
 		return nil, err
 	}
+	c.placeholders = []string{c.thinking.GeminiSignature, c.thinking.GeminiCLISignature, c.thinking.AntigravitySignature, c.thinking.VertexSignature}
 	var v visionFile
 	if err := strictDecode("vision.json", visionData, &v); err != nil {
 		return nil, err
@@ -371,12 +379,27 @@ func (c *Capabilities) owners(provider string) []string {
 }
 
 func modelNames(model string) []string {
-	names := []string{model}
+	names := make([]string, 1, 3)
+	names[0] = model
 	if i := strings.LastIndex(model, "/"); i >= 0 && i < len(model)-1 {
 		names = append(names, model[i+1:])
 	}
+	// A hyphenated GLM version ("glm-5-4") is the dotted one ("glm-5.4"), so the
+	// rows written for the dotted name reach it. Only a name that has "glm" in it
+	// can match, so the pattern runs for those alone.
+	if !text.ContainsFold(model, "glm") {
+		return names
+	}
+	for _, n := range slices.Clone(names) {
+		if dotted := glmHyphenVersion.ReplaceAllString(n, "${1}glm-$2.$3${4}"); dotted != n {
+			names = append(names, dotted)
+		}
+	}
 	return names
 }
+
+// glmHyphenVersion matches a GLM id that spells its version with a hyphen.
+var glmHyphenVersion = regexp.MustCompile(`(?i)(^|/)glm-(\d+)-(\d+)(-|$)`)
 
 // Declared is what an operator said about one custom model. A nil flag means
 // the operator said nothing and the resolved table stands; a set flag wins, so
@@ -636,6 +659,16 @@ func (c *Capabilities) GeminiSignature() string { return c.thinking.GeminiSignat
 func (c *Capabilities) GeminiCLISignature() string   { return c.thinking.GeminiCLISignature }
 func (c *Capabilities) AntigravitySignature() string { return c.thinking.AntigravitySignature }
 func (c *Capabilities) VertexSignature() string      { return c.thinking.VertexSignature }
+
+// Placeholders lists every stand-in thought signature this build or a vendor's
+// own client sends, so a signature that is one of them can be told from a real
+// one.
+func (c *Capabilities) Placeholders() []string {
+	if c == nil {
+		return nil
+	}
+	return c.placeholders
+}
 
 // ParamRules are the parameter rules that apply to a model, in file order.
 func (c *Capabilities) ParamRules(provider, model string) []ParamRule {

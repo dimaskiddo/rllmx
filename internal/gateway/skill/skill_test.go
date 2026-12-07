@@ -25,8 +25,8 @@ func standard(t *testing.T) *Registry {
 			`"hook":"system-prompt","routable":true,"default_enabled":true,"routing_mode":"smart","routing_threshold":0.3,` +
 			`"triggers":["keep it simple"],"keywords":["refactor","simplify"]}`,
 		"simple/prompt.txt": "SIMPLE PROMPT",
-		"commit/manifest.json": `{"id":"commit","name":"Commit Lint","description":"check a commit message",` +
-			`"hook":"system-prompt","legacy_enabled_key":"commitLintEnabled","routable":true,` +
+		"commit/manifest.json": `{"id":"commit","name":"Commit Check","description":"check a commit message",` +
+			`"hook":"system-prompt","legacy_enabled_key":"commitCheckEnabled","routable":true,` +
 			`"triggers":["commit message"],"keywords":["commit","lint"]}`,
 		"commit/prompt.txt": "COMMIT PROMPT",
 		"rules/manifest.json": `{"id":"rules","name":"Rules","description":"a declarative rule set",` +
@@ -134,7 +134,7 @@ func TestSettingOverridesTheManifest(t *testing.T) {
 }
 
 func TestTheLegacyKeyEnablesASkill(t *testing.T) {
-	row := map[string]string{"commitLintEnabled": "true"}
+	row := map[string]string{"commitCheckEnabled": "true"}
 	setting, legacy := Readers(func(key string) (string, bool) { v, ok := row[key]; return v, ok })
 	r := ask("lint my commit message")
 	Apply(standard(t), r, Options{Setting: setting, Legacy: legacy})
@@ -157,6 +157,32 @@ func TestAtMostTwoSmartSkillsFire(t *testing.T) {
 	st := Apply(installed(t, files), r, Options{})
 	if len(st.Skills) != maxLocal {
 		t.Fatalf("skills %v, want %d", st.Skills, maxLocal)
+	}
+}
+
+// Every smart built-in fires on its own first trigger, written in any case and
+// wrapped in punctuation, and no smart built-in fires on an unrelated question.
+// The default threshold is what makes the trigger alone enough.
+func TestEverySmartBuiltinFiresOnItsOwnTrigger(t *testing.T) {
+	reg := NewRegistry(t.TempDir(), Builtin())
+	var smart []Manifest
+	for _, m := range reg.List() {
+		if m.Mode() == "smart" && len(m.Triggers) > 0 {
+			smart = append(smart, m)
+		}
+	}
+	if len(smart) == 0 {
+		t.Fatal("no smart built-in with a trigger")
+	}
+	for _, m := range smart {
+		prompt := "!!! " + strings.ToUpper(m.Triggers[0]) + " ???"
+		got := ClassifyLocal(reg, []Manifest{m}, prompt)
+		if len(got) != 1 || got[0].ID != m.ID {
+			t.Errorf("%s did not fire on its own trigger %q: %+v", m.ID, prompt, got)
+		}
+	}
+	if got := ClassifyLocal(reg, smart, "what is the capital of France"); len(got) != 0 {
+		t.Fatalf("an unrelated question matched %+v", got)
 	}
 }
 
@@ -293,10 +319,10 @@ func eccCatalog(t *testing.T) *Registry {
 	t.Helper()
 	return installed(t, map[string]string{
 		"a/manifest.json": `{"id":"cat-a","name":"Upgrade Dependencies","description":"upgrade dependencies safely",` +
-			`"hook":"system-prompt","source":"ecc","routing_mode":"smart","triggers":["dependency upgrade"],"keywords":["upgrade","dependencies"]}`,
+			`"hook":"system-prompt","routable":true,"source":"ecc","routing_mode":"smart","triggers":["dependency upgrade"],"keywords":["upgrade","dependencies"]}`,
 		"a/prompt.txt": "PROMPT A",
 		"b/manifest.json": `{"id":"cat-b","name":"Upgrade Helper","description":"upgrade help",` +
-			`"hook":"system-prompt","source":"ecc","routing_mode":"smart","triggers":["dependency upgrade"],"keywords":["upgrade"]}`,
+			`"hook":"system-prompt","routable":true,"source":"ecc","routing_mode":"smart","triggers":["dependency upgrade"],"keywords":["upgrade"]}`,
 		"b/prompt.txt": "PROMPT B",
 	})
 }
@@ -363,5 +389,58 @@ func TestACatalogSkillTheOperatorSetToAlwaysStillGoesOnEveryRequest(t *testing.T
 	Apply(reg, r, Options{Setting: set})
 	if got := systemText(r); !strings.Contains(got, "PROMPT A") || strings.Contains(got, "PROMPT B") {
 		t.Fatalf("system %q", got)
+	}
+}
+
+// A skill that names no routable flag still runs its configured mode: a fixed
+// smart skill is scored like a routable one, and stays out of an unrelated
+// question.
+func TestAFixedSmartSkillIsScoredOnItsTopic(t *testing.T) {
+	reg := installed(t, map[string]string{
+		"topic/manifest.json": `{"id":"topic","name":"Topic","description":"a fixed smart skill",` +
+			`"hook":"system-prompt","default_enabled":true,"routing_mode":"smart",` +
+			`"triggers":["keep it simple"],"keywords":["refactor"]}`,
+		"topic/prompt.txt": "TOPIC PROMPT",
+	})
+	r := ask("please keep it simple")
+	st := Apply(reg, r, Options{})
+	if body := systemText(r); !strings.Contains(body, "TOPIC PROMPT") || st.Line() != "skills=topic" {
+		t.Fatalf("a fixed smart skill did not fire: %q %q", body, st.Line())
+	}
+	other := ask("what is the capital of France")
+	if st := Apply(reg, other, Options{}); len(st.Skills) != 0 {
+		t.Fatalf("a fixed smart skill fired on an unrelated question: %v", st.Skills)
+	}
+}
+
+// The humanizer and the guardrails are built-ins pinned to every request: no
+// stored mode moves them, and the guardrails are not an editable folder.
+func TestTheHumanizerAndTheGuardrailsApplyToEveryRequest(t *testing.T) {
+	reg := NewRegistry(t.TempDir(), Builtin())
+	stored := func(id string) Setting {
+		if id == "prose-humanizer" {
+			return Setting{Enabled: true, HasEnabled: true, Mode: "smart", HasMode: true}
+		}
+		return Setting{}
+	}
+	for _, id := range []string{"prose-humanizer", "safeguard-guardrails"} {
+		m, ok := reg.Find(id)
+		if !ok || m.Routable || m.Mode() != "always" {
+			t.Fatalf("%s: %+v", id, m)
+		}
+		if _, mode := Switch(m, stored, nil); mode != "always" {
+			t.Fatalf("%s took a stored mode %q", id, mode)
+		}
+	}
+	if m, _ := reg.Find("safeguard-guardrails"); m.Source != "" || Editable(m) {
+		t.Fatalf("the guardrails are not a built-in: source %q editable %v", m.Source, Editable(m))
+	}
+	r := ask("what is the capital of France")
+	st := Apply(reg, r, Options{Setting: stored})
+	body := systemText(r)
+	for _, id := range []string{"prose-humanizer", "safeguard-guardrails"} {
+		if !strings.Contains(body, reg.Prompt(id)) {
+			t.Fatalf("%s did not go on every request: %v", id, st.Skills)
+		}
 	}
 }

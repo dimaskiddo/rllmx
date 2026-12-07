@@ -26,13 +26,13 @@ func TestOfferMatchesNewFlow(t *testing.T) {
 			name:     "a device login with a client id",
 			entry:    upstream.Entry{ID: "x", OAuth: &upstream.OAuth{Flow: upstream.FlowDevice}},
 			clientID: "client-x",
-			want:     oauth.Offer{Flow: upstream.FlowDevice, Enabled: true},
+			want:     oauth.Offer{Flow: upstream.FlowDevice, Reconnect: true, Enabled: true},
 			wantOK:   true,
 		},
 		{
 			name:   "a device login this deployment has not configured",
 			entry:  upstream.Entry{ID: "x", OAuth: &upstream.OAuth{Flow: upstream.FlowDevice}},
-			want:   oauth.Offer{Flow: upstream.FlowDevice},
+			want:   oauth.Offer{Flow: upstream.FlowDevice, Reconnect: true},
 			wantOK: true,
 		},
 		{
@@ -48,9 +48,15 @@ func TestOfferMatchesNewFlow(t *testing.T) {
 			wantOK: true,
 		},
 		{
+			name:   "a login whose provider cannot refresh an account in place",
+			entry:  upstream.Entry{ID: "x", OAuth: &upstream.OAuth{Flow: upstream.FlowCodePKCE, NoClient: true, NoReconnect: true}},
+			want:   oauth.Offer{Flow: upstream.FlowCodePKCE, Enabled: true},
+			wantOK: true,
+		},
+		{
 			name:   "a login the provider runs without a client",
 			entry:  upstream.Entry{ID: "x", OAuth: &upstream.OAuth{Flow: upstream.FlowCode, NoClient: true, Bulk: true}},
-			want:   oauth.Offer{Flow: upstream.FlowCode, Bulk: true, Enabled: true},
+			want:   oauth.Offer{Flow: upstream.FlowCode, Bulk: true, Reconnect: true, Enabled: true},
 			wantOK: true,
 		},
 		{
@@ -59,8 +65,9 @@ func TestOfferMatchesNewFlow(t *testing.T) {
 				Flow: upstream.FlowCodePKCE, Dialect: "kiro-social", NoClient: true,
 			}},
 			want: oauth.Offer{
-				Flow: upstream.FlowCodePKCE, Variants: []string{upstream.VariantGoogle, upstream.VariantGitHub},
-				Enabled: true,
+				Flow: upstream.FlowCodePKCE, Reconnect: true,
+				Variants: []string{upstream.VariantGoogle, upstream.VariantGitHub},
+				Enabled:  true,
 			},
 			wantOK: true,
 		},
@@ -69,7 +76,7 @@ func TestOfferMatchesNewFlow(t *testing.T) {
 			entry: upstream.Entry{ID: "x", OAuth: &upstream.OAuth{
 				Flow: upstream.FlowCodePKCE, Dialect: "absent", NoClient: true,
 			}},
-			want:   oauth.Offer{Flow: upstream.FlowCodePKCE, Enabled: true},
+			want:   oauth.Offer{Flow: upstream.FlowCodePKCE, Reconnect: true, Enabled: true},
 			wantOK: true,
 		},
 	}

@@ -69,7 +69,7 @@ func parseOllamaPlan(raw []byte) quota.Reading {
 		out.Quotas[w.label] = q
 	}
 	if len(out.Quotas) == 0 {
-		out.Message = "Ollama reported no quota"
+		out.Message = "Ollama Cloud did not report quota data for this connection"
 	}
 	return out
 }
@@ -104,7 +104,7 @@ func parseOllamaBalance(raw []byte) quota.Reading {
 		out.Quotas["Purchased Credits"] = q
 	}
 	if len(out.Quotas) == 0 {
-		out.Message = "Ollama reported no quota"
+		out.Message = "Ollama Cloud did not report quota data for this connection"
 	}
 	return out
 }

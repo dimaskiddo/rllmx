@@ -135,20 +135,24 @@ func Apply(ctx context.Context, comp *Compressor, r *translate.Request, o Option
 	return st
 }
 
-// applyRTK compacts the text of every successful tool result in place.
+// applyRTK compacts the text of every successful tool result in place. A result
+// is matched to the tool that made it through the call id, so a Read tool's
+// output, which a later Edit must match byte for byte, is never rewritten.
 func applyRTK(r *translate.Request, st *Stats) {
 	seen := map[string]bool{}
+	names := toolNames(r.Messages)
 	for i := range r.Messages {
 		m := &r.Messages[i]
 		if m.Role != translate.RoleTool || m.Error {
 			continue
 		}
+		tool := names[m.ToolCallID]
 		for j := range m.Content {
 			part := &m.Content[j]
 			if part.Type != translate.PartText {
 				continue
 			}
-			out, name := rtk.Compress(part.Text)
+			out, name := rtk.Compress(part.Text, tool)
 			if name == "" {
 				continue
 			}
@@ -163,6 +167,19 @@ func applyRTK(r *translate.Request, st *Stats) {
 	if len(st.Filters) == 0 {
 		st.Skipped = append(st.Skipped, "rtk")
 	}
+}
+
+// toolNames maps each tool call id of the conversation to the tool's name.
+func toolNames(msgs []translate.Message) map[string]string {
+	names := map[string]string{}
+	for _, m := range msgs {
+		for _, c := range m.ToolCalls {
+			if c.ID != "" && c.Name != "" {
+				names[c.ID] = c.Name
+			}
+		}
+	}
+	return names
 }
 
 // applyPrompt injects one configured prompt, honouring its activation mode. The

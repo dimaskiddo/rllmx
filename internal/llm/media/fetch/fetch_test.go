@@ -162,3 +162,39 @@ func TestAScrapeCarriesItsPrice(t *testing.T) {
 		t.Fatalf("%v %+v", err, out)
 	}
 }
+
+func TestFirecrawlScrapesOnV2AndRefusesPlainText(t *testing.T) {
+	req := func(format string) media.Request {
+		return media.Request{Kind: upstream.KindFetch, Provider: "firecrawl",
+			Body: []byte(`{"url":"https://example.com","format":"` + format + `","max_characters":100}`)}
+	}
+	call, err := Firecrawl{}.Build(context.Background(), req("markdown"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if call.URL != "https://api.firecrawl.dev/v2/scrape" || !strings.Contains(string(call.Body), `"formats":["markdown"]`) {
+		t.Fatalf("%s %s", call.URL, call.Body)
+	}
+	if strings.Contains(string(call.Body), `"text"`) {
+		t.Fatalf("an unsupported format was sent: %s", call.Body)
+	}
+	// The operator's own address wins, and text is refused before any call.
+	withBase := req("html")
+	withBase.Config = &upstream.MediaConfig{BaseURL: "https://edge.example/scrape/"}
+	if call, err := (Firecrawl{}).Build(context.Background(), withBase, nil); err != nil || call.URL != "https://edge.example/scrape" {
+		t.Fatalf("%v %s", err, call.URL)
+	}
+	if _, err := (Firecrawl{}).Build(context.Background(), req("text"), nil); err == nil {
+		t.Fatal("plain text was accepted")
+	}
+	// v2 answers under data[format].
+	for format, body := range map[string]string{
+		"markdown": `{"data":{"markdown":"# Page","metadata":{"title":"T"}}}`,
+		"html":     `{"data":{"html":"<h1>Page</h1>","metadata":{"title":"T"}}}`,
+	} {
+		out, err := (Firecrawl{}).Parse(context.Background(), req(format), nil, 200, nil, []byte(body))
+		if err != nil || !strings.Contains(string(out.Body), "Page") {
+			t.Errorf("%s: %v %s", format, err, out.Body)
+		}
+	}
+}

@@ -46,6 +46,21 @@ func IsSecretSetting(key string) bool {
 	return protectedSettings[key] || slices.Contains(settingsSecretPaths, key)
 }
 
+// IsFixedSetting reports a key the product itself reads from the settings row: a
+// secret or one with a default. A skill never owns such a key, so nothing that
+// cleans up after a skill may delete it.
+func IsFixedSetting(key string) bool {
+	if IsSecretSetting(key) {
+		return true
+	}
+	for _, def := range settingDefaults {
+		if def.key == key {
+			return true
+		}
+	}
+	return false
+}
+
 type settingDefault struct{ key, raw string }
 
 // settingDefaults are merged in on read and never stored. The values and the
@@ -253,6 +268,45 @@ func (r *SettingsRepo) RenameObjectField(ctx context.Context, key, from, to stri
 // SetPasswordHash stores a new dashboard password hash.
 func (r *SettingsRepo) SetPasswordHash(ctx context.Context, hash string) error {
 	return r.patch(ctx, map[string]string{"password": document.Encode(dialect.StripNUL(hash))})
+}
+
+// Delete removes the named top-level keys and returns the ones that were
+// stored. A key that is absent is skipped, and a row with nothing to remove is
+// not written at all, so its bytes stay as they were.
+func (r *SettingsRepo) Delete(ctx context.Context, keys []string) ([]string, error) {
+	for _, k := range keys {
+		if protectedSettings[k] {
+			return nil, fmt.Errorf("%w: %s", ErrProtectedSetting, k)
+		}
+	}
+	var removed []string
+	err := r.s.Tx(ctx, func(tx sqldb.Conn) error {
+		d, stored, err := r.s.readStored(tx)
+		if err != nil {
+			return fmt.Errorf("settings: %w", err)
+		}
+		removed = removed[:0]
+		for _, k := range keys {
+			if !d.Has(k) {
+				continue
+			}
+			if err := d.Delete(k); err != nil {
+				return err
+			}
+			removed = append(removed, k)
+		}
+		if len(removed) == 0 {
+			return nil
+		}
+		return r.writeSettings(tx, d, stored)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(removed) > 0 {
+		r.s.settingsChanged()
+	}
+	return removed, nil
 }
 
 func (r *SettingsRepo) patch(ctx context.Context, patch map[string]string) error {

@@ -3,6 +3,7 @@ package upstream
 import (
 	"encoding/json"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -313,14 +314,14 @@ func TestATieredIDIsPricedAsItsFamilyNotAnOlderOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	for model, want := range map[string]Rates{
-		"claude-opus-5-5":         {Input: 4, Output: 20, Cached: 0.20, Reasoning: 20, CacheCreation: 5},
-		"claude-opus-5-5-high":    {Input: 4, Output: 20, Cached: 0.20, Reasoning: 20, CacheCreation: 5},
-		"claude-opus-5-5-max":     {Input: 4, Output: 20, Cached: 0.20, Reasoning: 20, CacheCreation: 5},
-		"claude-sonnet-5-5-low":   {Input: 2, Output: 10, Cached: 0.20, Reasoning: 10, CacheCreation: 2.5},
-		"claude-sonnet-5-5-max":   {Input: 2, Output: 10, Cached: 0.20, Reasoning: 10, CacheCreation: 2.5},
-		"gemini-4-hydrogen-xhigh": {Input: 1.5, Output: 7.5, Cached: 0.075, Reasoning: 7.5, CacheCreation: 1.5},
-		"gemini-4-hydrogen":       {Input: 1.5, Output: 7.5, Cached: 0.075, Reasoning: 7.5, CacheCreation: 1.5},
-		"gemini-4-neon-high":      {Input: 2, Output: 10, Cached: 0.10, Reasoning: 10, CacheCreation: 0.1875},
+		"claude-opus-5-5":         {Input: 4, Output: 20, Cached: 0.20, Reasoning: 20, CacheCreation: 5, CacheCreation1h: 8},
+		"claude-opus-5-5-high":    {Input: 4, Output: 20, Cached: 0.20, Reasoning: 20, CacheCreation: 5, CacheCreation1h: 8},
+		"claude-opus-5-5-max":     {Input: 4, Output: 20, Cached: 0.20, Reasoning: 20, CacheCreation: 5, CacheCreation1h: 8},
+		"claude-sonnet-5-5-low":   {Input: 2, Output: 10, Cached: 0.10, Reasoning: 10, CacheCreation: 2.5, CacheCreation1h: 4},
+		"claude-sonnet-5-5-max":   {Input: 2, Output: 10, Cached: 0.10, Reasoning: 10, CacheCreation: 2.5, CacheCreation1h: 4},
+		"gemini-4-hydrogen-xhigh": {Input: 1.5, Output: 7.5, Cached: 0.075, Reasoning: 7.5, CacheCreation: 1.5, CacheCreation1h: 3},
+		"gemini-4-hydrogen":       {Input: 1.5, Output: 7.5, Cached: 0.075, Reasoning: 7.5, CacheCreation: 1.5, CacheCreation1h: 3},
+		"gemini-4-neon-high":      {Input: 2, Output: 10, Cached: 0.10, Reasoning: 10, CacheCreation: 0.1875, CacheCreation1h: 4},
 	} {
 		got, ok := tb.Lookup("antigravity", model)
 		if !ok || got != want {
@@ -345,5 +346,120 @@ func TestKimiK31IsPricedAsItsOwnModel(t *testing.T) {
 		if r, ok := tb.Lookup("kimi", model); !ok || r.Input != 2 || r.Output != 10 || r.Cached != 0.20 {
 			t.Errorf("%s: %+v (found %v)", model, r, ok)
 		}
+	}
+}
+
+func TestAPromptOverTheThresholdBillsEveryRateAtTheTier(t *testing.T) {
+	tb, err := DefaultTable(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := tb.Lookup("claude", "claude-haiku-5-5")
+	if !ok || r.LongContext == nil {
+		t.Fatalf("haiku 5.5 has no long-context tier: %+v", r)
+	}
+	// 20K fresh + 90K cached is a 110K prompt, over the 100K threshold.
+	got := r.Cost(Usage{Prompt: 110_000, Cached: 90_000, Completion: 1_000})
+	want := (20_000*0.5 + 90_000*0.05 + 1_000*2.5) / 1e6
+	if !near(got, want) {
+		t.Fatalf("over the threshold: %v, want %v", got, want)
+	}
+	// Exactly 100K stays at the base price.
+	at := r.Cost(Usage{Prompt: 100_000, Cached: 90_000, Completion: 1_000})
+	if base := (10_000*0.10 + 90_000*0.01 + 1_000*0.50) / 1e6; !near(at, base) {
+		t.Fatalf("at the threshold: %v, want %v", at, base)
+	}
+	// Reasoning bills at the tier's reasoning rate.
+	withReasoning := r.Cost(Usage{Prompt: 200_000, Completion: 1_000, Reasoning: 400})
+	if want := (200_000*0.5 + 600*2.5 + 400*2.5) / 1e6; !near(withReasoning, want) {
+		t.Fatalf("reasoning: %v, want %v", withReasoning, want)
+	}
+	// Written tokens count toward the prompt that decides the tier.
+	written := r.Cost(Usage{Prompt: 101_000, CacheCreation: 101_000})
+	if want := 101_000 * 0.625 / 1e6; !near(written, want) {
+		t.Fatalf("cache writes decide the tier too: %v, want %v", written, want)
+	}
+}
+
+func TestAnHourOfCacheWriteBillsAtTwiceInputAndTheRestAtTheFiveMinuteRate(t *testing.T) {
+	tb, err := DefaultTable(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := tb.Lookup("claude", "claude-sonnet-5-5")
+	got := r.Cost(Usage{Prompt: 10_000, CacheCreation: 10_000, CacheCreation1h: 4_000})
+	if want := (6_000*2.5 + 4_000*4.0) / 1e6; !near(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	// The hour share is part of the writes and never larger than them.
+	if over := r.Cost(Usage{Prompt: 3_000, CacheCreation: 3_000, CacheCreation1h: 9_000}); !near(over, 3_000*4.0/1e6) {
+		t.Fatalf("an hour share over the writes was not cut back: %v", over)
+	}
+	// An explicit one-hour rate wins over twice the input.
+	custom := Rates{Input: 1, Output: 1, Cached: 1, Reasoning: 1, CacheCreation: 1, CacheCreation1h: 5}
+	if got := custom.Cost(Usage{Prompt: 1e6, CacheCreation: 1e6, CacheCreation1h: 1e6}); !near(got, 5) {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestTheClaudeRatesOfThisReleaseAreThePublishedOnes(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb, err := DefaultTable(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for model, want := range map[string][4]float64{ // input, output, cached, cache write
+		"claude-sonnet-5-5":       {2, 10, 0.10, 2.5},
+		"claude-sonnet-5-5-high":  {2, 10, 0.10, 2.5},
+		"claude-sonnet-5":         {2, 10, 0.20, 2.5},
+		"claude-fable-5-2":        {8, 40, 0.20, 10},
+		"claude-fable-5-1":        {10, 50, 0.25, 12.5},
+		"claude-fable-5":          {10, 50, 1.00, 12.5},
+		"claude-mythos-5-2":       {8, 40, 0.20, 10},
+		"claude-mythos-5-1":       {10, 50, 0.25, 12.5},
+		"claude-mythos-5":         {10, 50, 1.00, 12.5},
+		"claude-opus-5":           {5, 25, 0.50, 6.25},
+		"claude-opus-4-8":         {5, 25, 0.50, 6.25},
+		"claude-opus-4-7":         {5, 25, 0.50, 6.25},
+		"claude-haiku-5-5-medium": {0.10, 0.50, 0.01, 0.125},
+	} {
+		got, ok := tb.Lookup("claude", model)
+		if !ok || got.Input != want[0] || got.Output != want[1] || got.Cached != want[2] || got.CacheCreation != want[3] {
+			t.Errorf("%s: %+v (found %v), want %v", model, got, ok, want)
+		}
+	}
+	if r, _ := tb.Lookup("claude", "claude-haiku-5-5-medium"); r.LongContext == nil {
+		t.Error("a suffixed Haiku 5.5 id lost its long-context tier")
+	}
+}
+
+func TestALongContextBlockIsValidatedAndRoundTripsThroughTheStoredSpelling(t *testing.T) {
+	for _, bad := range []string{
+		`{"input":1,"output":1,"longContext":{"input":2}}`,
+		`{"input":1,"output":1,"longContext":{"threshold":0,"input":2}}`,
+		`{"input":1,"output":1,"longContext":{"threshold":10,"input":-2}}`,
+	} {
+		if _, err := ParseCard([]byte(bad)); err == nil {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+	card, err := ParseCard([]byte(`{"input":1,"output":2,"long_context":{"threshold":50,"input":3}}`))
+	if err != nil || card.LongContext == nil || card.LongContext.Threshold != 50 || card.LongContext.Input != 3 || card.LongContext.Output != 2 {
+		t.Fatalf("%+v %v", card, err)
+	}
+	// A rate the tier leaves out keeps the base value.
+	if card.LongContext.Cached != 1 || card.LongContext.CacheCreation != 1 || card.LongContext.CacheCreation1h != 2 {
+		t.Fatalf("%+v", card.LongContext)
+	}
+	raw, err := card.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := ParseCard(raw)
+	if err != nil || !reflect.DeepEqual(again, card) {
+		t.Fatalf("round trip: %+v vs %+v (%v) via %s", again, card, err, raw)
 	}
 }

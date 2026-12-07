@@ -85,6 +85,10 @@ type ConnPatch struct {
 	IsActive *bool
 	Priority *int64
 	Fields   map[string]string
+	// PSD is merged key by key over the row's provider specific data, so a
+	// reconnect keeps what the old login stored and changes only what the new one
+	// knows.
+	PSD string
 }
 
 // ConnectionsRepo reads and writes the providerConnections table.
@@ -275,6 +279,41 @@ func applyFields(d *document.Doc, fields map[string]string) error {
 		return err
 	}
 	return clearAllLocks(d)
+}
+
+// mergePSD lays a provider specific data object over the row's own: a key the
+// new data names is replaced, every other key stays. A stored value that is not
+// an object starts again as one.
+func mergePSD(d *document.Doc, raw string) error {
+	next := gjson.Parse(raw)
+	if !next.IsObject() {
+		return nil
+	}
+	set := map[string]string{}
+	next.ForEach(func(k, v gjson.Result) bool {
+		set[k.String()] = v.Raw
+		return true
+	})
+	merged, err := patchObject(*d, "providerSpecificData", set, nil)
+	if err != nil {
+		return err
+	}
+	return d.SetRaw("providerSpecificData", merged)
+}
+
+// Reconnect writes a fresh login onto an existing connection. The row must exist,
+// belong to the provider and be an OAuth login: a login never overwrites another
+// provider's account or puts a token on a key-based one.
+func (r *ConnectionsRepo) Reconnect(ctx context.Context, id, provider string, fields map[string]string, psd string) error {
+	c, found, err := r.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !found || c.Provider != provider || c.AuthType != "oauth" {
+		return ErrNotFound
+	}
+	_, err = r.Update(ctx, id, ConnPatch{Fields: fields, PSD: psd})
+	return err
 }
 
 func psdOf(c Connection) gjson.Result { return gjson.Get(c.Data, "providerSpecificData") }
@@ -468,6 +507,11 @@ func (r *ConnectionsRepo) Update(ctx context.Context, id string, p ConnPatch) (C
 		}
 		if p.Priority != nil {
 			c.Priority = *p.Priority
+		}
+		if p.PSD != "" {
+			if err := mergePSD(&d, p.PSD); err != nil {
+				return err
+			}
 		}
 		if out, err = r.writeData(tx, c, d); err != nil {
 			return err

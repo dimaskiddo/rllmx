@@ -1,10 +1,10 @@
 {
   "id": "claude",
-  "userAgent": "claude-cli/2.1.322 (external, cli)",
+  "userAgent": "claude-cli/2.1.337 (external, cli)",
   "alias": "cc",
   "category": "oauth",
   "display": { "name": "Claude Code" },
-  "transport": { "baseUrl": "https://api.anthropic.com/v1/messages", "format": "claude", "quirks": { "keepContextManagement": true } },
+  "transport": { "baseUrl": "https://api.anthropic.com/v1/messages", "format": "claude", "quirks": { "keepContextManagement": true }, "retry": { "502": { "attempts": 1, "delayMs": 1 } } },
   "oauth": {
     "flow": "code-pkce",
     "authorizeUrl": "https://claude.ai/oauth/authorize",
@@ -17,12 +17,12 @@
     "refresh": { "encoding": "json", "leadSeconds": 14400 },
     "identity": {
       "Anthropic-Dangerous-Direct-Browser-Access": "true",
-      "User-Agent": "claude-cli/2.1.322 (external, sdk-cli)",
+      "User-Agent": "claude-cli/2.1.337 (external, cli)",
+      "Accept": "application/json",
       "X-App": "cli",
-      "X-Stainless-Helper-Method": "stream",
       "X-Stainless-Retry-Count": "0",
-      "X-Stainless-Runtime-Version": "v24.14.0",
-      "X-Stainless-Package-Version": "0.80.0",
+      "X-Stainless-Runtime-Version": "v26.12.1",
+      "X-Stainless-Package-Version": "0.128.0",
       "X-Stainless-Runtime": "node",
       "X-Stainless-Lang": "js",
       "X-Stainless-Arch": "arm64",
@@ -33,18 +33,10 @@
     "beta": {
       "base": [
         "claude-code-20250219",
-        "oauth-2025-04-20",
         "interleaved-thinking-2025-05-14",
-        "context-management-2025-06-27",
-        "prompt-caching-scope-2026-01-05",
-        "structured-outputs-2025-12-15",
-        "fast-mode-2026-02-01",
-        "redact-thinking-2026-02-12",
-        "token-efficient-tools-2026-03-28"
-      ],
-      "heavy": ["advanced-tool-use-2025-11-20", "effort-2025-11-24"],
-      "heavyPrefixes": ["claude-opus", "claude-sonnet"],
-      "summary": "redact-thinking-2026-02-12"
+        "thinking-token-count-2026-05-13",
+        "context-management-2025-06-27"
+      ]
     },
     "session": { "name": "x-claude-code-session-id" },
     "disguise": true

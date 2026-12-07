@@ -24,7 +24,7 @@ func (c *call) setUsage(u translate.Usage) {
 		return
 	}
 	cost, known := c.p.d.Prices.Cost(c.dest.provider, c.dest.model, upstream.Usage{
-		Prompt: u.Prompt, Completion: u.Completion, Cached: u.Cached, CacheCreation: u.CacheWrite, Reasoning: u.Reasoning,
+		Prompt: u.Prompt, Completion: u.Completion, Cached: u.Cached, CacheCreation: u.CacheWrite, CacheCreation1h: u.CacheWrite1h, Reasoning: u.Reasoning,
 	})
 	r.Cost, r.CostKnown = cost, known
 }
@@ -52,7 +52,7 @@ func (c *call) spendUsage(u translate.Usage) {
 	var cost float64
 	if c.p.d.Prices != nil {
 		cost, _ = c.p.d.Prices.Cost(c.dest.provider, c.dest.model, upstream.Usage{
-			Prompt: u.Prompt, Completion: u.Completion, Cached: u.Cached, CacheCreation: u.CacheWrite, Reasoning: u.Reasoning,
+			Prompt: u.Prompt, Completion: u.Completion, Cached: u.Cached, CacheCreation: u.CacheWrite, CacheCreation1h: u.CacheWrite1h, Reasoning: u.Reasoning,
 		})
 	}
 	c.spent.add(u.Prompt, u.Completion, cost)

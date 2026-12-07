@@ -1,6 +1,7 @@
 package google
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -224,4 +225,73 @@ func FuzzGoogleReset(f *testing.F) {
 		}
 		_ = textDelay(raw)
 	})
+}
+
+func TestAnAntigravityRequestCarriesTheNativeLabelsOfItsTrajectoryAndStep(t *testing.T) {
+	c, up, req := ccRun(t, true, tests.Reply{Body: `{}`})
+	req.Body = []byte(strings.Replace(envelope, `"request":{`, `"request":{"labels":{"mine":"keep","trajectory_id":"theirs"},`, 1))
+	req.Model = "claude-opus-5-5"
+	ccDo(t, c, req)
+	body := up.Calls()[0].Body
+	id := gjson.GetBytes(body, "requestId").String()
+	parts := strings.Split(id, "/")
+	if len(parts) != 5 || parts[0] != "agent" {
+		t.Fatalf("request id %q", id)
+	}
+	l := gjson.GetBytes(body, "request.labels")
+	if l.Get("trajectory_id").String() != parts[3] || l.Get("last_step_index").String() != "4" || l.Get("used_claude").String() != "true" || l.Get("used_claude_conservative").String() != "true" {
+		t.Fatalf("labels %s for %s", l.Raw, id)
+	}
+	if l.Get("mine").String() != "keep" {
+		t.Fatalf("a caller's own label was dropped: %s", l.Raw)
+	}
+	c, up, req = ccRun(t, true, tests.Reply{Body: `{}`})
+	req.Model = "gemini-3-pro-preview"
+	ccDo(t, c, req)
+	if g := gjson.GetBytes(up.Calls()[0].Body, "request.labels.used_claude"); g.String() != "false" {
+		t.Fatalf("used_claude = %s", g.Raw)
+	}
+}
+
+func TestANativeClientsOwnRequestIDIsKeptAndTheLabelsFollowIt(t *testing.T) {
+	const own = "agent/conv-1/1700000000000/traj-9/7"
+	c, up, req := ccRun(t, true, tests.Reply{Body: `{}`})
+	req.Body = []byte(strings.Replace(envelope, `"requestId":""`, `"requestId":"`+own+`"`, 1))
+	req.Model = "claude-opus-5-5"
+	ccDo(t, c, req)
+	body := up.Calls()[0].Body
+	if gjson.GetBytes(body, "requestId").String() != own {
+		t.Fatalf("the client's request id was replaced: %s", body)
+	}
+	l := gjson.GetBytes(body, "request.labels")
+	if l.Get("trajectory_id").String() != "traj-9" || l.Get("last_step_index").String() != "6" {
+		t.Fatalf("labels %s do not follow the id", l.Raw)
+	}
+	for _, bad := range []string{"agent/a/b/c/d", "agent/a/1/c", "other/a/1/c/2", "agent//1/c/2"} {
+		c, up, req = ccRun(t, true, tests.Reply{Body: `{}`})
+		req.Body = []byte(strings.Replace(envelope, `"requestId":""`, `"requestId":"`+bad+`"`, 1))
+		ccDo(t, c, req)
+		if got := gjson.GetBytes(up.Calls()[0].Body, "requestId").String(); got == bad {
+			t.Errorf("%q was kept", bad)
+		}
+	}
+}
+
+func TestGeminiCLIGetsNoAntigravityLabels(t *testing.T) {
+	c, up, req := ccRun(t, false, tests.Reply{Body: `{}`})
+	ccDo(t, c, req)
+	if gjson.GetBytes(up.Calls()[0].Body, "request.labels").Exists() {
+		t.Fatal("Gemini CLI got Antigravity's labels")
+	}
+}
+
+// The labels are written in one fixed order, so two identical requests are the
+// same bytes and a cache or a signature over the body sees one answer.
+func TestTheIdentityLabelsAreWrittenInAFixedOrder(t *testing.T) {
+	body := []byte(`{"request":{"labels":{"mine":"keep"}}}`)
+	a := withIdentityLabels(bytes.Clone(body), "traj-1", 5, true)
+	b := withIdentityLabels(bytes.Clone(body), "traj-1", 5, true)
+	if !bytes.Equal(a, b) {
+		t.Fatalf("two calls differ:\n%s\n%s", a, b)
+	}
 }

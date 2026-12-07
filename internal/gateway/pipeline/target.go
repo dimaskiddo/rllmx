@@ -125,6 +125,7 @@ func (c *call) shapeTranslation(ctx context.Context, dest destination, t routing
 	tc.TargetFormat, tc.Provider, tc.Model, tc.Caps, tc.Entry = dest.format, dest.provider, dest.model, caps, dest.entry
 	tc.BudgetOf = c.p.d.Caps.Budget
 	tc.Levels = c.servedLevels(dest)
+	tc.Placeholders = c.p.d.Caps.Placeholders()
 	if store := newSignatureStore(c.p.d.Signatures, c.in.Caller.ID, dest.model); store != nil {
 		tc.Calls = store
 	}
@@ -278,7 +279,31 @@ func (c *call) writeBody(d destination, codec translate.Codec) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return translate.Finish(body, c.p.d.Caps.ParamRules(d.provider, d.model)), nil
+	body = translate.Finish(body, c.p.d.Caps.ParamRules(d.provider, d.model))
+	if d.format == translate.FormatClaude && c.officialBase(d) {
+		body = translate.SanitizeClaude(body, c.p.d.Caps.For(d.provider, d.model))
+	}
+	return body, nil
+}
+
+// officialBase reports that the destination is the provider's own API, where
+// the parameter combinations Anthropic refuses are dropped. A custom gateway
+// that only speaks the format keeps what the client sent.
+func (c *call) officialBase(d destination) bool {
+	base := d.entry.Transport.BaseURL
+	if d.node != nil {
+		base, _ = d.node.Doc().GetString("baseUrl")
+	}
+	return c.official(base)
+}
+
+// official reports an address on the provider's own API: the configured check
+// when there is one, the built-in address test otherwise.
+func (c *call) official(address string) bool {
+	if c.p.d.Official != nil {
+		return c.p.d.Official(address)
+	}
+	return officialAnthropic(address)
 }
 
 // needsInlineImages is true for the upstream formats that take no image URL.

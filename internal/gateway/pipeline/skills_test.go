@@ -298,15 +298,15 @@ func TestBothBypassHeadersStopEverySkill(t *testing.T) {
 func TestALegacyEnabledKeyTurnsASkillOnThroughTheRealReader(t *testing.T) {
 	files := map[string]string{
 		"lint/manifest.json": `{"id":"lint","name":"Lint","description":"d","hook":"system-prompt",` +
-			`"legacy_enabled_key":"commitLintEnabled","routing_mode":"always"}`,
+			`"legacy_enabled_key":"commitCheckEnabled","routing_mode":"always"}`,
 		"lint/prompt.txt": "LINT PROMPT",
 	}
-	on := skillCall(t, `{"commitLintEnabled":true}`, nil, files)
+	on := skillCall(t, `{"commitCheckEnabled":true}`, nil, files)
 	on.applySkills(context.Background())
 	if !strings.Contains(hubSystem(on), "LINT PROMPT") {
 		t.Fatal("the legacy key was not read from the settings row")
 	}
-	own := skillCall(t, `{"commitLintEnabled":true,"lintEnabled":false}`, nil, files)
+	own := skillCall(t, `{"commitCheckEnabled":true,"lintEnabled":false}`, nil, files)
 	own.applySkills(context.Background())
 	if strings.Contains(hubSystem(own), "LINT PROMPT") {
 		t.Fatal("the legacy key won over the skill's own switch")

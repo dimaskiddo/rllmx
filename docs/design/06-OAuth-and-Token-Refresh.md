@@ -141,6 +141,7 @@ All four triggers use `oauth.Refresher.Refresh`. Per provider, the registry's `o
 - `ConnectionsRepo.SwapCredentials` writes only while the stored refresh token is still the one used. If something rotated it first, nothing is written. Single-use tokens (xAI, MiniMax, Codex) are never spent twice.
 - `invalid_grant` marks `testStatus: expired` with the fixed message "needs to be reconnected". Selection skips the account and nothing calls the provider again.
 - Three renewals in a row that the provider answers with anything but `invalid_grant` and a success (a Codex account answers `rejected`) mark the account expired the same way. The count is in memory, resets on a success, and a transport failure or a 5xx never adds to it, so an outage cannot retire a good account.
+- A reconnect writes onto an OAuth row of the same provider only, so an API-key row or another provider's row answers 404 before any login starts. A provider whose login cannot renew an account in place (`noReconnect` in its data) refuses the reconnect with a 400 on both the browser and device routes (divergence 497). It merges the new provider data over the old, drops what the router cached about the old Claude account (its uuid and the lookup state), and then writes `active`.
 - Only a reconnect clears the mark: the login writes `active`. Neither a refresh nor a passing test can heal a dead token, and a passing test never overwrites the mark.
 - A dead account met mid-request is excluded without a lock. Meeting only dead accounts answers **503** with error class `expired` and no retry hint, because a 401 would make the client discard a good router key.
 
@@ -218,6 +219,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 237 | The Copilot token is minted once per account for any number of requests, kept 10 s in the memory-only `connections` group and stored sealed in the account's provider data; the login token is never sent to the chat endpoint. A mint that fails gives a fixed account failure and no provider text | The reference mints in several places with and without de-duplication and logs the failure; one flight and a sealed copy cost one call per hour and survive a restart (improvement) |
 
 ---
+| 497 | A login marked `noReconnect` refuses a named connection on the browser and device routes, with a fixed 400 before any call **(new feature)** | The reference keeps the list of such providers only in its dashboard, so its API still accepts a reconnect the page never offers |
 
 ## Findings
 
@@ -240,4 +242,4 @@ One row per lesson; the decision is what the code does because of it.
 | A GitLab account's secret must survive a renewal without configuration. | It stays in the memory session and is stored sealed, so the refresher rebuilds the flow from the account. |
 | A stored server address can be altered after the login. | A bare https origin is checked twice: at login and again when a chat request is sent. |
 | The `public` redirect needs the session cookie at the `APP_URL` origin. | A dashboard opened elsewhere finishes by pasting the landing address. |
-
+| 0.5.128: a re-login always created or matched a row, so an account whose tokens had gone stale could not be renewed in place with its name, priority and settings kept | A login may name `reconnectConnectionId` at start (a browser or device flow); the target is checked at start (the row exists and belongs to the provider, else 404) and kept in the server-side session, never taken from the browser's answer. On save the fresh tokens are written onto that row: name, priority, active switch and place kept, fields the login did not name kept, provider data merged key by key, and the row marked active, which clears its error and locks. `TestAReconnectNamesARowOfThisProviderAndNothingElse`, `TestAReconnectWritesTheFreshLoginOntoTheRowItNames`, `TestAReconnectRefreshesTheRowInPlaceAndOnlyForItsOwnProvider` |

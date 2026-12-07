@@ -1,14 +1,17 @@
 package google
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/settings"
 	"github.com/dimaskiddo/rllmx/internal/store/dialect"
 	"github.com/dimaskiddo/rllmx/internal/store/document"
 )
@@ -54,6 +58,25 @@ type CloudCode struct {
 	// Antigravity selects the Antigravity client; false is Gemini CLI.
 	Antigravity bool
 	Now         func() time.Time
+	// Refused remembers the requests Antigravity refused without a reason, so an
+	// identical one is answered here; nil remembers none.
+	Refused *Refusals
+	// Budget429 is how many upstream 429s one client request may spend in all its
+	// attempts, the first included; zero takes settings.Antigravity429Default.
+	Budget429 int
+	// FirstEvent is how long a stream may stay silent after its headers before the
+	// attempt is failed over; zero waits as long as the answer takes.
+	FirstEvent time.Duration
+}
+
+func (c *CloudCode) budget() int {
+	switch {
+	case c.Budget429 < 1:
+		return settings.Antigravity429Default
+	case c.Budget429 > settings.Antigravity429Max:
+		return settings.Antigravity429Max
+	}
+	return c.Budget429
 }
 
 func (c *CloudCode) now() time.Time {
@@ -85,18 +108,33 @@ func (c *CloudCode) Execute(ctx context.Context, req executor.Request) (executor
 		a.Headers = executor.WithHeaders(a.Headers, c.headers(req))
 		req.Auth = &a
 	}
-	resp, err := c.attempt(ctx, req)
+	key := ""
+	if c.Antigravity && !image {
+		key = Fingerprint(accountKey(req), req.Body)
+		if left, strikes, ok := c.Refused.Active(key, c.now()); ok {
+			// The answer is a verdict on this request, not on the account, so it
+			// leaves as the same request-scoped 400 a refusal does.
+			body, _ := replayBody(left, strikes)
+			return executor.ReplyWith(executor.Response{Header: http.Header{}}, http.StatusBadRequest, body, "application/json"), nil
+		}
+	}
+	spent := 0
+	resp, err := c.attempt(ctx, req, &spent)
 	if err != nil || resp.Status < http.StatusBadRequest {
-		return resp, err
+		return c.ready(ctx, resp, err, req)
 	}
 	raw := executor.FailedBody(resp)
 	if c.Antigravity && promptRejected(resp.Status, raw) && !image {
+		c.Refused.Remember(key, retryHint(resp.Header, raw, c.now()), c.now())
 		if moved, ok := moveSystem(req.Body); ok {
 			req.Body = moved
-			if resp, err = c.attempt(ctx, req); err != nil || resp.Status < http.StatusBadRequest {
-				return resp, err
+			if resp, err = c.attempt(ctx, req, &spent); err != nil || resp.Status < http.StatusBadRequest {
+				return c.ready(ctx, resp, err, req)
 			}
 			raw = executor.FailedBody(resp)
+			if promptRejected(resp.Status, raw) {
+				c.Refused.Remember(Fingerprint(accountKey(req), req.Body), retryHint(resp.Header, raw, c.now()), c.now())
+			}
 		}
 	}
 	if c.Antigravity && promptRejected(resp.Status, raw) {
@@ -108,9 +146,67 @@ func (c *CloudCode) Execute(ctx context.Context, req executor.Request) (executor
 	return executor.ReplyWith(resp, resp.Status, raw, ""), nil
 }
 
+// accountKey names the account for the memory of refusals: the project it
+// sends under, which is the account's own.
+func accountKey(req executor.Request) string {
+	if req.Account == nil {
+		return ""
+	}
+	return req.Account("projectId") + "\x00" + req.Model
+}
+
+// retryHint is the delay the provider stated for a refusal, or zero.
+func retryHint(h http.Header, raw []byte, now time.Time) time.Duration {
+	if d := headerDelay(h, now); d > 0 {
+		return d
+	}
+	return textDelay(raw)
+}
+
+// ready holds a streaming answer until its first event arrives. Headers are not
+// a stream: the provider can accept a request and never speak, and the attempt
+// is better failed over than left to the global timeout. A silent stream is a
+// 504 and one that closes first a 502, both before anything reaches the client.
+func (c *CloudCode) ready(ctx context.Context, resp executor.Response, err error, req executor.Request) (executor.Response, error) {
+	if err != nil || !c.Antigravity || !req.Stream || resp.Status != http.StatusOK || c.FirstEvent <= 0 || resp.Body == nil {
+		return resp, err
+	}
+	// A body that ends is told from one that only went quiet by the read that
+	// returned the end, which the peek does not report.
+	watch := &endWatch{ReadCloser: resp.Body}
+	_, rest, seen := executor.PeekUntil(ctx, watch, c.FirstEvent, func(seen []byte) (int, bool, bool) {
+		return 0, false, len(bytes.TrimSpace(seen)) > 0
+	})
+	if len(bytes.TrimSpace(seen)) > 0 || ctx.Err() != nil {
+		resp.Body = rest
+		return resp, nil
+	}
+	_ = rest.Close()
+	status, msg := http.StatusGatewayTimeout, "Antigravity accepted the request but returned no stream data before the readiness timeout."
+	if watch.ended.Load() {
+		status, msg = http.StatusBadGateway, "Antigravity closed the stream before sending any data."
+	}
+	body, _ := sjson.SetBytes([]byte(`{"error":{}}`), "error.message", msg)
+	return executor.Response{Status: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}, nil
+}
+
+// endWatch notes that the body it wraps returned an error or the end.
+type endWatch struct {
+	io.ReadCloser
+	ended atomic.Bool
+}
+
+func (e *endWatch) Read(p []byte) (int, error) {
+	n, err := e.ReadCloser.Read(p)
+	if err != nil {
+		e.ended.Store(true)
+	}
+	return n, err
+}
+
 // attempt sends the request and, for Antigravity, tries again in place on the
 // statuses the provider asks for, for as long as its own reset hint allows.
-func (c *CloudCode) attempt(ctx context.Context, req executor.Request) (executor.Response, error) {
+func (c *CloudCode) attempt(ctx context.Context, req executor.Request, spent *int) (executor.Response, error) {
 	tries := 0
 	// The in-place retry of 429, 500 and 503 is this executor's own, with delays
 	// from the provider's hints, so the common table must not retry them as well.
@@ -125,7 +221,15 @@ func (c *CloudCode) attempt(ctx context.Context, req executor.Request) (executor
 		}
 		raw := executor.FailedBody(resp)
 		if promptRejected(resp.Status, raw) {
+			*spent++
 			return executor.ReplyWith(resp, resp.Status, raw, ""), nil
+		}
+		if resp.Status == http.StatusTooManyRequests {
+			// A request's 429s are counted across every attempt, so a refusal that
+			// follows the request content cannot multiply into dozens of calls.
+			if *spent++; *spent >= c.budget() {
+				return executor.ReplyWith(resp, resp.Status, raw, ""), nil
+			}
 		}
 		delay, ok := antigravityDelay(resp.Header, raw, resp.Status, tries, c.now())
 		if !ok {
@@ -229,12 +333,53 @@ func (c *CloudCode) fill(req executor.Request, project string) []byte {
 		if session == "" {
 			session = "anonymous"
 		}
-		step := int64(max(1, 2*int(gjson.GetBytes(body, "request.contents.#").Int())-1))
-		body, _ = sjson.SetBytes(body, "requestId", antigravityRequestID(session, req.Model, step, c.now()))
+		id, trajectory, step := c.identity(body, req, session)
+		body, _ = sjson.SetBytes(body, "requestId", id)
 		body, _ = sjson.SetBytes(body, "request.sessionId", numericSession(session))
+		body = withIdentityLabels(body, trajectory, step, claudeModel.MatchString(req.Model))
 	} else {
 		body, _ = sjson.SetBytes(body, "requestId", "agent-"+dialect.NewID())
 		body, _ = sjson.SetBytes(body, "request.sessionId", numericSession(cmp.Or(req.Session, dialect.NewID())))
+	}
+	return body
+}
+
+// ideRequestID is the shape of the id the native client sends:
+// agent/<conversation>/<ms>/<trajectory>/<step>.
+var ideRequestID = regexp.MustCompile(`^agent/[^/]+/\d+/[^/]+/\d+$`)
+
+var claudeModel = regexp.MustCompile(`(?i)claude`)
+
+// identity is the request id and the trajectory and step it names. A client that
+// already speaks the native format keeps its own id, and the labels are taken
+// from it so they cannot contradict it; any other client gets one built from its
+// session.
+func (c *CloudCode) identity(body []byte, req executor.Request, session string) (id, trajectory string, step int64) {
+	if own := gjson.GetBytes(body, "requestId").String(); ideRequestID.MatchString(own) {
+		parts := strings.Split(own, "/")
+		n, err := strconv.ParseInt(parts[4], 10, 64)
+		if err != nil {
+			n = 1
+		}
+		return own, parts[3], n
+	}
+	step = int64(max(1, 2*int(gjson.GetBytes(body, "request.contents.#").Int())-1))
+	trajectory = seededUUID("antigravity:trajectory:" + session + ":" + req.Model + ":agent")
+	return antigravityRequestID(session, req.Model, step, c.now()), trajectory, step
+}
+
+// withIdentityLabels sets the labels the native client sends beside its request
+// id: the step before this one, the trajectory and whether Claude is in use. A
+// label the caller sent stays unless one of these names it.
+func withIdentityLabels(body []byte, trajectory string, step int64, claude bool) []byte {
+	used := strconv.FormatBool(claude)
+	for _, l := range []struct{ name, value string }{
+		{"last_step_index", strconv.FormatInt(max(0, step-1), 10)},
+		{"trajectory_id", trajectory},
+		{"used_claude", used},
+		{"used_claude_conservative", used},
+	} {
+		body, _ = sjson.SetBytes(body, "request.labels."+l.name, l.value)
 	}
 	return body
 }

@@ -356,3 +356,34 @@ func TestNoProviderNamesThisRouterOnTheWire(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCatalogRowsOfTheSyncAreInPlace(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(id, model string) bool {
+		e, ok := reg.ByID(id)
+		if !ok {
+			return false
+		}
+		for _, m := range e.Models {
+			if m.ID == model {
+				return true
+			}
+		}
+		return false
+	}
+	for _, tc := range []struct{ provider, model string }{
+		{"glm", "glm-5.4"}, {"glm-cn", "glm-5.4"}, {"commandcode", "zai-org/GLM-5.4"},
+		{"nvidia", "minimaxai/minimax-m3.1-flash"}, {"opencode-go", "jev-1.14"},
+	} {
+		if !has(tc.provider, tc.model) {
+			t.Errorf("%s does not list %s", tc.provider, tc.model)
+		}
+	}
+	ocg, _ := reg.ByID("opencode-go")
+	if ocg.SystemOne == nil || ocg.SystemOne.BaseURL != "https://opencode.ai/inference/go/systemone/v1/systemone" {
+		t.Errorf("opencode-go systemone: %+v", ocg.SystemOne)
+	}
+}

@@ -66,6 +66,9 @@ type Selection struct {
 	// More is true when another connection was still usable beside the chosen
 	// one, so a failure of this one can be answered by the next.
 	More bool
+	// Locked are the connections that could not serve because a lock was still in
+	// force. A caller that recovers a stale lock may pick again.
+	Locked []repository.Connection
 }
 
 // ConnReader is what the selector reads and writes on connections.
@@ -201,7 +204,7 @@ func (s *Selector) pick(ctx context.Context, req Request, write bool) (Selection
 
 	if len(usable) == 0 {
 		if len(locked) > 0 {
-			return Selection{Skipped: skipped}, allLocked(locked, req.Model, now, heldUntil)
+			return Selection{Skipped: skipped, Locked: locked}, allLocked(locked, req.Model, now, heldUntil)
 		}
 		if expired > 0 {
 			return Selection{Skipped: skipped}, ErrAllExpired

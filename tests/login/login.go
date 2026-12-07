@@ -129,6 +129,12 @@ func (f *Accounts) Create(_ context.Context, in repository.ConnInput, _ *bool) (
 	return repository.Connection{ID: "conn-" + strconv.Itoa(len(f.made))}, nil
 }
 
+// Reconnect satisfies the store interface. A test that checks what a reconnect
+// wrote keeps its own fake.
+func (*Accounts) Reconnect(context.Context, string, string, map[string]string, string) error {
+	return nil
+}
+
 // All is every account stored, in order.
 func (f *Accounts) All() []repository.ConnInput {
 	f.mu.Lock()
@@ -409,7 +415,7 @@ func FakeRegistryPort(t *testing.T, tokenURL string, port int) *upstream.Registr
 	}
 	reg, err := upstream.Load(fstest.MapFS{
 		"data/claude.json": entry("claude", "claude", `"redirect":"local","exchange":"json","echoState":true,"refresh":{"encoding":"json","leadSeconds":14400}`),
-		"data/codex.json":  entry("codex", "openai-responses", `"redirect":"fixed","fixedPort":`+strconv.Itoa(port)+`,"callbackPath":"/auth/callback","exchange":"form","hook":"codex","refresh":{"encoding":"json","leadSeconds":600,"maxAgeSeconds":691200}`),
+		"data/codex.json":  entry("codex", "openai-responses", `"noReconnect":true,"redirect":"fixed","fixedPort":`+strconv.Itoa(port)+`,"callbackPath":"/auth/callback","exchange":"form","hook":"codex","refresh":{"encoding":"json","leadSeconds":600,"maxAgeSeconds":691200}`),
 		"data/openai.json": {Data: []byte(`{"id":"openai","category":"apikey","transport":{"baseUrl":"https://x.example/v1"},"models":[]}`)},
 	}, "data")
 	if err != nil {

@@ -105,7 +105,7 @@
       <div class="card-body">
         <p class="rl-hint" x-t="saver.watermarkHint"></p>
         <p class="rl-hint" x-show="skill.locked" x-t="saver.skillsOff"></p>
-        <div x-show="skill.enabled">
+        <div x-show="skill.enabled && skill.routable === true">
           <label class="form-label" for="watermark-mode" x-t="saver.routing"></label>
           <select class="form-select" id="watermark-mode" x-bind:disabled="skill.locked" x-on:change="setSkillMode($event)">
             <option value="always" x-bind:selected="skill.mode === 'always'" x-t="saver.always"></option>

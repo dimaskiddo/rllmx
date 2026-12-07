@@ -103,7 +103,7 @@ func TestUnchangedLeavesTheFileAndTheCatalogAlone(t *testing.T) {
 	s := newCatalogSync(c, dir, func() *http.Client { return &http.Client{Transport: stub} }, nil)
 	// A stored version and ETag make the next call conditional.
 	if err := os.WriteFile(filepath.Join(dir, upstream.OverlayFile),
-		[]byte(`{"v":3,"etag":"\"v1\"","syncedAt":1,"models":{},"providers":{}}`), 0o600); err != nil {
+		[]byte(`{"v":4,"etag":"\"v1\"","syncedAt":1,"models":{},"providers":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s.Load()
@@ -232,5 +232,23 @@ func TestAForeignFileEarnsAFullFetch(t *testing.T) {
 	}
 	if len(stub.headers) != 1 || stub.headers[0].Get("If-None-Match") != "" {
 		t.Fatalf("another build's ETag was reused: %v", stub.headers)
+	}
+}
+
+// A file written before prices joined the catalog carries no list prices, so it
+// is never trusted for a 304: the next sync must fetch the whole catalog.
+func TestAFileFromBeforePricesIsRefetchedInFull(t *testing.T) {
+	c := testCapabilities(t)
+	dir := t.TempDir()
+	stub := &catalogStub{status: http.StatusNotModified}
+	s := newCatalogSync(c, dir, func() *http.Client { return &http.Client{Transport: stub} }, nil)
+	if err := os.WriteFile(filepath.Join(dir, upstream.OverlayFile),
+		[]byte(`{"v":3,"etag":"\"v1\"","syncedAt":1,"models":{},"providers":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Load()
+	_, _ = s.Run(context.Background())
+	if len(stub.headers) != 1 || stub.headers[0].Get("If-None-Match") != "" {
+		t.Fatalf("an old file earned a conditional request: %v", stub.headers)
 	}
 }

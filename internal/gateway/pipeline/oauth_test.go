@@ -92,7 +92,7 @@ func TestALoginTokenGoesAsABearerWithTheProvidersHeadersAndNoKeyHeader(t *testin
 	if auth(call) != "Bearer AT-1" || call.Header.Get("x-api-key") != "" {
 		t.Fatalf("auth %q, x-api-key %q", auth(call), call.Header.Get("x-api-key"))
 	}
-	if call.Header.Get("anthropic-beta") != "base-a,oauth-x,redact-y" || call.Header.Get("anthropic-version") == "" {
+	if call.Header.Get("anthropic-beta") == "" || call.Header.Get("anthropic-version") == "" {
 		t.Fatalf("%v", call.Header)
 	}
 }

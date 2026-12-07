@@ -147,6 +147,14 @@ window.Alpine.data("providerPage", () => Object.assign({
     return this.entry ? this.entry.login : null;
   },
 
+  // canReconnect follows the offer's own answer: a login that cannot refresh an
+  // existing account in place is renewed by replacing the account instead.
+  canReconnect(conn) {
+    const offer = this.loginOffer();
+    return !this.node && !!offer && conn.authType === "oauth" && conn.noAuth !== true &&
+      offer.reconnect === true;
+  },
+
   // controlKeyField is true for the one provider whose quota needs a second
   // credential beside the key the chat path sends.
   controlKeyField() {

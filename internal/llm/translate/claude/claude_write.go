@@ -2,6 +2,7 @@ package claude
 
 import (
 	"maps"
+	"regexp"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -57,7 +58,8 @@ type claudeMessage struct {
 // history is repaired and a thinking block is signed or dropped.
 func (ClaudeCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte, error) {
 	system, rest := splitSystem(r.Messages)
-	msgs := claudeMessages(rest, c)
+	keepMid := keepMidSystem(system, rest, len(r.Tools) > 0, c)
+	msgs := claudeMessages(rest, c, keepMid)
 	msgs = repairClaudeHistory(msgs)
 
 	var tools []claudeTool
@@ -336,7 +338,7 @@ func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx
 
 // claudeMessages turns hub turns into Claude turns. A tool result is its own
 // user message directly after the call; other content of one role is merged.
-func claudeMessages(msgs []translate.Message, c *translate.Ctx) []claudeMessage {
+func claudeMessages(msgs []translate.Message, c *translate.Ctx, keepMid bool) []claudeMessage {
 	var out []claudeMessage
 	var role string
 	var cur []claudeBlock
@@ -347,6 +349,12 @@ func claudeMessages(msgs []translate.Message, c *translate.Ctx) []claudeMessage 
 		cur = nil
 	}
 	for _, m := range msgs {
+		if keepMid && m.MidSystem != "" {
+			flush()
+			role = ""
+			out = append(out, claudeMessage{Role: "system", Content: []claudeBlock{{Type: "text", Text: m.MidSystem}}})
+			continue
+		}
 		newRole := "assistant"
 		if m.Role == translate.RoleUser || m.Role == translate.RoleTool {
 			newRole = "user"
@@ -370,6 +378,37 @@ func claudeMessages(msgs []translate.Message, c *translate.Ctx) []claudeMessage 
 	}
 	flush()
 	return out
+}
+
+// midSystemModel is the models that accept a system turn after the conversation
+// started, behind the mid-conversation-system beta.
+var midSystemModel = regexp.MustCompile(`^claude-(opus|fable|sonnet-5-5|haiku-5-5)`)
+
+// keepMidSystem reports whether a system turn that came mid-conversation is sent
+// as one instead of a user instruction: only on the provider's own login, for a
+// model that takes it, with a system prompt and tools in the request and a user
+// turn before the first such turn, which is the one shape Anthropic accepts.
+func keepMidSystem(system []string, rest []translate.Message, hasTools bool, c *translate.Ctx) bool {
+	if c.Provider != "claude" || !hasTools || len(system) == 0 {
+		return false
+	}
+	model := strings.ToLower(c.Model)
+	if i := strings.LastIndexByte(model, '/'); i >= 0 {
+		model = model[i+1:]
+	}
+	if !midSystemModel.MatchString(model) {
+		return false
+	}
+	sawUser := false
+	for _, m := range rest {
+		if m.MidSystem != "" {
+			return sawUser
+		}
+		if m.Role == translate.RoleUser && m.MidSystem == "" {
+			sawUser = true
+		}
+	}
+	return false
 }
 
 func claudeBlocks(m translate.Message, c *translate.Ctx) []claudeBlock {

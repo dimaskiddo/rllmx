@@ -15,6 +15,7 @@
   "executor": "cursor",
   "forceStream": true,
   "oauth": {
+    "noReconnect": true,
     "flow": "import",
     "tokenUrl": "https://agent.api5.cursor.sh/agent.v1.AgentService/GetUsableModels",
     "scope": "",

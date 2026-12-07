@@ -2,13 +2,17 @@ package quota
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
+	"time"
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dimaskiddo/rllmx/internal/platform/cache"
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 	"github.com/dimaskiddo/rllmx/internal/store/dialect"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
@@ -64,3 +68,82 @@ func (r *Reader) ClaudeReset(ctx context.Context, conn repository.Connection, gr
 	r.forget(conn.ID)
 	return out, nil
 }
+
+// The cache keys of one connection's account lookup, each followed by its id.
+const (
+	accountUUIDKey  = "uuid:"
+	accountFreshKey = "fresh:"
+	accountRetryKey = "retry:"
+)
+
+const (
+	// claudeAccountFresh is how long a reported account uuid is trusted before it
+	// is asked for again; claudeAccountRetry is the wait after a failed lookup;
+	// claudeAccountKeep is how long a uuid stays known when later lookups fail.
+	claudeAccountFresh = 12 * time.Hour
+	claudeAccountRetry = 5 * time.Minute
+	claudeAccountKeep  = 30 * 24 * time.Hour
+	claudeAccountWait  = 5 * time.Second
+)
+
+// ClaudeAccountUUID is the uuid the provider reports for the login that owns
+// token. It is read once per connection and kept, so a request can name the real
+// account without asking on every call. It answers "" when the provider has not
+// said, and the caller then uses a stable stand-in; a failed lookup is not
+// repeated before claudeAccountRetry, and an uuid already known survives it.
+func (r *Reader) ClaudeAccountUUID(ctx context.Context, connID, token string) string {
+	if r == nil || r.Cache == nil || connID == "" || token == "" {
+		return ""
+	}
+	known := func() string {
+		raw, _ := r.Cache.Get(cache.ClaudeAccount, accountUUIDKey+connID)
+		return string(raw)
+	}
+	if _, wait := r.Cache.Get(cache.ClaudeAccount, accountRetryKey+connID); wait {
+		return known()
+	}
+	raw, err := r.Cache.Load(ctx, cache.ClaudeAccount, accountFreshKey+connID, claudeAccountFresh, func(ctx context.Context) ([]byte, error) {
+		uuid, err := r.fetchClaudeAccount(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+		r.Cache.Set(cache.ClaudeAccount, accountUUIDKey+connID, []byte(uuid), claudeAccountKeep)
+		return []byte(uuid), nil
+	})
+	if err != nil {
+		r.Cache.Set(cache.ClaudeAccount, accountRetryKey+connID, []byte("1"), claudeAccountRetry)
+		return known()
+	}
+	return string(raw)
+}
+
+// ForgetClaudeAccount drops what is known of a connection's account, so a login
+// in place to another account is not sent under the old uuid.
+func ForgetClaudeAccount(c *cache.Cache, connID string) {
+	if c == nil || connID == "" {
+		return
+	}
+	for _, key := range []string{accountUUIDKey, accountFreshKey, accountRetryKey} {
+		c.Delete(cache.ClaudeAccount, key+connID)
+	}
+}
+
+func (r *Reader) fetchClaudeAccount(ctx context.Context, token string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, claudeAccountWait)
+	defer cancel()
+	entry, _ := r.Entry("claude")
+	h := r.ClaudeHeaders(Bearer(Identity(entry), token))
+	code, raw, err := r.Do(ctx, Request{URL: claudeProfileURL, Headers: h})
+	if err != nil {
+		return "", err
+	}
+	uuid := gjson.GetBytes(raw, "account.uuid").String()
+	if code != http.StatusOK || !text.IsUUID(uuid) {
+		return "", errNoAccountUUID
+	}
+	return uuid, nil
+}
+
+var (
+	errNoAccountUUID = errors.New("quota: the profile named no account uuid")
+)

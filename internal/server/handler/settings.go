@@ -415,9 +415,12 @@ func (h *Settings) ruleFor(key string) (settingRule, bool) {
 	// Only a skill this build holds may have a switch, so the settings row cannot
 	// be grown with a key nothing reads.
 	if m := reSkillKey.FindStringSubmatch(key); m != nil && h.Skills != nil {
-		if _, installed := h.Skills.Find(m[1]); installed {
+		if sm, installed := h.Skills.Find(m[1]); installed {
 			if m[2] == "Enabled" {
 				return boolRule, true
+			}
+			if !sm.Routable {
+				return fixedRule, true
 			}
 			return enumRule("smart", "always"), true
 		}
@@ -433,6 +436,12 @@ func (h *Settings) ruleFor(key string) (settingRule, bool) {
 		}
 	}
 	return nil, false
+}
+
+// fixedRule answers a key a skill pins: the skill's own manifest sets the mode,
+// so no stored value can change it.
+func fixedRule(codec.RawMessage) (string, string) {
+	return "", "is fixed by the skill and cannot be changed"
 }
 
 // skillFieldRule validates a value against the field's own type and stores it in

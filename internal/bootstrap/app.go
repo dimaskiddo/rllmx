@@ -128,7 +128,7 @@ func declareRoutes(app *providers.App, program *App, version, commit string) err
 		LiveCatalog: providers.CatalogGuard(h, app),
 		Fetch:       guardedFetch("application/json", 8<<20)}
 	base.Nodes = &handler.Nodes{Registry: h.Registry, DB: db, Checker: h.Checker, Changed: h.Snapshot.Invalidate}
-	base.OAuth = &handler.OAuth{Service: h.OAuth, Auth: h.Auth, Server: h.Settings}
+	base.OAuth = &handler.OAuth{Service: h.OAuth, Auth: h.Auth, Server: h.Settings, DB: db}
 	base.Pages = &handler.Pages{Files: web.Static}
 	base.Health = &handler.Health{DB: db, Tracker: h.Health, ShowBuild: h.Settings.HealthBuildInfo}
 	// The dashboard's two skill-aware handlers and the request pipeline share

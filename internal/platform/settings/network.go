@@ -43,6 +43,9 @@ type Upstream struct {
 	RateLimit ratelimit.Config
 	// KiroCreateResponse is when Kiro's second transport is used.
 	KiroCreateResponse KiroCreateResponse
+	// AntigravityMax429 is how many upstream 429s one request to Antigravity may
+	// spend in all its attempts, the first call included.
+	AntigravityMax429 int
 	// MinimaxSignSecret signs MiniMax Code's account calls. It is configuration,
 	// never a literal; empty leaves that reading unavailable.
 	MinimaxSignSecret string
@@ -84,6 +87,7 @@ func LoadUpstream(env Env) (*Upstream, error) {
 	u.RateLimit = rate
 	u.MinimaxSignSecret = text(env, "UPSTREAM_MINIMAX_SIGN_SECRET")
 	u.KiroCreateResponse = kiroMode(env.String("UPSTREAM_KIRO_CREATE_RESPONSE", ""), &u.Notices)
+	u.AntigravityMax429 = number(env, "UPSTREAM_ANTIGRAVITY_MAX_429", 1, Antigravity429Max, Antigravity429Default, &u.Notices)
 	return u, nil
 }
 
@@ -105,21 +109,24 @@ func cliVersion(raw string, n *Notices) string {
 	return raw
 }
 
-// curveSet reads the curve setting: x25519 offers only that group, pq offers
-// the hybrid group with x25519 behind it, default offers the standard list. An
-// unreadable value keeps x25519, the stricter set. The second result is what the
-// fixed-fingerprint lane offers.
+// curveSet reads the curve setting. The default (x25519) offers the three
+// classical groups, x25519 first, so its ClientHello still differs from the
+// standard offer a resetting network refuses while a server without x25519 can
+// still answer; pq puts the hybrid group first; default offers the standard
+// list. An unreadable value keeps the default. The second result is what the
+// fixed-fingerprint lane offers, which is x25519 alone because that lane's
+// ClientHello was tuned for it.
 func curveSet(raw string, n *Notices) (curves, pinned []tls.CurveID) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "x25519":
-		return []tls.CurveID{tls.X25519}, []tls.CurveID{tls.X25519}
+		return []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}, []tls.CurveID{tls.X25519}
 	case "pq":
 		return []tls.CurveID{tls.X25519MLKEM768, tls.X25519}, []tls.CurveID{tls.X25519}
 	case "default":
 		return nil, nil
 	}
 	n.warn("UPSTREAM_TLS_CURVE", "must be x25519, pq or default", "x25519")
-	return []tls.CurveID{tls.X25519}, []tls.CurveID{tls.X25519}
+	return []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}, []tls.CurveID{tls.X25519}
 }
 
 // kiroMode reads the transport setting. A refusal names the variable and never
@@ -134,3 +141,10 @@ func kiroMode(raw string, n *Notices) KiroCreateResponse {
 	n.warn("UPSTREAM_KIRO_CREATE_RESPONSE", "must be auto, always or off", string(KiroAuto))
 	return KiroAuto
 }
+
+// The bounds of UPSTREAM_ANTIGRAVITY_MAX_429: how many upstream 429 answers one
+// request may spend across all its attempts, the first call included.
+const (
+	Antigravity429Default = 2
+	Antigravity429Max     = 12
+)

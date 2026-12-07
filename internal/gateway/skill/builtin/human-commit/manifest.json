@@ -1,24 +1,37 @@
 {
   "id": "human-commit",
   "name": "Human Commit Message",
-  "description": "Commit messages in the human format: file, type, short subject.",
+  "description": "Write commit messages and PR descriptions the way an engineer does: a plain summary of what changed and why. Use this WHENEVER you write a git commit message, a PR or MR title and body, or a changelog entry. Emoji prefixes (✨ feat:, 🐛 fix:), gushing language (amazing new feature), restating the diff line by line, and padded multi-paragraph bodies for a one-line change are the tell that a model wrote it. Keep a short imperative subject, an optional body that explains the why and any non-obvious tradeoff, and nothing the diff already shows.",
   "category": "workflow",
   "hook": "system-prompt",
   "default_enabled": false,
   "routable": true,
   "routing_mode": "smart",
-  "routing_threshold": 0.3,
   "triggers": [
-    "commit message",
-    "git commit",
-    "write a commit",
-    "pesan commit"
+    "write a commit message",
+    "generate a commit message",
+    "draft a commit message",
+    "suggest a commit message",
+    "write a git commit",
+    "write a pr description",
+    "draft a pull request description",
+    "generate pr summary",
+    "summarize this diff for a commit",
+    "format this commit message",
+    "conventional commit for",
+    "write a squash commit message"
   ],
   "keywords": [
-    "commit",
-    "message",
-    "subject",
-    "type"
+    "commit message",
+    "git commit",
+    "pr description",
+    "pull request description",
+    "git log",
+    "conventional commits",
+    "commit subject",
+    "commit body",
+    "squash message",
+    "merge commit"
   ],
   "version": "1.0.0"
 }

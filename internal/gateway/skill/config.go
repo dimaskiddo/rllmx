@@ -60,6 +60,21 @@ func SettingKey(m Manifest, f Field) string {
 	return m.ID + "_" + f.Key
 }
 
+// SettingKeys lists every settings row key a skill owns: its switch, its
+// routing mode, its legacy enabled key and one key per config field. The
+// per-request cache signature and the cleanup of a removed skill both use this
+// list, so neither can miss a key the other counts.
+func (m Manifest) SettingKeys() []string {
+	keys := []string{m.ID + "Enabled", m.ID + "RoutingMode"}
+	if m.LegacyEnabledKey != "" {
+		keys = append(keys, m.LegacyEnabledKey)
+	}
+	for _, f := range m.Config {
+		keys = append(keys, SettingKey(m, f))
+	}
+	return keys
+}
+
 // checkFields lists what makes a manifest's config_schema unusable.
 func checkFields(fields []Field) []string {
 	var problems []string

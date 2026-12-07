@@ -3,6 +3,7 @@ package skill
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,25 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestTermsAreStoredLowerCase(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"manifest.json": `{"id":"terms","name":"Terms","description":"terms","hook":"system-prompt",` +
+			`"triggers":["Commit Message"," commit  message ","PR"],"keywords":["Commit"]}`,
+		"prompt.txt": "PROMPT",
+	})
+	m, _, err := LoadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"commit message", "pr"}; !slices.Equal(m.Triggers, want) {
+		t.Errorf("triggers %q, want %q", m.Triggers, want)
+	}
+	if want := []string{"commit"}; !slices.Equal(m.Keywords, want) {
+		t.Errorf("keywords %q, want %q", m.Keywords, want)
 	}
 }
 
@@ -277,7 +297,7 @@ func TestASliderStepIsChecked(t *testing.T) {
 
 func TestTheEmbeddedCoreSkillsLoad(t *testing.T) {
 	r := NewRegistry("", Builtin())
-	want := []string{"code-humanizer", "commit-lint", "human-commit", "prose-humanizer", "rea-allow", "taste-skill", "watermarks-remover"}
+	want := []string{"code-humanizer", "human-commit", "prose-humanizer", "rea-allow", "safeguard-guardrails", "taste-skill", "watermarks-remover"}
 	list := r.List()
 	if len(list) != len(want) {
 		t.Fatalf("list %+v", list)
@@ -289,16 +309,11 @@ func TestTheEmbeddedCoreSkillsLoad(t *testing.T) {
 		if m.Hook != "system-prompt" {
 			t.Errorf("%s hook %q", m.ID, m.Hook)
 		}
-		// The REA skill injects on every request and carries no routing terms of
-		// its own.
-		if m.ID == "rea-allow" {
-			if m.Mode() != "always" {
-				t.Errorf("%s mode %q", m.ID, m.Mode())
-			}
-			continue
+		if m.Mode() != "smart" && m.Mode() != "always" {
+			t.Errorf("%s mode %q", m.ID, m.Mode())
 		}
-		if !m.Routable || (m.Mode() != "smart" && m.Mode() != "always") {
-			t.Errorf("%s is not routable", m.ID)
+		if m.Routable && len(m.Triggers) == 0 {
+			t.Errorf("%s is routable with no trigger", m.ID)
 		}
 		if m.Threshold() < 0.25 || m.Threshold() > 0.5 {
 			t.Errorf("%s threshold %v", m.ID, m.Threshold())
@@ -312,6 +327,18 @@ func TestTheEmbeddedCoreSkillsLoad(t *testing.T) {
 	}
 	if problems := r.Problems(); len(problems) != 0 {
 		t.Fatalf("problems %v", problems)
+	}
+}
+
+func TestAnEmbeddedFolderIsABuiltInWhateverItsManifestSaysAboutItsSource(t *testing.T) {
+	fsys := fstest.MapFS{
+		"builtin/mine/manifest.json": {Data: []byte(`{"id":"mine","name":"Mine","description":"d","hook":"system-prompt","source":"custom"}`)},
+		"builtin/mine/prompt.txt":    {Data: []byte("MINE")},
+	}
+	r := NewRegistry("", fsys)
+	list := r.List()
+	if len(list) != 1 || list[0].Source != "" || Editable(list[0]) {
+		t.Fatalf("an embedded folder was taken for the operator's: %+v", list)
 	}
 }
 
@@ -467,5 +494,21 @@ func TestTheRegistryRefusesAnInstalledFolderThatLinksOutside(t *testing.T) {
 	}
 	if len(r.Problems()) != 1 {
 		t.Fatalf("problems %v", r.Problems())
+	}
+}
+
+func TestALegacyEnabledKeyThatIsASecretOrNotAKeyIsRefused(t *testing.T) {
+	base := Manifest{ID: "mine", Name: "Mine", Description: "d", Hook: "system-prompt"}
+	for _, key := range []string{"password", "mitmSudoEncrypted", "has space", "9lives", "a-b"} {
+		m := base
+		m.LegacyEnabledKey = key
+		if len(Validate(m)) == 0 {
+			t.Errorf("%q was accepted", key)
+		}
+	}
+	m := base
+	m.LegacyEnabledKey = "commitCheckEnabled"
+	if p := Validate(m); len(p) != 0 {
+		t.Errorf("a plain key was refused: %v", p)
 	}
 }

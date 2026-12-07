@@ -218,12 +218,12 @@ func TestParseOverlayRefusesAnotherLayout(t *testing.T) {
 		t.Fatalf("version 2: %v", err)
 	}
 	for name, body := range map[string]string{
-		"unknown field":        `{"v":3,"models":{},"providers":{},"extra":1}`,
-		"two values":           `{"v":3,"models":{},"providers":{}} {}`,
-		"empty limit":          `{"v":3,"models":{},"providers":{"p":{"m":{}}}}`,
-		"negative":             `{"v":3,"models":{},"providers":{"p":{"m":{"contextWindow":-1}}}}`,
-		"over the cap":         `{"v":3,"models":{},"providers":{"p":{"m":{"contextWindow":200000000}}}}`,
-		"key with no provider": `{"v":3,"models":{"m":{"vision":true}},"providers":{}}`,
+		"unknown field":        `{"v":4,"models":{},"providers":{},"extra":1}`,
+		"two values":           `{"v":4,"models":{},"providers":{}} {}`,
+		"empty limit":          `{"v":4,"models":{},"providers":{"p":{"m":{}}}}`,
+		"negative":             `{"v":4,"models":{},"providers":{"p":{"m":{"contextWindow":-1}}}}`,
+		"over the cap":         `{"v":4,"models":{},"providers":{"p":{"m":{"contextWindow":200000000}}}}`,
+		"key with no provider": `{"v":4,"models":{"m":{"vision":true}},"providers":{}}`,
 		"not an object":        `[]`,
 	} {
 		if _, err := ParseOverlay([]byte(body)); err == nil {
@@ -345,8 +345,8 @@ func TestFetchOverlayReportsAClassOnly(t *testing.T) {
 }
 
 func FuzzParseOverlay(f *testing.F) {
-	f.Add([]byte(`{"v":3,"models":{},"providers":{}}`))
-	f.Add([]byte(`{"v":3,"models":{"p:m":{"vision":true}},"providers":{"p":{"m":{"maxOutput":1}}}}`))
+	f.Add([]byte(`{"v":4,"models":{},"providers":{}}`))
+	f.Add([]byte(`{"v":4,"models":{"p:m":{"vision":true}},"providers":{"p":{"m":{"maxOutput":1}}}}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		o, err := ParseOverlay(data)
 		if err == nil && o.Version != OverlayVersion {
@@ -389,5 +389,107 @@ func TestAStatedContextLengthIsReadAndBounded(t *testing.T) {
 	fsys := fstest.MapFS{"bad.json": &fstest.MapFile{Data: []byte(`{"id":"bad","category":"apikey","display":{"name":"B"},"transport":{"baseUrl":"https://x"},"models":[{"id":"m","contextLength":-1}]}`)}}
 	if _, err := Load(fsys, "."); err == nil {
 		t.Fatal("a negative context length was accepted")
+	}
+}
+
+func TestTheCatalogsCostBecomesTheGatewaysListPrice(t *testing.T) {
+	c := testCaps(t, map[string]string{
+		"claude.json": `{"id":"claude","category":"apikey","display":{"name":"C"},"transport":{"baseUrl":"https://x"},"models":[{"id":"claude-haiku-5-5"}]}`,
+	})
+	cat := decodeCatalog(t, `{"anthropic":{"models":{
+		"claude-haiku-5-5":{"cost":{"input":0.1,"output":0.5,"cache_read":0.01,"cache_write":0.125,
+			"tiers":[{"tier":{"type":"context","size":100000},"input":0.5,"output":2.5,"cache_read":0.05,"cache_write":0.625}]}},
+		"no-output":{"cost":{"input":1}},
+		"negative":{"cost":{"input":-1,"output":2}},
+		"absurd":{"cost":{"input":5000,"output":2}},
+		"cheap":{"cost":{"input":1,"output":2,"reasoning":4}}
+	}}}`)
+	o := c.BuildOverlay(cat)
+	got, ok := o.Price("claude", "claude-haiku-5-5")
+	if !ok || got.Input != 0.1 || got.Output != 0.5 || got.Cached != 0.01 || got.CacheCreation != 0.125 || got.Reasoning != 0.5 || got.CacheCreation1h != 0.2 {
+		t.Fatalf("base: %+v %v", got, ok)
+	}
+	lc := got.LongContext
+	if lc == nil || lc.Threshold != 100000 || lc.Input != 0.5 || lc.Output != 2.5 || lc.Cached != 0.05 || lc.CacheCreation != 0.625 || lc.Reasoning != 2.5 {
+		t.Fatalf("tier: %+v", lc)
+	}
+	if _, ok := o.Price("anthropic", "claude-haiku-5-5"); !ok {
+		t.Error("the price is also filed under the catalog's own provider id")
+	}
+	for _, id := range []string{"no-output", "negative", "absurd"} {
+		if _, ok := o.Price("anthropic", id); ok {
+			t.Errorf("%s: an unusable cost was filed as a price", id)
+		}
+	}
+	if r, _ := o.Price("anthropic", "vendor/cheap:thinking"); r.Reasoning != 4 {
+		t.Errorf("a named reasoning price was lost: %+v", r)
+	}
+}
+
+func TestATierThatLeavesARateOutKeepsTheBaseCardsRate(t *testing.T) {
+	c := testCaps(t, map[string]string{
+		"claude.json": `{"id":"claude","category":"apikey","display":{"name":"C"},"transport":{"baseUrl":"https://x"},"models":[{"id":"claude-haiku-5-5"}]}`,
+	})
+	cat := decodeCatalog(t, `{"anthropic":{"models":{
+		"claude-haiku-5-5":{"cost":{"input":0.1,"output":0.5,"cache_read":0.01,"cache_write":0.125,
+			"tiers":[{"tier":{"type":"context","size":100000},"input":0.5,"output":2.5}]}}
+	}}}`)
+	got, ok := c.BuildOverlay(cat).Price("claude", "claude-haiku-5-5")
+	if !ok || got.LongContext == nil {
+		t.Fatalf("%+v %v", got, ok)
+	}
+	lc := got.LongContext
+	if lc.Input != 0.5 || lc.Output != 2.5 || lc.Cached != 0.01 || lc.CacheCreation != 0.125 || lc.Reasoning != 2.5 {
+		t.Fatalf("a rate the tier left out was not the base card's: %+v", lc)
+	}
+}
+
+func TestASyncedPriceFillsInAfterTheProvidersOwnAndNeverPricesAFreeModel(t *testing.T) {
+	const prices = `{"free":["cline-free/"],"providers":{"claude":{"own":{"input":1,"output":2}}},"models":{"static":{"input":9,"output":9}}}`
+	tb, err := NewTable([]byte(prices), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := &Overlay{Version: OverlayVersion, Prices: map[string]Rates{
+		"claude:own":              {Input: 7, Output: 7},
+		"claude:static":           {Input: 3, Output: 4},
+		"claude:fresh":            {Input: 5, Output: 6},
+		"claude:cline-free/m":     {Input: 8, Output: 8},
+		"cline-free:cline-free/m": {Input: 8, Output: 8},
+	}}
+	live := tb.WithSynced(func() *Overlay { return overlay })
+	for model, want := range map[string]float64{"own": 1, "static": 3, "fresh": 5} {
+		if r, ok := live.Lookup("claude", model); !ok || r.Input != want {
+			t.Errorf("%s: %+v %v, want input %v", model, r, ok, want)
+		}
+	}
+	if r, ok := live.Lookup("claude", "cline-free/m"); !ok || r.Input != 0 {
+		t.Errorf("a free model took a synced price: %+v %v", r, ok)
+	}
+	overlay = nil
+	if r, _ := live.Lookup("claude", "static"); r.Input != 9 {
+		t.Errorf("without a catalog the static price answers: %+v", r)
+	}
+	if r, ok := tb.Lookup("claude", "fresh"); ok {
+		t.Errorf("a table with no sync priced an unknown model: %+v", r)
+	}
+}
+
+func TestAnOverlayWithAPriceIsKeptAndABadKeyIsRefused(t *testing.T) {
+	o := &Overlay{Version: OverlayVersion, Models: map[string]Modalities{}, Providers: map[string]map[string]Limits{},
+		Prices: map[string]Rates{"claude:m": {Input: 1, Output: 2, LongContext: &LongContext{Threshold: 5, Input: 2, Output: 3}}}}
+	raw, err := json.Marshal(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := ParseOverlay(raw)
+	if err != nil || back.Prices["claude:m"].LongContext == nil || back.Prices["claude:m"].LongContext.Threshold != 5 {
+		t.Fatalf("%v %+v", err, back)
+	}
+	if _, err := ParseOverlay([]byte(`{"v":4,"models":{},"providers":{},"prices":{"nokey":{"input":1,"output":1}}}`)); err == nil {
+		t.Error("a price key with no provider was accepted")
+	}
+	if _, err := ParseOverlay([]byte(`{"v":3,"models":{},"providers":{}}`)); !errors.Is(err, ErrOverlayVersion) {
+		t.Errorf("a v3 file must be rebuilt: %v", err)
 	}
 }

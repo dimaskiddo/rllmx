@@ -1,6 +1,8 @@
 package translate
 
 import (
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -38,6 +40,9 @@ func ApplyParams(body []byte, rules []upstream.ParamRule) []byte {
 		if len(rule.DropMessageFields) > 0 || rule.FlattenContent {
 			body = rewriteMessages(body, rule)
 		}
+		if rule.CoerceSchemaNumbers {
+			body = coerceToolSchemaNumbers(body)
+		}
 		if rule.CapOutput > 0 {
 			for _, key := range []string{"max_tokens", "max_completion_tokens"} {
 				// Only a whole number is capped: a fractional or exponent form is
@@ -51,6 +56,67 @@ func ApplyParams(body []byte, rules []upstream.ParamRule) []byte {
 		}
 	}
 	return body
+}
+
+// numericSchemaKeyword names a constraint that is a number in JSON Schema.
+var numericSchemaKeyword = regexp.MustCompile(`^(min|max)(imum|Length|Items|Properties)$|^multipleOf$`)
+
+// coerceToolSchemaNumbers walks every tool's schema and turns a numeric
+// constraint that arrived as a string into a number. An upstream that validates
+// loosely answers such a schema with an empty completion instead of an error.
+// exclusiveMinimum and exclusiveMaximum are left alone: a boolean in one draft
+// and a number in the next, and coercing the boolean would make it 0 or 1.
+func coerceToolSchemaNumbers(body []byte) []byte {
+	tools := gjson.GetBytes(body, "tools")
+	if !tools.IsArray() {
+		return body
+	}
+	for i, t := range tools.Array() {
+		for _, path := range []string{"function.parameters", "parameters", "input_schema"} {
+			node := t.Get(path)
+			if !node.IsObject() {
+				continue
+			}
+			if next, changed := coerceSchemaNode(node.Raw, 0); changed {
+				body, _ = sjson.SetRawBytes(body, "tools."+strconv.Itoa(i)+"."+path, []byte(next))
+			}
+		}
+	}
+	return body
+}
+
+// coerceSchemaNode rewrites one schema node and everything under it, whatever
+// the keyword that holds a sub-schema, depth-bounded. It reports whether it
+// changed anything.
+func coerceSchemaNode(raw string, depth int) (string, bool) {
+	if depth > 64 {
+		return raw, false
+	}
+	node := gjson.Parse(raw)
+	out, changed := raw, false
+	set := func(path, value string) {
+		if next, err := sjson.SetRawBytes([]byte(out), path, []byte(value)); err == nil {
+			out, changed = string(next), true
+		}
+	}
+	node.ForEach(func(k, v gjson.Result) bool {
+		key := text.EscapePath(k.String())
+		switch {
+		case node.IsObject() && v.Type == gjson.String && numericSchemaKeyword.MatchString(k.String()):
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v.String()), 64); err == nil && !math.IsInf(f, 0) && !math.IsNaN(f) {
+				set(key, strconv.FormatFloat(f, 'f', -1, 64))
+			}
+		case v.IsObject() || v.IsArray():
+			if next, ok := coerceSchemaNode(v.Raw, depth+1); ok {
+				if node.IsArray() {
+					key = k.String()
+				}
+				set(key, next)
+			}
+		}
+		return true
+	})
+	return out, changed
 }
 
 // SortedRaw wraps raw fields so they encode with sorted keys.

@@ -57,6 +57,9 @@ const (
 	// Quota caches an account's quota reading and its refill list, which hold no
 	// credential and are stale after five minutes anyway.
 	Quota Group = "quota"
+	// ClaudeAccount keeps the account uuid a Claude login reported. It is an
+	// identifier tied to a credential, so it never leaves the process.
+	ClaudeAccount Group = "claudeaccount"
 )
 
 func (g Group) shared() bool {

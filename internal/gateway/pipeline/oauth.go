@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -13,6 +14,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
@@ -99,7 +101,7 @@ type sent struct {
 // destination says. A login's token is sent as a bearer with the headers its
 // provider's data names, and when the provider asks for it a request from
 // another client is disguised as the tool's own.
-func (c *call) prepare(conn repository.Connection) sent {
+func (c *call) prepare(ctx context.Context, conn repository.Connection) sent {
 	out := sent{url: c.url(), body: c.body, auth: c.dest.auth}
 	if c.dest.entry.Executor == upstream.ExecutorCodex || c.dest.entry.Executor == upstream.ExecutorGrokCLI {
 		out.session = c.p.d.Sessions.Bound(c.session(conn), conn.ID)
@@ -108,26 +110,43 @@ func (c *call) prepare(conn repository.Connection) sent {
 		return out
 	}
 	o := c.dest.entry.OAuth
-	token := credential(conn)
 	headers := map[string]string{}
 	if c.dest.auth != nil {
 		maps.Copy(headers, c.dest.auth.Headers)
 	}
 	maps.Copy(headers, o.Headers)
 	maps.Copy(headers, o.Identity)
+	token := credential(conn)
+	claude := o.Disguise && c.dest.format == upstream.FormatClaude
+	oauthToken := strings.HasPrefix(token, claudeOAuthPrefix)
+	official := c.official(out.url)
+	native := claude && confirmedClaudeCode(c.in.Header, c.in.Body)
 	if o.Beta != nil {
-		headers["anthropic-beta"] = betaList(o.Beta, c.dest.model, c.body, clientFlags(c.in.Header))
+		headers["anthropic-beta"] = betaList(o.Beta, c.dest.model, c.body, betaInput{
+			OAuth: oauthToken, FirstParty: official, Native: native, Client: clientFlags(c.in.Header),
+		})
 	}
 	session := c.session(conn)
-	if o.Disguise && c.dest.format == upstream.FormatClaude && strings.HasPrefix(token, claudeOAuthPrefix) {
-		if c.client == ClientClaude {
-			// The reader takes the client's billing line out of the hub text; a
-			// native client gets it back so the upstream still sees its own shape.
-			out.body = translate.WithBillingLine(out.body, translate.BillingOf(c.in.Body))
-		} else {
-			body, names := translate.Cloak(c.body, &translate.Disguise{Seed: token, Session: session, Tools: true, Version: c.p.d.Agents.Version("claude")})
-			out.body, out.names, out.cloaked = body, names, true
+	if claude {
+		headers["X-Stainless-Arch"], headers["X-Stainless-Os"] = upstream.StainlessArch(), upstream.StainlessOS()
+		if native {
+			for _, name := range claudeRequestHeaders {
+				if v := c.in.Header.Get(name); v != "" && len(v) <= maxRequestID && !text.HasASCIIControl(v) {
+					headers[name] = v
+				}
+			}
 		}
+	}
+	if claude && oauthToken {
+		d := &translate.Disguise{
+			Conn: conn.ID, Session: session, Tools: c.client != ClientClaude, Official: official,
+			Version: c.p.d.Agents.Version("claude"),
+		}
+		if official && c.p.d.Accounts != nil {
+			d.Account = c.p.d.Accounts.ClaudeAccountUUID(ctx, conn.ID, token)
+		}
+		body, names := translate.Cloak(c.body, d)
+		out.body, out.names, out.cloaked = body, names, len(names) > 0 || d.Tools
 	}
 	if o.Session != nil {
 		if sid := sessionHeader(o.Session, session, conn.ID, c.p.d.Sessions, out.body); sid != "" {
@@ -220,4 +239,14 @@ func (c *call) logRefresh(err error) {
 		reason = string(class)
 	}
 	c.p.d.Log.Warnf("pipeline: renewing a %s token failed: %s", c.dest.provider, reason)
+}
+
+// officialAnthropic reports an address on the provider's own API: https, its
+// host and the default port. A gateway that only mimics the host is not.
+func officialAnthropic(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return u.Scheme == "https" && u.Hostname() == "api.anthropic.com" && (u.Port() == "" || u.Port() == "443")
 }

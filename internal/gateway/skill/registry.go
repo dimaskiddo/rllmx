@@ -107,6 +107,16 @@ func (r *Registry) Signature() string {
 	return r.refresh().sig
 }
 
+// DirMissing reports a configured skills folder that does not exist: a volume
+// that was not mounted looks the same as a folder nobody ever made.
+func (r *Registry) DirMissing() bool {
+	if r == nil || r.dir == "" {
+		return false
+	}
+	_, err := os.Stat(r.dir)
+	return errors.Is(err, os.ErrNotExist)
+}
+
 // Problems lists the folders that were skipped and why, for the dashboard.
 func (r *Registry) Problems() []string {
 	if r == nil {
@@ -163,7 +173,9 @@ func (r *Registry) refresh() *view {
 const sourceECC = "ecc"
 
 // buildIndexes weights the two corpora once per reload, so no request pays for
-// tokenizing every installed skill.
+// tokenizing every installed skill. A skill that is not routable still joins
+// the local index when its manifest mode is smart: the router may not score it
+// when it is fixed to every request.
 func buildIndexes(entries []entry) (local, ecc index) {
 	localDocs := make([]doc, 0, len(entries))
 	eccDocs := make([]doc, 0, len(entries))
@@ -173,7 +185,7 @@ func buildIndexes(entries []entry) (local, ecc index) {
 			eccDocs = append(eccDocs, d)
 			continue
 		}
-		if e.m.Routable {
+		if e.m.Routable || e.m.Mode() == "smart" {
 			localDocs = append(localDocs, d)
 		}
 	}
@@ -212,6 +224,10 @@ func (r *Registry) loadBuiltins(byID map[string]entry, problems *[]string) {
 			*problems = append(*problems, err.Error())
 			continue
 		}
+		// A folder shipped in the binary is a built-in whatever its manifest
+		// says: a manifest copied out of the Studio carries "custom", which would
+		// make it editable and put it under the custom group's switch.
+		m.Source = ""
 		byID[m.ID] = entry{m: m, prompt: prompt, rules: rules}
 	}
 }

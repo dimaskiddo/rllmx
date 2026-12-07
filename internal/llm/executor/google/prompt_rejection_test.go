@@ -7,6 +7,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
+	"github.com/dimaskiddo/rllmx/internal/platform/settings"
 	"github.com/dimaskiddo/rllmx/tests"
 )
 
@@ -55,11 +56,11 @@ func TestARejectedPromptIsSentAgainWithTheSystemTextInTheFirstTurn(t *testing.T)
 	}
 }
 
-func TestARealQuotaErrorKeepsItsRetryAndLock(t *testing.T) {
+func TestARealQuotaErrorKeepsItsLockAndSpendsOnlyTheBudgetOf429s(t *testing.T) {
 	real := `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted (e.g. check quota).","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","metadata":{"quotaResetTimeStamp":"2026-11-01T01:00:00Z"}}]}}`
 	c, up, req := rejectionRun(t, withSystem, "claude-opus-5-5", tests.Reply{Status: 429, Body: real})
 	resp, body := ccDo(t, c, req)
-	if resp.Status != 429 || len(up.Calls()) != retryTries+1 {
+	if resp.Status != 429 || len(up.Calls()) != settings.Antigravity429Default {
 		t.Fatalf("%d after %d calls: %s", resp.Status, len(up.Calls()), body)
 	}
 	if executor.ParseError(resp.Status, []byte(body)).ResetAt.IsZero() {

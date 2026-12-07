@@ -254,7 +254,7 @@ See also the list of [contributors](https://github.com/dimaskiddo/rllmx/contribu
 
 ## 🙏 Acknowledgements
 
-**9Router** by [decolua](https://github.com/decolua) and contributors (MIT) sets the behaviour this router follows: the database format, the client-facing APIs and the translation rules. **9Router-Extended** by [thunderkex](https://github.com/thunderkex) (MIT) is the fork whose additions (the pluggable skill registry and Skills Studio, routing health and auto plan) Router-LLM also follows. Both were read as behaviour references; the Go code is written independently, with no shared source.
+**9Router** by [decolua](https://github.com/decolua) and contributors (MIT) sets the behaviour this router follows: the database format, the client-facing APIs and the translation rules. **9Router-Extended** by [thunderkex](https://github.com/thunderkex) (MIT) is the fork whose additions (the pluggable skill registry and Skills Studio, routing health and auto plan) Router-LLM also follows. **RTK** by the [rtk-ai](https://github.com/rtk-ai/rtk) contributors (Apache-2.0) is the reference for how the token saver's filters keep tool output lossless and cut it only with a notice. All three were read as behaviour references; the Go code is written independently, with no shared source.
 
 ---
 

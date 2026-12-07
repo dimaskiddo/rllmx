@@ -20,13 +20,16 @@ func kiroValues(mode any) Env {
 	})
 }
 
-func TestTheTLSCurveIsX25519UnlessTheStandardListIsAskedFor(t *testing.T) {
+func TestTheTLSCurveIsX25519ThenTheClassicalGroupsUnlessTheStandardListIsAskedFor(t *testing.T) {
 	u, err := LoadUpstream(upstreamValues("x25519"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(u.Curves) != 1 || u.Curves[0] != tls.X25519 {
+	if len(u.Curves) != 3 || u.Curves[0] != tls.X25519 || u.Curves[1] != tls.CurveP256 || u.Curves[2] != tls.CurveP384 {
 		t.Fatalf("x25519 gave %v", u.Curves)
+	}
+	if len(u.PinnedCurves) != 1 || u.PinnedCurves[0] != tls.X25519 {
+		t.Fatalf("the pinned lane gave %v, want x25519 alone", u.PinnedCurves)
 	}
 	u, err = LoadUpstream(upstreamValues("default"))
 	if err != nil {
@@ -36,7 +39,7 @@ func TestTheTLSCurveIsX25519UnlessTheStandardListIsAskedFor(t *testing.T) {
 		t.Fatalf("default gave %v, want the standard list", u.Curves)
 	}
 	u, err = LoadUpstream(upstreamValues("secp256r1"))
-	if err != nil || len(u.Curves) != 1 || u.Curves[0] != tls.X25519 || len(u.Warnings) != 1 || !strings.Contains(u.Warnings[0], "pq") {
+	if err != nil || len(u.Curves) != 3 || u.Curves[0] != tls.X25519 || len(u.Warnings) != 1 || !strings.Contains(u.Warnings[0], "pq") {
 		t.Fatalf("a curve this router does not offer: %v %v %v", u.Curves, u.Warnings, err)
 	}
 }
@@ -56,8 +59,8 @@ func TestTheHybridCurveIsOptedIntoAndThePinnedLaneKeepsX25519(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(u.Curves) != 1 || u.Curves[0] != tls.X25519 || len(u.PinnedCurves) != 1 || u.PinnedCurves[0] != tls.X25519 {
-		t.Fatalf("the default gave %v %v, want x25519 on both", u.Curves, u.PinnedCurves)
+	if len(u.Curves) != 3 || u.Curves[0] != tls.X25519 || len(u.PinnedCurves) != 1 || u.PinnedCurves[0] != tls.X25519 {
+		t.Fatalf("the default gave %v %v, want three classical groups and x25519 on the pinned lane", u.Curves, u.PinnedCurves)
 	}
 }
 
@@ -118,5 +121,23 @@ func TestHTTP3DefaultsOnAndCanBeForcedOff(t *testing.T) {
 	u, err = LoadUpstream(http3("maybe"))
 	if err != nil || !u.HTTP3 || len(u.Warnings) != 1 || !strings.Contains(u.Warnings[0], "UPSTREAM_HTTP3") {
 		t.Fatalf("typo: http3 %v, warnings %v, err %v", u.HTTP3, u.Warnings, err)
+	}
+}
+
+func TestTheAntigravity429BudgetIsReadAndBounded(t *testing.T) {
+	u, err := LoadUpstream(FixedEnv(map[string]string{}))
+	if err != nil || u.AntigravityMax429 != 2 {
+		t.Fatalf("default: %d %v", u.AntigravityMax429, err)
+	}
+	for in, want := range map[string]int{"1": 1, "12": 12, "5": 5} {
+		if u, err := LoadUpstream(FixedEnv(map[string]string{"UPSTREAM_ANTIGRAVITY_MAX_429": in})); err != nil || u.AntigravityMax429 != want {
+			t.Errorf("%s: %d %v", in, u.AntigravityMax429, err)
+		}
+	}
+	for _, bad := range []string{"0", "13", "-1", "many"} {
+		u, err := LoadUpstream(FixedEnv(map[string]string{"UPSTREAM_ANTIGRAVITY_MAX_429": bad}))
+		if err != nil || u.AntigravityMax429 != 2 || len(u.Warnings) != 1 || !strings.Contains(u.Warnings[0], "UPSTREAM_ANTIGRAVITY_MAX_429") {
+			t.Errorf("%q: %d %v %v", bad, u.AntigravityMax429, u.Warnings, err)
+		}
 	}
 }

@@ -374,7 +374,7 @@ func TestEveryGroupIsListedOnceAndSharedOnesAreTheDocumentedSix(t *testing.T) {
 	if got := strings.Join(shared, ","); got != "apikeys,limiter,models,response,settings,toolcalls" {
 		t.Fatalf("shared groups = %s", got)
 	}
-	for _, g := range []Group{Connections, Refresh, OAuth, Overrides} {
+	for _, g := range []Group{Connections, Refresh, OAuth, Overrides, ClaudeAccount} {
 		if g.shared() {
 			t.Errorf("%s is shared", g)
 		}

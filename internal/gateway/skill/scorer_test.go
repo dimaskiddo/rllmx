@@ -10,7 +10,7 @@ func corpus() index {
 	return buildIndex([]doc{
 		{ID: "simplifier", Name: "Simplifier", Description: "smallest change that works",
 			Triggers: []string{"keep it simple"}, Keywords: []string{"refactor", "simplify", "boilerplate"}},
-		{ID: "commit-lint", Name: "Commit Lint", Description: "check a commit message against the house rules",
+		{ID: "commit-check", Name: "Commit Check", Description: "check a commit message against the house rules",
 			Triggers: []string{"commit message"}, Keywords: []string{"commit", "lint", "message"}},
 	}, localWeights)
 }
@@ -25,7 +25,7 @@ func TestScoreRanksByOverlap(t *testing.T) {
 		t.Fatalf("score %v", got[0].Score)
 	}
 	got = ix.Score("lint this commit message", 0.3)
-	if len(got) == 0 || got[0].ID != "commit-lint" {
+	if len(got) == 0 || got[0].ID != "commit-check" {
 		t.Fatalf("matches %+v", got)
 	}
 	if got := ix.Score("what is the capital of France", 0.3); len(got) != 0 {
@@ -98,7 +98,7 @@ func FuzzScore(f *testing.F) {
 					t.Fatalf("duplicate %q for %q", m.ID, query)
 				}
 				seen[m.ID] = true
-				if m.ID != "simplifier" && m.ID != "commit-lint" {
+				if m.ID != "simplifier" && m.ID != "commit-check" {
 					t.Fatalf("unknown id %q", m.ID)
 				}
 			}

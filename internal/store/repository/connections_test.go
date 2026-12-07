@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/dimaskiddo/rllmx/internal/store/dialect"
 	"github.com/dimaskiddo/rllmx/internal/store/document"
 	"github.com/dimaskiddo/rllmx/internal/store/sqldb"
@@ -1325,5 +1327,102 @@ func TestReorderComparesInstantsNotBytes(t *testing.T) {
 	}
 	if len(list) != 2 || list[0].ID != "newer" || list[0].Priority != 1 {
 		t.Fatalf("order = %v, want newer first", list)
+	}
+}
+
+func TestAReconnectRefreshesTheRowInPlaceAndOnlyForItsOwnProvider(t *testing.T) {
+	ctx := context.Background()
+	s := newMigrated(t)
+	first := mkConn(t, s, ConnInput{Provider: "claude", AuthType: "oauth", Name: "work", Email: "a@x.io",
+		Fields: map[string]string{"accessToken": `"old"`, "refreshToken": `"old-rt"`},
+		PSD:    `{"keep":"me","region":"old"}`})
+	second := mkConn(t, s, ConnInput{Provider: "claude", AuthType: "oauth", Name: "home", Email: "b@x.io", Fields: map[string]string{"accessToken": `"t"`}})
+	other := mkConn(t, s, ConnInput{Provider: "codex", AuthType: "oauth", Email: "c@x.io", Fields: map[string]string{"accessToken": `"t"`}})
+	disabled := false
+	if _, err := s.Connections().Update(ctx, first.ID, ConnPatch{IsActive: &disabled}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Connections().LockFromLevel(ctx, first.ID, "m", 429, "limit", func(int) (time.Time, int, bool) {
+		return time.Now().Add(time.Hour), 3, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	fields := map[string]string{"accessToken": `"new"`, "refreshToken": `"new-rt"`, "testStatus": `"active"`}
+	if err := s.Connections().Reconnect(ctx, first.ID, "claude", fields, `{"region":"new","added":"x"}`); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := s.Connections().Get(ctx, first.ID)
+	d := got.Doc()
+	if v, _ := d.GetString("accessToken"); v != "new" {
+		t.Fatalf("the new token was not written: %s", got.Data)
+	}
+	if got.ID != first.ID || got.Name != "work" || got.Priority != first.Priority || got.IsActive {
+		t.Fatalf("id, name, priority and the switch must survive: %+v", got)
+	}
+	psd := gjson.Get(got.Data, "providerSpecificData")
+	if psd.Get("keep").String() != "me" || psd.Get("region").String() != "new" || psd.Get("added").String() != "x" {
+		t.Fatalf("provider data was not merged key by key: %s", psd.Raw)
+	}
+	if st, _ := d.GetString("testStatus"); st != "active" || d.Has("modelLock_m") && !d.IsNull("modelLock_m") {
+		t.Fatalf("the error and the lock survived a reconnect: %s", got.Data)
+	}
+	if n, _, _ := s.Connections().Get(ctx, second.ID); n.Data != second.Data {
+		t.Fatal("another row of the provider changed")
+	}
+
+	if err := s.Connections().Reconnect(ctx, other.ID, "claude", fields, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a login overwrote another provider's account: %v", err)
+	}
+	if err := s.Connections().Reconnect(ctx, "no-such-row", "claude", fields, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown row: %v", err)
+	}
+	if o, _, _ := s.Connections().Get(ctx, other.ID); o.Data != other.Data {
+		t.Fatal("a refused reconnect changed the row")
+	}
+}
+
+func TestAReconnectNeverPutsATokenOnAnAPIKeyRow(t *testing.T) {
+	ctx := context.Background()
+	s := newMigrated(t)
+	key := mkConn(t, s, ConnInput{Provider: "claude", AuthType: "apikey", Name: "key", Fields: map[string]string{"apiKey": `"sk-1"`}})
+	fields := map[string]string{"accessToken": `"new"`}
+	if err := s.Connections().Reconnect(ctx, key.ID, "claude", fields, `{"region":"x"}`); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an API-key row took a login: %v", err)
+	}
+	if got, _, _ := s.Connections().Get(ctx, key.ID); got.Data != key.Data {
+		t.Fatalf("a refused reconnect changed the row: %s", got.Data)
+	}
+}
+
+func TestAProviderDataMergeStartsFreshOverANullOrNonObjectValue(t *testing.T) {
+	ctx := context.Background()
+	s := newMigrated(t)
+	for name, stored := range map[string]string{"null": `null`, "a string": `"oops"`, "an array": `[1]`} {
+		c := mkConn(t, s, ConnInput{Provider: "claude", AuthType: "oauth", Email: name + "@x.io", Fields: map[string]string{"accessToken": `"t"`}})
+		if err := s.Connections().PatchPSD(ctx, c.ID, map[string]string{"seed": `1`}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Tx(ctx, func(tx sqldb.Conn) error {
+			_, d, err := s.Connections().lockRow(tx, c.ID)
+			if err != nil {
+				return err
+			}
+			if err := d.SetRaw("providerSpecificData", stored); err != nil {
+				return err
+			}
+			cur, _, _ := s.Connections().Get(ctx, c.ID)
+			_, err = s.Connections().writeData(tx, cur, d)
+			return err
+		}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := s.Connections().Reconnect(ctx, c.ID, "claude", map[string]string{"accessToken": `"n"`}, `{"region":"new"}`); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, _, _ := s.Connections().Get(ctx, c.ID)
+		if r := gjson.Get(got.Data, "providerSpecificData.region").String(); r != "new" {
+			t.Errorf("%s: provider data is %s", name, gjson.Get(got.Data, "providerSpecificData").Raw)
+		}
 	}
 }

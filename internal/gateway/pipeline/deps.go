@@ -52,6 +52,18 @@ type Projects interface {
 	Project(ctx context.Context, conn repository.Connection, access string) (string, error)
 }
 
+// Recoverer clears a lock the provider has already released, before a request
+// gives up on every account. It answers whether it cleared anything.
+type Recoverer interface {
+	Recover(ctx context.Context, provider, model string, locked []repository.Connection) bool
+}
+
+// ClaudeAccounts answers the uuid the provider reports for a Claude login, or ""
+// when it has not said.
+type ClaudeAccounts interface {
+	ClaudeAccountUUID(ctx context.Context, connID, token string) string
+}
+
 // Quota is the Antigravity quota gate. Skip reads memory only; Refused is asked
 // after a quota refusal and may fetch the account's live limits.
 type Quota interface {
@@ -184,6 +196,16 @@ type Deps struct {
 	Replay Loader
 	// Refresher renews OAuth tokens; nil leaves them as stored.
 	Refresher Refresher
+	// Official says an address is the provider's own API, which decides whether
+	// the request carries the tool's billing fingerprint; nil means the real
+	// Anthropic host. A test sets it to reach the fingerprint on a local server.
+	Official func(rawURL string) bool
+	// Recovery asks the provider whether a lock it left is still real before a
+	// request reports every account as limited; nil never asks.
+	Recovery Recoverer
+	// Accounts names the account behind a Claude login; nil leaves the stable
+	// stand-in derived from the connection.
+	Accounts ClaudeAccounts
 	// Minter makes the credential of a provider whose login is traded for one;
 	// nil sends the stored token.
 	Minter Minter

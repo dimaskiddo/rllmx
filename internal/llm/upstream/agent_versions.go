@@ -22,7 +22,7 @@ import (
 // ClaudeCLIFloor is the oldest Claude Code version this build advertises. A
 // model launch can require a newer CLI, so the live value may climb above it and
 // never falls below.
-const ClaudeCLIFloor = "2.1.322"
+const ClaudeCLIFloor = "2.1.337"
 
 // AgentsNPM serves every agent CLI's published version.
 const AgentsNPM = "https://registry.npmjs.org/"

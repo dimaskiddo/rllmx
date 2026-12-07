@@ -6,7 +6,7 @@ The skills registry, both routers, the catalog sync, the dashboard's read and sy
 
 ### Skill Layout
 
-A folder under `DATA_DIR/skills/<id>/`; the six core skills ship embedded in the binary (`internal/gateway/skill/builtin/`). An operator folder with the same id replaces the embedded one.
+A folder under `DATA_DIR/skills/<id>/`; the seven core skills ship embedded in the binary (`internal/gateway/skill/builtin/`). An operator folder with the same id replaces the embedded one.
 
 | File | Content |
 |---|---|
@@ -18,7 +18,7 @@ Bounds: manifest 32 KiB, prompt 64 KiB, id `^[a-z0-9][a-z0-9_-]{0,63}$`, name 12
 
 `install_command`, `update_command`, `uninstall_command` and `hook.js` are read only to be reported as unsupported. Nothing in a skill folder is executed.
 
-The core prompts are the reference's own where it has a skill: caveman, ponytail, watermarks-remover, human-handwritten (our `prose-humanizer`), commit-lint, human-commit and taste-skill. Caveman and ponytail are the Token Saver's own prompts, so they carry no skill of their own (404 retired). Each built-in folder names its source, and an edit tracks it. `code-humanizer` has no reference counterpart and keeps this router's own text.
+The core prompts are the reference's own where it has a skill: caveman, ponytail, watermarks-remover, human-handwritten (our `prose-humanizer`), human-commit and taste-skill. Caveman and ponytail are the Token Saver's own prompts, so they carry no skill of their own (404 retired). Each built-in folder names its source, and an edit tracks it. `code-humanizer` and `safeguard-guardrails` have no reference counterpart and keep this router's own text. `prose-humanizer` and `safeguard-guardrails` are pinned to every request: not routable, and their mode cannot be changed from the dashboard. The fork's `commit-lint` is not shipped: `human-commit` writes commit messages and keeps Conventional Commits where a repo uses them (D491).
 
 ### Packages
 
@@ -30,12 +30,12 @@ The scorer is our own copy, not a shared package. `tests/imports_test.go` forbid
 
 | Router | Behavior | Bypass header |
 |---|---|---|
-| Local skill router | A routable skill in `smart` mode is injected when its own TF-IDF score clears its own threshold, at most two per request. An `always` skill is injected on every request. | `x-9router-local-skill-router: off` |
+| Local skill router | A skill in `smart` mode is injected when its own TF-IDF score clears its own threshold, at most two per request. An `always` skill is injected on every request. A skill that is not routable is fixed to its manifest mode and is never scored. | `x-9router-local-skill-router: off` |
 | ECC auto router | Skills with `source: "ecc"` are scored with id x5, name x4, keywords x3, triggers x3 and description x1. Settings: `ecc_auto_skill_routerEnabled`, `...Confidence` (0.35), `...MaxSkills` (1, clamped to 1-5). The Skills page's Catalog card writes all three: the switch for the router, a threshold from 10% to 90% and a count from 1 to 3. | `x-9router-skill-router: off` |
 
-Scoring is TF-IDF over lower-cased, stemmed words. A score is `min(1, dot x 1.8 + 0.35 trigger boost)`; a greeting or a bare sum is skipped; the query is cut at 4 KiB and 400 tokens.
+Scoring is TF-IDF over lower-cased, stemmed words. Triggers and keywords are stored lower-cased, and a trigger counts only as whole words in the prompt: case, punctuation and spacing are ignored, and a plural matches its singular. A score is `min(1, dot x 1.8 + 0.35 trigger boost)`, so a present trigger alone clears the default threshold; a greeting or a bare sum is skipped; the query is cut at 4 KiB and 400 tokens.
 
-The enabled switch is `<id>Enabled`, then the manifest's `legacy_enabled_key`, then `default_enabled`. The mode is `<id>RoutingMode`, then the manifest's `routing_mode`, then `smart`. Both live in the settings row, so a toggle never rewrites an imported file (divergence 401).
+The enabled switch is `<id>Enabled`, then the manifest's `legacy_enabled_key`, then `default_enabled`. The mode is `<id>RoutingMode`, then the manifest's `routing_mode`, then `smart`. Both live in the settings row, so a toggle never rewrites an imported file (divergence 401). A skill that is not routable is fixed: its manifest mode applies, a stored `<id>RoutingMode` is ignored and the settings route refuses one (divergence 496). A skill that is no longer installed has its keys removed at the next start: the `rllmSkillKeys` `kv` scope records the keys each skill owned, and a key older than the ledger is found by its hyphenated id (divergence 492).
 
 The matched skills are stored on the usage row as ids only (`skills`), never their prompt text, so a served request says which skills were active (design doc 16).
 
@@ -94,7 +94,7 @@ The id is derived from the name: lower case, letters and digits kept, a space or
 
 `GET /api/skills` lists every installed skill with its effective switch, mode and unsupported files, plus the folders that were skipped. It never returns prompt text.
 
-`/dashboard/skills` groups the installed skills (prompt skills, hook rules, imported catalog, the operator's own), each with its switch, the routing mode and one control per `config_schema` field, and marks a folder this build cannot rewrite. A switch in the list header turns every skill off at once (D433): it stops the local and catalog routers and the rule hooks, and the response-cache key is empty while it is off. The Studio dialog loads `GET /api/skills/{id}`, writes a prompt for a `system-prompt` skill or rule rows for the two request hooks, and never sends a script or an install command. The catalog sync card is one button plus the replace switch, and says how many skills it counted. The auto-plan card lives on the Token Savers page, keeps its switch in the header and writes the nine `autoPlan*` keys with the plan reader's own bounds.
+`/dashboard/skills` groups the installed skills (prompt skills, hook rules, imported catalog, the operator's own), each with its switch, the routing mode and one control per `config_schema` field; a routable skill offers the mode select, and a fixed one shows its mode as text, and marks a folder this build cannot rewrite. A switch in the list header turns every skill off at once (D433): it stops the local and catalog routers and the rule hooks, and the response-cache key is empty while it is off. The Studio dialog loads `GET /api/skills/{id}`, writes a prompt for a `system-prompt` skill or rule rows for the two request hooks, and never sends a script or an install command. The catalog sync card is one button plus the replace switch, and says how many skills it counted. The auto-plan card lives on the Token Savers page, keeps its switch in the header and writes the nine `autoPlan*` keys with the plan reader's own bounds.
 
 ### Session Id (`internal/gateway/conversation/`, built)
 
@@ -255,6 +255,10 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 455 | REA Allow is a built-in skill with its own switch, and enabling it asks for confirmation first | The reference runs it as a token-saver switch with no warning; a skill fits the page the operator already reads, and the dialog makes the safety cost visible before it is paid |
 | 473 | A task's steps past a limit move from a watched model or combo to a second model or combo, counted from the request itself **(new feature)** | The reference's `opusplan` is one preset combo, and its only automatic switch is a capability reorder inside a combo; nothing reacts to an agent running the expensive model for a long task |
 | 483 | A catalog skill the operator switched off is never injected by the catalog router, and one nobody touched is on; a setting under a switch that is off (a token saver's level, a skill's field, the catalog router's knobs, the response cache's fields, a key's cache switch) is refused or kept as stored by the settings API, the same rule the dashboard shows **(improvement)** | The reference's router scores every catalog skill whatever its switch says, and its settings route stores any key the page could not have sent, so the page and the API disagreed |
+| 491 | The fork's `commit-lint` core skill is not shipped; `human-commit` writes commit messages and keeps Conventional Commits where a repo uses them **(scope cut)** | Two commit prompts with separate switches could be injected into one request and disagree on format |
+| 492 | At start, the settings keys of a skill no longer installed are removed, found through a per-skill ledger of the keys it owned and, for keys older than the ledger, by a hyphenated id nothing installed holds. A key the product itself reads, or a secret, is never removed whatever a ledger row says, a ledger row that does not decode is kept, and nothing is removed while the skills folder is missing and the ledger names a skill nothing installed holds **(improvement)** | The reference keeps every switch it ever wrote, so a removed skill's keys stay in the row forever |
+| 493 | A trigger or keyword is stored lower-cased, and a trigger counts only as whole words in the prompt, ignoring case, punctuation and spacing, with a plural matching its singular. A word is a run of letters and digits of any script, so a trigger in a language written with spaces matches as it does in English, and one in a script written without spaces matches only where punctuation or a space sets it off **(improvement)** | The reference checks the trigger as written against a lower-cased prompt with a raw substring match, so a capitalised trigger never fires and `clean up` fires inside "clean update" |
+| 496 | A skill that is not routable is fixed to its manifest mode: it is never scored, a stored `<id>RoutingMode` is ignored, and the settings route refuses one **(new feature)** | The reference honors a stored routing mode for every skill, so a picker it offers can move a skill the manifest meant to pin |
 
 ---
 

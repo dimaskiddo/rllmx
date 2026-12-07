@@ -16,6 +16,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 	"github.com/dimaskiddo/rllmx/internal/platform/file"
 	"github.com/dimaskiddo/rllmx/internal/platform/text"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
 // Bounds on what one skill folder may carry, so a crafted manifest cannot make
@@ -136,8 +137,31 @@ func Validate(m Manifest) []string {
 			}
 		}
 	}
+	if k := m.LegacyEnabledKey; k != "" && (!reLegacy.MatchString(k) || repository.IsSecretSetting(k)) {
+		add("legacy_enabled_key %q is not a settings key a skill may read", k)
+	}
 	problems = append(problems, checkFields(m.Config)...)
 	return problems
+}
+
+// normalizeTerms folds a trigger or keyword list to the form the router stores:
+// lower case, one space between words, empty and repeated entries dropped, the
+// original order kept.
+func normalizeTerms(terms []string) []string {
+	if terms == nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(terms))
+	out := make([]string, 0, len(terms))
+	for _, t := range terms {
+		t = strings.ToLower(strings.Join(strings.Fields(t), " "))
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		out = append(out, t)
+	}
+	return out
 }
 
 // LoadDir reads one skill folder on disk. The folder is opened as a root, so a
@@ -171,6 +195,8 @@ func loadFS(fsys fs.FS, dir, defaultID string) (Manifest, string, []Rule, error)
 	if problems := Validate(m); len(problems) > 0 {
 		return Manifest{}, "", nil, fmt.Errorf("%s: %s", m.ID, strings.Join(problems, "; "))
 	}
+	m.Triggers = normalizeTerms(m.Triggers)
+	m.Keywords = normalizeTerms(m.Keywords)
 	rules, err := readFolderRules(fsys, dir, m)
 	if err != nil {
 		return Manifest{}, "", nil, err

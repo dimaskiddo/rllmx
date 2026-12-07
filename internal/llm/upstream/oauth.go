@@ -165,6 +165,9 @@ type OAuth struct {
 	Dialect string `json:"dialect,omitempty"`
 	// NoClient marks a login the provider runs without a client id.
 	NoClient bool `json:"noClient,omitempty"`
+	// NoReconnect marks a login that cannot renew an existing account in place:
+	// the account is replaced by a new login instead.
+	NoReconnect bool `json:"noReconnect,omitempty"`
 	// Importer names the shape of a pasted credential this provider accepts
 	// beside the plain import: codex-token, kiro-refresh, ziro-apikey,
 	// kiro-external-idp, zed, mimo-key. Empty takes the plain import only.
@@ -198,14 +201,10 @@ type OAuth struct {
 	Disguise bool `json:"disguise,omitempty"`
 }
 
-// Beta is how the beta flag list of a request is built.
+// Beta is how the beta flag list of a request starts. The flags that follow the
+// model or the body are chosen by the pipeline.
 type Beta struct {
 	Base []string `json:"base"`
-	// Heavy flags are added for a model that starts with one of HeavyPrefixes.
-	Heavy         []string `json:"heavy,omitempty"`
-	HeavyPrefixes []string `json:"heavyPrefixes,omitempty"`
-	// Summary is the flag dropped when the client asks for thinking summaries.
-	Summary string `json:"summary,omitempty"`
 }
 
 // SessionHeader says how the conversation id is sent. Keyed sends a hash bound
@@ -632,21 +631,12 @@ func (b *Beta) validate() error {
 	if b == nil {
 		return nil
 	}
-	if len(b.Base)+len(b.Heavy) > maxBetaFlags || len(b.HeavyPrefixes) > 8 {
+	if len(b.Base) > maxBetaFlags {
 		return errors.New("oauth.beta has too many entries")
 	}
-	flags := append(append([]string{}, b.Base...), b.Heavy...)
-	if b.Summary != "" {
-		flags = append(flags, b.Summary)
-	}
-	for _, f := range flags {
+	for _, f := range b.Base {
 		if !betaFlag.MatchString(f) {
 			return errors.New("an oauth beta flag is not allowed")
-		}
-	}
-	for _, p := range b.HeavyPrefixes {
-		if p == "" || len(p) > 64 || strings.ContainsFunc(p, func(r rune) bool { return r <= ' ' || r == 0x7f || r == ',' }) {
-			return errors.New("an oauth beta prefix is not allowed")
 		}
 	}
 	return nil

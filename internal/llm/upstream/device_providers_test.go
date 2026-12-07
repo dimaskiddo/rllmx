@@ -221,7 +221,7 @@ func TestTheCodeBuddyMiniMaxAndGLMFilesDeclareWhatTheyNeed(t *testing.T) {
 		"codebuddy-intl":      {"codebuddy", ExecutorCodeBuddyIntl, true, true, 15, "openai"},
 		"minimax-code":        {"minimax", ExecutorMinimaxCode, false, false, 4, "claude"},
 		"minimax-code-global": {"minimax", ExecutorMinimaxCode, false, false, 4, "claude"},
-		"glm":                 {"zcode", ExecutorDefault, true, false, 8, "claude"},
+		"glm":                 {"zcode", ExecutorDefault, true, false, 9, "claude"},
 	} {
 		e, ok := reg.ByID(id)
 		if !ok || e.OAuth == nil || e.OAuth.Flow != FlowDevice {
@@ -324,6 +324,26 @@ func TestOnlyAPlainGoogleProjectIdAndLocationAreAccepted(t *testing.T) {
 	for loc, want := range map[string]bool{"global": true, "us-central1": true, "europe-west4": true, "../x": false, "a/b": false, "A": false, "": false, "x": false} {
 		if ValidLocation(loc) != want {
 			t.Errorf("location %q: %v, want %v", loc, ValidLocation(loc), want)
+		}
+	}
+}
+
+// A login that cannot refresh an account in place says so, so the server
+// refuses a reconnect instead of the page hiding a button.
+func TestTheLoginsThatCannotRenewInPlaceAreMarked(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"kiro", "cursor", "zed", "gitlab", "codex", "xai"} {
+		e, ok := reg.ByID(id)
+		if !ok || e.OAuth == nil || !e.OAuth.NoReconnect {
+			t.Errorf("%s: not marked noReconnect", id)
+		}
+	}
+	for _, id := range []string{"claude", "kimi", "muse", "nous"} {
+		if e, ok := reg.ByID(id); ok && e.OAuth != nil && e.OAuth.NoReconnect {
+			t.Errorf("%s: refused a reconnect it can do", id)
 		}
 	}
 }

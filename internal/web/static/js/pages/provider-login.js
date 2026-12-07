@@ -26,11 +26,26 @@ export const loginMethods = {
       userCode: "", verificationUri: "", variant: "", mode: "", flow: "",
       app: { baseUrl: "", clientId: "", clientSecret: "" },
       token: "", baseUrl: "", email: "", fields: {}, bulk: "", results: null,
+      reconnect: "",
     };
   },
 
-  openLogin(kind) {
+  // reconnectQuery is the address suffix that names the connection a login
+  // refreshes in place, or nothing for a new account.
+  reconnectQuery(joiner) {
+    return this.login.reconnect ? joiner + "reconnectConnectionId=" + encodeURIComponent(this.login.reconnect) : "";
+  },
+
+  // openReconnect reruns the provider's login for one connection: the new
+  // tokens land on the same row, which keeps its name, priority and settings.
+  openReconnect(conn) {
+    this.closeEdit();
+    this.openLogin("oauth", conn.id);
+  },
+
+  openLogin(kind, reconnect) {
     this.resetLogin(kind);
+    this.login.reconnect = reconnect || "";
     this.$refs.loginDlg.showModal();
     if (kind !== "oauth") {
       return;
@@ -104,7 +119,7 @@ export const loginMethods = {
           body: { baseUrl: this.login.app.baseUrl, clientId: this.login.app.clientId, clientSecret: this.login.app.clientSecret },
         });
       } else {
-        const query = this.login.variant ? "?variant=" + encodeURIComponent(this.login.variant) : "";
+        const query = (this.login.variant ? "?variant=" + encodeURIComponent(this.login.variant) : "") + this.reconnectQuery(this.login.variant ? "&" : "?");
         out = await api("/api/oauth/" + encodeURIComponent(this.id) + "/authorize" + query);
       }
       if (run !== this.loginRun) {
@@ -174,7 +189,7 @@ export const loginMethods = {
     this.login.error = "";
     this.login.busy = true;
     try {
-      const out = await api("/api/oauth/" + encodeURIComponent(this.id) + "/device-code");
+      const out = await api("/api/oauth/" + encodeURIComponent(this.id) + "/device-code" + this.reconnectQuery("?"));
       if (run !== this.loginRun) {
         return;
       }

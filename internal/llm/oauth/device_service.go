@@ -34,10 +34,13 @@ type DevicePolled struct {
 }
 
 // StartDevice opens a device login for a provider that has one.
-func (s *Service) StartDevice(ctx context.Context, provider, bind string) (DeviceStarted, error) {
+func (s *Service) StartDevice(ctx context.Context, provider, bind string, reconnect ...string) (DeviceStarted, error) {
 	f, err := s.flow(provider)
 	if err != nil {
 		return DeviceStarted{}, err
+	}
+	if firstOf(reconnect) != "" && f.NoReconnect {
+		return DeviceStarted{}, ErrNoReconnect
 	}
 	if f.Flow != upstream.FlowDevice {
 		return DeviceStarted{}, ErrUnsupported
@@ -52,7 +55,7 @@ func (s *Service) StartDevice(ctx context.Context, provider, bind string) (Devic
 	}
 	state, err := s.Sessions.Put(Session{
 		Provider: f.Provider, Bind: bind, DeviceCode: grant.DeviceCode, Interval: grant.Interval, Life: grant.ExpiresIn,
-		DeviceID: deviceID, Verifier: grant.Verifier, DeviceExtra: grant.Extra,
+		DeviceID: deviceID, Verifier: grant.Verifier, DeviceExtra: grant.Extra, Reconnect: firstOf(reconnect),
 	})
 	if err != nil {
 		return DeviceStarted{}, err
@@ -90,7 +93,7 @@ func (s *Service) PollDevice(ctx context.Context, state, bind string) DevicePoll
 		s.Sessions.Rest(state, sess.Interval)
 		return DevicePolled{Status: "pending", Interval: int(sess.Interval / time.Second)}
 	}
-	id, err := s.store(ctx, f, tokens, sess.DeviceID)
+	id, err := s.storeInto(ctx, f, tokens, sess.DeviceID, sess.Reconnect)
 	if err != nil {
 		if code := ClassOf(err); code != "" {
 			return s.endDevice(state, deviceCode(err))
@@ -127,4 +130,11 @@ func deviceCode(err error) string {
 		return string(ClassTransport)
 	}
 	return CodeRefused
+}
+
+func firstOf(list []string) string {
+	if len(list) == 0 {
+		return ""
+	}
+	return list[0]
 }

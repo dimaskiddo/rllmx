@@ -593,3 +593,76 @@ func TestJobTokensExpireAndAreKeyedByTheCaller(t *testing.T) {
 		t.Fatalf("the live token = %q %v", tok, ok)
 	}
 }
+
+const profileKey = "api.anthropic.com/api/oauth/profile"
+
+func TestTheClaudeAccountUUIDIsReadOnceKeptAndRetriedAfterAFailure(t *testing.T) {
+	const uuid = "0a1b2c3d-1111-4222-8333-444455556666"
+	s := newStub().on("api.anthropic.com", "/api/oauth/profile", `{"account":{"uuid":"`+uuid+`"}}`)
+	r := testReader(s, connOf("claude", "oauth", ""), "t")
+	r.Cache = cache.New(tests.NewCache(), cache.WithoutShared())
+	ctx := context.Background()
+	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != uuid {
+		t.Fatalf("uuid = %q", got)
+	}
+	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != uuid || s.counted(profileKey) != 1 {
+		t.Fatalf("a second call asked again: %q after %d calls", got, s.counted(profileKey))
+	}
+	if h := s.header(profileKey, "Authorization"); h != "Bearer tok" {
+		t.Fatalf("authorization = %q", h)
+	}
+	if ua := s.header(profileKey, "User-Agent"); !strings.HasSuffix(ua, "(external, cli)") {
+		t.Fatalf("user agent = %q", ua)
+	}
+	// The account presents the machine that runs the router on every call, not
+	// the one the data file was written on.
+	if arch, os := s.header(profileKey, "X-Stainless-Arch"), s.header(profileKey, "X-Stainless-Os"); arch != upstream.StainlessArch() || os != upstream.StainlessOS() {
+		t.Fatalf("machine = %q %q", arch, os)
+	}
+}
+
+func TestAReconnectMakesTheNextRequestAskForTheNewAccount(t *testing.T) {
+	const first, second = "0a1b2c3d-1111-4222-8333-444455556666", "9f8e7d6c-1111-4222-8333-444455556666"
+	s := newStub().on("api.anthropic.com", "/api/oauth/profile", `{"account":{"uuid":"`+first+`"}}`)
+	r := testReader(s, connOf("claude", "oauth", ""), "t")
+	r.Cache = cache.New(tests.NewCache(), cache.WithoutShared())
+	ctx := context.Background()
+	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != first {
+		t.Fatalf("uuid = %q", got)
+	}
+	s.bodies[profileKey] = `{"account":{"uuid":"` + second + `"}}`
+	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != first {
+		t.Fatalf("the cached uuid was not kept: %q", got)
+	}
+	quota.ForgetClaudeAccount(r.Cache, "c1")
+	if got := r.ClaudeAccountUUID(ctx, "c1", "tok2"); got != second {
+		t.Fatalf("a reconnect kept the old account: %q", got)
+	}
+	quota.ForgetClaudeAccount(nil, "c1")
+	quota.ForgetClaudeAccount(r.Cache, "")
+}
+
+func TestAFailedClaudeAccountLookupIsNotRepeatedAtOnceAndAKnownUUIDSurvivesIt(t *testing.T) {
+	s := newStub().code("api.anthropic.com", "/api/oauth/profile", http.StatusInternalServerError)
+	r := testReader(s, connOf("claude", "oauth", ""), "t")
+	r.Cache = cache.New(tests.NewCache(), cache.WithoutShared())
+	ctx := context.Background()
+	for range 3 {
+		if got := r.ClaudeAccountUUID(ctx, "c9", "tok"); got != "" {
+			t.Fatalf("a failed lookup answered %q", got)
+		}
+	}
+	if n := s.counted(profileKey); n != 1 {
+		t.Fatalf("a failed lookup was repeated inside the retry window: %d calls", n)
+	}
+	for _, bad := range []string{"", "tok"} {
+		if got := r.ClaudeAccountUUID(ctx, bad, ""); got != "" {
+			t.Fatalf("an empty id or token answered %q", got)
+		}
+	}
+	s.bodies[profileKey] = `{"account":{"uuid":"not-a-uuid"}}`
+	s.status[profileKey] = http.StatusOK
+	if got := r.ClaudeAccountUUID(ctx, "c8", "tok"); got != "" {
+		t.Fatalf("a malformed uuid was accepted: %q", got)
+	}
+}

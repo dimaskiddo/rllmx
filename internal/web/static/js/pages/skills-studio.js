@@ -10,7 +10,7 @@ import { setPath } from "/static/js/ui/fields.js";
 const studioHooks = ["system-prompt", "pre-route", "pre-request"];
 
 function emptyStudio() {
-  return { mode: "create", id: "", name: "", description: "", hook: "system-prompt", prompt: "", rules: [], routing: "smart", triggers: "", keywords: "", error: "", busy: false };
+  return { mode: "create", id: "", name: "", description: "", hook: "system-prompt", prompt: "", rules: [], routing: "smart", routable: true, triggers: "", keywords: "", error: "", busy: false };
 }
 
 // terms splits a comma-separated field into the list the manifest holds.
@@ -45,6 +45,7 @@ export const studioMethods = {
     studio.description = skill.description || "";
     studio.hook = studioHooks.indexOf(skill.hook) >= 0 ? skill.hook : "system-prompt";
     studio.routing = skill.routing_mode === "always" ? "always" : "smart";
+    studio.routable = skill.routable === true;
     studio.triggers = (skill.triggers || []).join(", ");
     studio.keywords = (skill.keywords || []).join(", ");
     this.$refs.studio.showModal();
@@ -86,6 +87,10 @@ export const studioMethods = {
     this.studio.routing = event.target.value;
   },
 
+  setRoutable(event) {
+    this.studio.routable = event.target.checked;
+  },
+
   studioRules() {
     return this.studio ? this.studio.rules : [];
   },
@@ -117,10 +122,12 @@ export const studioMethods = {
     };
     if (s.hook === "system-prompt") {
       body.prompt_template = s.prompt;
-      body.routable = true;
+      body.routable = s.routable === true;
       body.routing_mode = s.routing;
-      body.triggers = terms(s.triggers);
-      body.keywords = terms(s.keywords);
+      if (s.routable === true) {
+        body.triggers = terms(s.triggers);
+        body.keywords = terms(s.keywords);
+      }
     } else if (s.rules.length > 0) {
       body.rules = {
         rules: s.rules.map((rule) => ({

@@ -213,6 +213,11 @@
     {
       "id": "omen-alpha",
       "name": "Omen Alpha"
-    }
-  ]
+    },
+    { "id": "jev-1.14", "name": "Jev 1.14", "kind": "systemone" }
+  ],
+  "systemoneConfig": {
+    "baseUrl": "https://opencode.ai/inference/go/systemone/v1/systemone"
+  },
+  "media": { "serviceKinds": ["llm", "systemone"] }
 }

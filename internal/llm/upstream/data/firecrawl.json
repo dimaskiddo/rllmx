@@ -5,6 +5,6 @@
   "display": { "name": "Firecrawl" },
   "media": {
     "serviceKinds": ["webFetch"],
-    "fetchConfig": { "baseUrl": "https://api.firecrawl.dev/v1/scrape", "method": "POST", "authType": "apikey", "authHeader": "bearer", "costPerQuery": 0.002, "freeMonthlyQuota": 500, "formats": ["markdown", "html", "text"], "maxCharacters": 200000, "timeoutMs": 30000 }
+    "fetchConfig": { "baseUrl": "https://api.firecrawl.dev/v2/scrape", "method": "POST", "authType": "apikey", "authHeader": "bearer", "costPerQuery": 0.002, "freeMonthlyQuota": 500, "formats": ["markdown", "html"], "maxCharacters": 200000, "timeoutMs": 30000 }
   }
 }

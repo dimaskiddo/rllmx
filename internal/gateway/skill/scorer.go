@@ -65,7 +65,7 @@ func buildIndex(docs []doc, w weights) index {
 		out.docs[i] = vector{
 			id:       d.ID,
 			terms:    relevance.Weigh(docTokens(d, w), df, len(docs)),
-			triggers: d.Triggers,
+			triggers: relevance.Triggers(d.Triggers),
 		}
 	}
 	return out
@@ -79,10 +79,10 @@ func (ix index) Score(query string, floor float64) []Match {
 		return nil
 	}
 	q := relevance.Weigh(relevance.Tokens(query), nil, 0)
-	lower := strings.ToLower(query)
+	phrase := relevance.Phrase(query)
 	var out []Match
 	for _, d := range ix.docs {
-		score := relevance.Cosine(q, d.terms, d.triggers, lower)
+		score := relevance.Cosine(q, d.terms, d.triggers, phrase)
 		if score >= floor {
 			out = append(out, Match{ID: d.id, Score: score})
 		}

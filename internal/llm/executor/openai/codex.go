@@ -59,16 +59,25 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 	rule := c.busyRule(req)
 	for attempt := 0; ; attempt++ {
 		resp, err := c.Default.Execute(ctx, req)
-		if err != nil || resp.Status < 200 || resp.Status > 299 || !isEventStream(resp.Header) {
+		if err != nil || resp.Status < 200 || resp.Status > 299 || !executor.IsEventStream(resp.Header) {
 			return resp, err
 		}
-		verdict, rest := peekStream(ctx, resp.Body, c.PeekIdle)
+		// With one eligible account there is nothing to fail over to, so the first
+		// frame is released at once; with more, the handshake is held long enough
+		// to catch a refusal inside the 200 before the client sees a byte.
+		verdict, rest := peekStreamMode(ctx, resp.Body, c.PeekIdle, !req.MoreAccounts)
 		switch verdict {
 		case peekClean:
 			resp.Body = rest
 			return resp, nil
 		case peekFull:
 			return failureResponse(capacityMessage), nil
+		}
+		// A refusal before any output says nothing about this account's data: a
+		// rate limit or an overload is another account's to serve, so it leaves as
+		// a 503 the pipeline rotates on rather than a retry here.
+		if req.MoreAccounts {
+			return failureResponse(busyMessage), nil
 		}
 		if attempt >= rule.Attempts {
 			return failureResponse(busyMessage), nil
@@ -83,10 +92,6 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 // inside a 200 means the same as a 503 status.
 func (c *Codex) busyRule(req executor.Request) executor.Rule {
 	return c.Default.RetryRules(req.Entry)[http.StatusServiceUnavailable]
-}
-
-func isEventStream(h http.Header) bool {
-	return strings.Contains(strings.ToLower(h.Get("Content-Type")), "text/event-stream")
 }
 
 // failureResponse is the 503 the pipeline sees in place of an answer that was

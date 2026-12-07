@@ -42,16 +42,16 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Vision and audio adapter: a per-capability fallback pool tried when no target model can read the turn | built |
 | Response cache, with per-route/model rules (off, exact or similar), an unreadable list that serves nothing, and counters | built |
 | Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover with an invisible-character strip) | built |
-| Skills registry, local and catalog routers, catalog sync and one master switch; Skills Studio, declarative rule hooks and the session cache | built |
+| Skills registry, local and catalog routers, catalog sync and one master switch; Skills Studio, declarative rule hooks, the session cache and a start-up cleanup of a removed skill's settings | built |
 | Auto plan: the heuristic and smart classifier, the planning combo, the plan turn and the code-combo switch | built |
 
 ## Accounts
 
 | Area | Status |
 |---|---|
-| OAuth logins (device and code flows), token refresh and bulk import | built |
+| OAuth logins (device and code flows), token refresh in place (Reconnect) and bulk import | built |
 | Provider checks and probes; custom models declare vision, reasoning and audio; a custom endpoint's models take an alias | built |
-| Live model catalog per account; models.dev catalog sync and the capability overlay (`CATALOG_SYNC`) | built |
+| Live model catalog per account; models.dev catalog sync and the capability overlay (`CATALOG_SYNC`), list prices included; an Azure account may serve a deployment pool | built |
 
 ## Media
 
@@ -70,7 +70,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Dashboard roles: an admin (`AUTH_ADMIN_USERNAME`, default `admin`), and standard users who see only their assigned keys and those keys' usage; the Users page and key owner select; SSO roles (`AUTH_SSO_ADMIN`, `AUTH_MAX_USERS`) | built |
 | Dashboard pages: combos with auto-suggest, vision/audio adapters, usage with charts and a live topology, quota, console log, settings and single sign-on, pricing, skills Studio, auto plan, token savers | built |
 | About page: version and commit, an on-demand release check, a verified self-update (`rllmx upgrade` or the admin action), credits to 9Router and 9Router-Extended, and the MIT license | built |
-| Provider pages (list, detail, every login flow, custom endpoints, models, aliases, header overrides); provider and model catalog sync with 9router 0.5.123 | built |
+| Provider pages (list, detail, every login flow, custom endpoints, models, aliases, header overrides); provider and model catalog sync with 9router 0.5.128 | built |
 | Usage and quota pages: period-bounded, newest-first keyset log, breakdown grouped by API key, provider names in the chart and topology | built |
 | Skills cards are kill switches; the catalog router has its own switch; REA Allow is a built-in skill, off by default behind a warning; OpenCode Free needs no credential | built |
 | Quota readers for MiniMax Code, Xiaomi MiMo, Qoder and Codex; reset credits with their grant, expiry and an auto-ping runner; cookie and deepseek-web probes; four importers; suggested-model and Kilo free-model routes | built |

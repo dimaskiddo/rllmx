@@ -285,7 +285,7 @@ func terseRegistry(t *testing.T) *skill.Registry {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"terse/manifest.json": `{"id":"terse","name":"Terse","description":"short","hook":"system-prompt",` +
-			`"legacy_enabled_key":"terseLegacyOn"}`,
+			`"routable":true,"legacy_enabled_key":"terseLegacyOn"}`,
 		"terse/prompt.txt": "Answer briefly.",
 	} {
 		p := filepath.Join(dir, filepath.FromSlash(name))

@@ -156,6 +156,12 @@ func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, 
 	})
 }
 
+// ClearAllModels asks ClearLocks to drop every lock of a connection, whatever
+// model it is for and however far off its deadline. A success clears only the
+// locks it has outlived; an operator or a provider that says the limit is gone
+// clears them all.
+const ClearAllModels = "*"
+
 // locksToClear is what a success would drop on one row, and whether a lock in
 // the future keeps the account unavailable. The read-ahead and the write share
 // it, so the two cannot disagree on whether there is anything to do.
@@ -168,6 +174,10 @@ func locksToClear(d document.Doc, model string, at time.Time) (drop []string, ac
 		future := ok && until.After(at)
 		switch {
 		case model != "" && (k == LockKey(model) || k == accountLockKey):
+			drop = append(drop, k)
+		case model == ClearAllModels:
+			// An explicit clear, not a success: every lock goes, however far off
+			// its deadline.
 			drop = append(drop, k)
 		case !future:
 			drop = append(drop, k)

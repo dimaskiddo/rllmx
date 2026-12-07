@@ -71,7 +71,9 @@ func newOAuthRig(t *testing.T, tokenBody string) *oauthRig {
 		"data/claude.json": {Data: []byte(`{"id":"claude","category":"oauth","transport":{"baseUrl":"https://x.example/v1","format":"claude"},"models":[],` +
 			`"oauth":{"flow":"code-pkce","authorizeUrl":"https://a.example/authorize","tokenUrl":"` + token.URL + `","scope":"s","redirect":"local","exchange":"form","refresh":{"encoding":"json","leadSeconds":300}}}`)},
 		"data/dev.json": {Data: []byte(`{"id":"dev","category":"oauth","transport":{"baseUrl":"https://x.example/v1","format":"openai"},"models":[],` +
-			`"oauth":{"flow":"device","deviceUrl":"` + token.URL + `/device","tokenUrl":"` + token.URL + `/token","scope":"s"}}`)},
+			`"oauth":{"flow":"device","noReconnect":true,"deviceUrl":"` + token.URL + `/device","tokenUrl":"` + token.URL + `/token","scope":"s"}}`)},
+		"data/locked.json": {Data: []byte(`{"id":"locked","category":"oauth","transport":{"baseUrl":"https://x.example/v1","format":"openai"},"models":[],` +
+			`"oauth":{"flow":"code-pkce","noReconnect":true,"authorizeUrl":"https://a.example/authorize","tokenUrl":"` + token.URL + `/token","scope":"s","redirect":"local","exchange":"form","refresh":{"encoding":"json"}}}`)},
 	}, "data")
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +84,7 @@ func newOAuthRig(t *testing.T, tokenBody string) *oauthRig {
 		Tokens: &oauth.TokenClient{HTTP: token.Client()}, Now: time.Now,
 		Accounts: func() oauth.Accounts { return st.Connections() },
 	}
-	oc := &OAuth{Service: svc, Auth: a, Server: &settings.Server{Port: 20128}}
+	oc := &OAuth{Service: svc, Auth: a, Server: &settings.Server{Port: 20128}, DB: db}
 	cb := &Pages{Files: web.Static}
 
 	r := tests.NewEngine(t)
@@ -422,5 +424,62 @@ func TestTheCallbackPageIsPublicStaticAndTouchesNoBrowserStorage(t *testing.T) {
 	}
 	if code, _, _ := o.call("GET", "/static/js/other.js", "", ""); code == 200 {
 		t.Fatal("an unlisted file is served")
+	}
+}
+
+func TestAReconnectNamesARowOfThisProviderAndNothingElse(t *testing.T) {
+	o := newOAuthRig(t, `{"access_token":"AT"}`)
+	own, err := o.st.Connections().Create(context.Background(), repository.ConnInput{Provider: "claude", AuthType: "oauth", Email: "a@x.io", Fields: map[string]string{"accessToken": `"old"`}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := o.st.Connections().Create(context.Background(), repository.ConnInput{Provider: "dev", AuthType: "oauth", Email: "b@x.io", Fields: map[string]string{"accessToken": `"old"`}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyRow, err := o.st.Connections().Create(context.Background(), repository.ConnInput{Provider: "claude", AuthType: "apikey", Name: "key", Fields: map[string]string{"apiKey": `"sk"`}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		query string
+		want  int
+	}{
+		"no target":         {"", 200},
+		"its own row":       {"?reconnectConnectionId=" + own.ID, 200},
+		"another provider":  {"?reconnectConnectionId=" + foreign.ID, 404},
+		"an api key row":    {"?reconnectConnectionId=" + keyRow.ID, 404},
+		"a row that is not": {"?reconnectConnectionId=nope", 404},
+	} {
+		code, _, raw := o.call("GET", "/api/oauth/claude/authorize"+tc.query, "", o.cookie)
+		if code != tc.want {
+			t.Errorf("%s: %d %s", name, code, raw)
+		}
+	}
+	if got, _, _ := o.st.Connections().Get(context.Background(), foreign.ID); got.Data != foreign.Data {
+		t.Fatal("a refused reconnect touched another provider's row")
+	}
+}
+
+// A provider whose login cannot renew an account in place refuses the reconnect
+// on both the browser and the device route, and nothing is started.
+func TestAReconnectIsRefusedOnAProviderThatCannotRenewInPlace(t *testing.T) {
+	o := newOAuthRig(t, `{"access_token":"AT"}`)
+	row, err := o.st.Connections().Create(context.Background(), repository.ConnInput{Provider: "locked", AuthType: "oauth", Email: "a@x.io", Fields: map[string]string{"accessToken": `"old"`}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, raw := o.call("GET", "/api/oauth/locked/authorize?reconnectConnectionId="+row.ID, "", o.cookie); code != 400 {
+		t.Fatalf("authorize: %d %s", code, raw)
+	}
+	dev, err := o.st.Connections().Create(context.Background(), repository.ConnInput{Provider: "dev", AuthType: "oauth", Email: "b@x.io", Fields: map[string]string{"accessToken": `"old"`}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, raw := o.call("GET", "/api/oauth/dev/device-code?reconnectConnectionId="+dev.ID, "", o.cookie); code != 400 {
+		t.Fatalf("device-code: %d %s", code, raw)
+	}
+	if got, _, _ := o.st.Connections().Get(context.Background(), row.ID); got.Data != row.Data {
+		t.Fatal("a refused reconnect touched the row")
 	}
 }

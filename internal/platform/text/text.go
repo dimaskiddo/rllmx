@@ -209,3 +209,35 @@ func versionPart(parts []string, i int) int {
 	}
 	return n
 }
+
+// IsUUID reports the 8-4-4-4-12 hexadecimal shape of an account or session id,
+// whatever its case. It checks the shape only, not the version or variant.
+func IsUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// ContainsFold reports whether s holds sub, ignoring ASCII case. sub must be
+// lower-case ASCII. s is not copied, so a large text costs one pass and no
+// allocation.
+func ContainsFold(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if strings.EqualFold(s[i:i+len(sub)], sub) {
+			return true
+		}
+	}
+	return false
+}

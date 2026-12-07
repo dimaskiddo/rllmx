@@ -67,12 +67,19 @@ func (d Draft) manifest(id string) (Manifest, []byte, []byte, error) {
 	if m.Hook == "" {
 		m.Hook = "system-prompt"
 	}
+	// A skill that cannot be routed runs on every request; a custom draft has no
+	// other fixed mode the operator could have chosen.
+	if !m.Routable {
+		m.RoutingMode = "always"
+	}
 	if !studioHooks[m.Hook] {
 		return Manifest{}, nil, nil, fmt.Errorf("%w: hook must be system-prompt, pre-route or pre-request", ErrInvalid)
 	}
 	if problems := Validate(m); len(problems) > 0 {
 		return Manifest{}, nil, nil, fmt.Errorf("%w: %s", ErrInvalid, strings.Join(problems, "; "))
 	}
+	m.Triggers = normalizeTerms(m.Triggers)
+	m.Keywords = normalizeTerms(m.Keywords)
 	rules, err := d.ruleBytes(id, m.Hook)
 	if err != nil {
 		return Manifest{}, nil, nil, err

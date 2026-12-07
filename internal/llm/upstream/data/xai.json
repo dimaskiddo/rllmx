@@ -15,6 +15,7 @@
     "validateUrl": "https://api.x.ai/v1/models"
   },
   "oauth": {
+    "noReconnect": true,
     "flow": "code-pkce",
     "authorizeUrl": "https://auth.x.ai/oauth2/authorize",
     "tokenUrl": "https://auth.x.ai/oauth2/token",

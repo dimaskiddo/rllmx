@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/dimaskiddo/rllmx/internal/platform/file"
 )
@@ -30,6 +31,11 @@ func ReplyWith(resp Response, status int, body []byte, contentType string) Respo
 		h.Set("Content-Type", contentType)
 	}
 	return Response{Status: status, Header: h, Body: io.NopCloser(bytes.NewReader(body))}
+}
+
+// IsEventStream reports an answer that calls itself a server-sent event stream.
+func IsEventStream(h http.Header) bool {
+	return strings.Contains(strings.ToLower(h.Get("Content-Type")), "text/event-stream")
 }
 
 // StreamHeader marks an answer as the stream it is, whatever it called itself.

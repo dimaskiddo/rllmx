@@ -21,6 +21,9 @@ type accountFail struct {
 	class   string
 	text    string
 	resetAt time.Time
+	// scope is how far the provider's answer says the failure reaches, when it
+	// says: a Claude login separates a spent quota from one refused request.
+	scope string
 	// expired marks an account whose refresh token is dead. The mark is already
 	// stored and is the stronger state, so nothing is locked on top of it.
 	expired bool

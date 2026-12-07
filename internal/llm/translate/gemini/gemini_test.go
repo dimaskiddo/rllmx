@@ -191,8 +191,8 @@ func TestSchemaCleaning(t *testing.T) {
 	if b := props["b"].(map[string]any); b["type"] != "string" || b["enum"].([]any)[0] != "5" {
 		t.Errorf("const: %v", b)
 	}
-	if c := props["c"].(map[string]any); c["enum"].([]any)[0] != "1" || c["type"] != "string" {
-		t.Errorf("enum must be strings with an explicit string type: %v", c)
+	if c := props["c"].(map[string]any); c["type"] != "integer" || c["enum"] != nil {
+		t.Errorf("an enum is kept only on a string: %v", c)
 	}
 	if d := props["d"].(map[string]any); d["type"] != "number" {
 		t.Errorf("anyOf: %v", d)
@@ -209,7 +209,7 @@ func TestSchemaCleaning(t *testing.T) {
 	}
 	// a bad schema falls back to an empty object schema
 	for _, bad := range []string{``, `nope`, `[]`, `"x"`} {
-		if got := string(CleanGeminiSchema(json.RawMessage(bad))); got != `{"type":"object","properties":{}}` {
+		if got := string(CleanGeminiSchema(json.RawMessage(bad))); got != string(emptySchema) {
 			t.Errorf("%q: %s", bad, got)
 		}
 	}
@@ -338,20 +338,24 @@ func TestGeminiBadBodiesAreRefused(t *testing.T) {
 	}
 }
 
-func TestAnEnumIsAlwaysAStringWhateverOtherTypeWasDeclared(t *testing.T) {
+func TestAnEnumIsKeptOnlyOnAStringAndNeverFlipsTheType(t *testing.T) {
 	// The type must not depend on the order a map happens to be walked in, so
-	// the check is repeated: with the bug it flips between runs.
+	// the check is repeated.
 	for range 200 {
 		var got map[string]any
-		_ = json.Unmarshal(CleanGeminiSchema(json.RawMessage(`{"type":"object","properties":{"n":{"type":"integer","enum":[1,2,3]},"b":{"type":"boolean","enum":[true,false]}}}`)), &got)
+		_ = json.Unmarshal(CleanGeminiSchema(json.RawMessage(`{"type":"object","properties":{"n":{"type":"integer","enum":[1,2,3]},"b":{"type":"boolean","enum":[true,false]},"s":{"type":"string","enum":[1,"x"]},"u":{"enum":[2]}}}`)), &got)
 		props := got["properties"].(map[string]any)
-		for name, p := range props {
-			if p.(map[string]any)["type"] != "string" {
-				t.Fatalf("%s: type %v, want string", name, p.(map[string]any)["type"])
+		for name, want := range map[string]string{"n": "integer", "b": "boolean", "s": "string", "u": "string"} {
+			p := props[name].(map[string]any)
+			if p["type"] != want {
+				t.Fatalf("%s: type %v, want %s", name, p["type"], want)
+			}
+			if _, has := p["enum"]; has != (want == "string") {
+				t.Fatalf("%s: enum present = %v for type %s", name, has, want)
 			}
 		}
-		if props["n"].(map[string]any)["enum"].([]any)[0] != "1" || props["b"].(map[string]any)["enum"].([]any)[0] != "true" {
-			t.Fatalf("enum values must be strings: %v", props)
+		if e := props["s"].(map[string]any)["enum"].([]any); e[0] != "1" || e[1] != "x" {
+			t.Fatalf("enum values must be strings: %v", e)
 		}
 	}
 }

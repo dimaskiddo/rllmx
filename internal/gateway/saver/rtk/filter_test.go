@@ -18,13 +18,13 @@ index 1111111..2222222 100644
 +var b = 3
 `
 
-const diffWant = `
-foo.go
-  @@ -1,3 +1,4 @@
-  -var a = 1
-  +var a = 2
-  +var b = 3
-  +2 -1`
+const diffWant = `File: foo.go
+@@ -1,3 +1,4 @@
+ package foo
+-var a = 1
++var a = 2
++var b = 3
+`
 
 const statusFixture = "## main...origin/main\n M a.go\n?? b.txt\n"
 
@@ -36,15 +36,20 @@ Date:   Mon Jan 1 00:00:00 2024 +0000
 
     Fix the thing
 
- some body text
-diff --git a/x b/x
+    one body line
+    two body line
+    three body line
+    four body line
+    five body line
+
+    Signed-off-by: A <a@b.c>
 `
 
-const logWant = "commit 1234567890abcdef1234567890abcdef12345678\nAuthor: A <a@b.c>\nDate:   Mon Jan 1 00:00:00 2024 +0000\n  Subject: Fix the thing\n  ... diff body omitted"
+const logWant = "commit 1234567890abcdef1234567890abcdef12345678\nAuthor: A <a@b.c>\nDate:   Mon Jan 1 00:00:00 2024 +0000\n\n    Fix the thing\n\n    one body line\n    two body line\n    three body line\n    [+2 lines omitted]"
 
 const grepFixture = "app/a.go:10:func a() {}\napp/a.go:12:func b() {}\napp/b.go:3:   x\n"
 
-const grepWant = "3 matches in 2F:\n\n[file] app/a.go (2):\n    10: func a() {}\n    12: func b() {}\n\n[file] app/b.go (1):\n     3: x\n\n"
+const grepWant = "3 matches in 2 files\n\napp/a.go (2)\n10:func a() {}\n12:func b() {}\n\napp/b.go (1)\n3:   x"
 
 const findFixture = "app/a.go\napp/b.go\nlib/c.go\n"
 
@@ -122,7 +127,7 @@ func TestPlainProseIsNotCompressed(t *testing.T) {
 		if f := detect(in); f != nil {
 			t.Errorf("%.24q: detected %s", in, f.name)
 		}
-		if out, name := Compress(in); out != in || name != "" {
+		if out, name := Compress(in, ""); out != in || name != "" {
 			t.Errorf("%.24q: compress changed it via %q", in, name)
 		}
 	}
@@ -165,25 +170,25 @@ func TestATinyBlockIsLeftAlone(t *testing.T) {
 	if f := detect(small); f == nil {
 		t.Fatal("the detector no longer sees a diff")
 	}
-	if out, name := Compress(small); out != small || name != "" {
+	if out, name := Compress(small, ""); out != small || name != "" {
 		t.Fatalf("a %d-byte block was rewritten by %q", len(small), name)
 	}
 }
 
 func TestACompressionMustBeShorterAndNonEmpty(t *testing.T) {
 	var big strings.Builder
-	big.WriteString(diffFixture)
 	for i := 0; i < 200; i++ {
-		fmt.Fprintf(&big, "-old line %d\n+new line %d\n", i, i)
+		fmt.Fprintf(&big, "Compiling crate%d v1.0.%d\n", i, i)
 	}
-	out, name := Compress(big.String())
-	if name != "git-diff" {
+	big.WriteString("Finished dev profile in 3s\n")
+	out, name := Compress(big.String(), "")
+	if name != "build-output" {
 		t.Fatalf("filter %q", name)
 	}
 	if out == "" || len(out) >= big.Len() {
 		t.Fatalf("accepted a %d-byte answer for %d bytes", len(out), big.Len())
 	}
-	if out2, name2 := Compress("x"); out2 != "x" || name2 != "" {
+	if out2, name2 := Compress("x", ""); out2 != "x" || name2 != "" {
 		t.Fatal("a tiny block was rewritten")
 	}
 }
@@ -195,7 +200,7 @@ func FuzzCompressKeepsTheContract(f *testing.F) {
 	f.Add(findFixture)
 	f.Add(strings.Repeat("x", 600))
 	f.Fuzz(func(t *testing.T, in string) {
-		out, name := Compress(in)
+		out, name := Compress(in, "")
 		if out == "" && in != "" {
 			t.Fatalf("emptied %q", in)
 		}
@@ -217,7 +222,7 @@ func TestTheDetectWindowIsCutOnARuneBoundary(t *testing.T) {
 	// A block whose detect window ends inside a multi-byte character must still
 	// be classified from valid text, not from half a rune.
 	block := strings.Repeat("é", detectWindow)
-	if out, _ := Compress(block); !utf8.ValidString(out) {
+	if out, _ := Compress(block, ""); !utf8.ValidString(out) {
 		t.Fatal("the compressed block is not valid UTF-8")
 	}
 }

@@ -147,7 +147,7 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 		}
 		res, err := c.p.d.Reporter.Fail(ctx, account.FailInput{
 			ConnID: sel.Conn.ID, Provider: c.dest.provider, Model: c.dest.model,
-			Status: f.status, Text: f.text, ResetAt: f.resetAt,
+			Status: f.status, Text: f.text, ResetAt: f.resetAt, Scope: f.scope,
 		})
 		if err != nil {
 			if c.p.d.Log != nil {
@@ -166,6 +166,26 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 		exclude[sel.Conn.ID] = true
 		last = f
 	}
+}
+
+// selectAccount picks the account to try. When every account is locked, it asks
+// the provider once whether a lock it left is still real, and picks again if one
+// was cleared: a usage reset outside this router frees the window at once, and
+// the lock would otherwise turn requests away until its old deadline.
+func (c *call) selectAccount(ctx context.Context, exclude map[string]bool) (account.Selection, error) {
+	req := account.Request{
+		Provider: c.dest.provider, Model: c.dest.model, RequestedModel: c.requested, Exclude: exclude,
+		Hold: c.hold(c.dest.provider, c.dest.model), Prefer: c.in.Connection,
+	}
+	sel, err := c.p.d.Selector.Select(ctx, req)
+	var locked *account.AllLockedError
+	if err == nil || c.p.d.Recovery == nil || !errors.As(err, &locked) {
+		return sel, err
+	}
+	if !c.p.d.Recovery.Recover(ctx, c.dest.provider, c.dest.model, sel.Locked) {
+		return sel, err
+	}
+	return c.p.d.Selector.Select(ctx, req)
 }
 
 func (c *call) noAccount(ctx context.Context, err error, last *accountFail, sawExpired bool) Output {
@@ -236,10 +256,7 @@ func (c *call) nextAccount(ctx context.Context, noAuth *repository.Connection, e
 	if noAuth != nil {
 		return account.Selection{Conn: *noAuth}, Output{}, nil, true
 	}
-	found, err := c.p.d.Selector.Select(ctx, account.Request{
-		Provider: c.dest.provider, Model: c.dest.model, RequestedModel: c.requested, Exclude: exclude,
-		Hold: c.hold(c.dest.provider, c.dest.model), Prefer: c.in.Connection,
-	})
+	found, err := c.selectAccount(ctx, exclude)
 	if err != nil {
 		out := c.noAccount(ctx, err, last, sawExpired)
 		// A request that found no account did not answer, so a combo moves to its

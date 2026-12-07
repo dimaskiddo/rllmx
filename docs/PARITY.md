@@ -8,8 +8,11 @@ How closely Router-LLM follows 9router. The reference is read-only and never cop
 
 | Reference | Version | Commit | Commit date | Role |
 |---|---|---|---|---|
-| 9router | 0.5.123 | `5ae63d22` | 2026-11-23 | Behavior baseline |
-| 9router-extended | 0.5.123-extended | `14052060` | 2026-11-23 | Extended fork; its delta matches the baseline except where recorded |
+| 9router | 0.5.128 | `1f3117cd` | 2026-12-05 | Behavior baseline |
+| 9router-extended | 0.5.123-extended | `14052060` | 2026-11-23 | Extended fork, not yet rebased on 0.5.128; its delta matches the baseline except where recorded |
+| RTK | 1.3.0 | `b3693b49` | 2026-11-30 | Behavior reference for the token-saver filters only (design doc 10); never a baseline for another area |
+
+RTK is Rust and Apache-2.0; nothing of it is ported, only its behavior is re-authored in Go. Where it and the 9router baseline disagree, the baseline wins everywhere except the lossless-filter rules of design doc 10, where RTK is the stricter reference.
 
 The project also tracks the extended fork, [9Router-Extended](https://github.com/thunderkex/9router-extended), built on the same upstream release. On disagreement the baseline wins, and only the fork's own additions are adopted.
 

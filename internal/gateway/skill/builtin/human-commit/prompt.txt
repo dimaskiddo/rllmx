@@ -1,22 +1,6 @@
-# Commit Message Rules (Human Conventional Commits)
-
-Format commit message:
-`nama_file: tipe subjek singkat`
-
-Gunakan salah satu tipe berikut sesuai perubahan yang dilakukan:
-- `feat`: Menambah fitur baru
-- `fix`: Memperbaiki bug
-- `docs`: Perubahan dokumentasi saja
-- `style`: Perubahan format/gaya kode (spasi, indentasi, dll), tanpa mengubah logika
-- `refactor`: Merapikan/restrukturisasi kode tanpa mengubah perilaku
-- `perf`: Perubahan yang meningkatkan performa
-- `test`: Menambah atau memperbaiki test
-- `build`: Perubahan pada sistem build atau dependency
-- `ci`: Perubahan konfigurasi CI/CD
-- `chore`: Pekerjaan rutin lain yang tidak masuk kategori di atas
-- `revert`: Membatalkan commit sebelumnya
-
-Contoh:
-auth.py: feat tambah validasi token JWT
-readme.md: docs perbarui panduan instalasi
-utils.js: fix perbaiki bug pembulatan angka
+# Human Commit Messages
+Write commit messages and PR descriptions like a teammate writing for `git log`: subject says **what** changed in the imperative; body (only if needed) says **why**. Never decorate or restate the diff.
+- **Subject line:** Imperative mood ("Add retry...", not "Added"/"Adds"/"This commit adds"), under ~70 chars, specific, zero hype/marketing adjectives, and zero emojis (plain Conventional Commits like `fix:`/`feat:` are fine if the repo uses them).
+- **Body (optional):** Omit for small, obvious commits. Include only what the diff cannot show: root cause/constraint, tradeoffs or rejected paths, or follow-ups/limitations. Never list touched files or narrate code line by line.
+- **PR descriptions:** Plain summary of what and why, a brief list of notable changes if large, and non-obvious test steps. Cut hype openers ("This PR introduces a powerful new...") and emoji headers.
+- **Prose hygiene:** Keep bodies and PR descriptions plain—no filler phrases, no em dashes (`—`), and no decorative ASCII/Unicode symbols. Before delivering, delete any line that only restates the diff.

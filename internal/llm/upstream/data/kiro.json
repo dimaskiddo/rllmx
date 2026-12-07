@@ -22,6 +22,7 @@
     }
   },
   "oauth": {
+    "noReconnect": true,
     "importer": "kiro-refresh",
     "flow": "device",
     "noClient": true,

@@ -140,3 +140,14 @@ func TestAFieldCannotReadACredentialIntoThePrompt(t *testing.T) {
 		t.Fatalf("the secret reached the prompt: %q", got)
 	}
 }
+
+func TestSettingKeysListsEveryKeyASkillOwns(t *testing.T) {
+	m := Manifest{ID: "mine", LegacyEnabledKey: "mineOn", Config: []Field{
+		{Key: "level"},
+		{Key: "scale", LegacyKey: "mineScale"},
+	}}
+	want := []string{"mineEnabled", "mineRoutingMode", "mineOn", "mine_level", "mineScale"}
+	if got := m.SettingKeys(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("keys %v, want %v", got, want)
+	}
+}

@@ -34,6 +34,20 @@ func renameHistoryReference(body []byte) []byte {
 	return body
 }
 
+// everyCall is the set of names a body's tool calls carry, so the whole history
+// is renamed as the per-block reference does.
+func everyCall(body []byte) map[string]bool {
+	all := map[string]bool{}
+	for _, m := range gjson.GetBytes(body, "messages").Array() {
+		for _, b := range m.Get("content").Array() {
+			if b.Get("type").String() == "tool_use" {
+				all[b.Get("name").String()] = true
+			}
+		}
+	}
+	return all
+}
+
 func TestRenameHistoryMatchesThePerBlockEdit(t *testing.T) {
 	cases := map[string]string{
 		"no messages":  `{"model":"m"}`,
@@ -52,7 +66,7 @@ func TestRenameHistoryMatchesThePerBlockEdit(t *testing.T) {
 	}
 	for name, in := range cases {
 		want := string(renameHistoryReference([]byte(in)))
-		got := string(renameHistory([]byte(in)))
+		got := string(renameHistory([]byte(in), everyCall([]byte(in)), false))
 		if got != want {
 			t.Errorf("%s:\n got  %s\n want %s", name, got, want)
 		}
@@ -69,7 +83,7 @@ func TestRenameHistorySuffixesEveryCall(t *testing.T) {
 		fmt.Fprintf(&b, `{"role":"assistant","content":[{"type":"tool_use","id":"%d","name":"T%d","input":{}}]}`, i, i)
 	}
 	b.WriteString(`]}`)
-	out := renameHistory([]byte(b.String()))
+	out := renameHistory([]byte(b.String()), everyCall([]byte(b.String())), false)
 	for i := range 50 {
 		if got := gjson.GetBytes(out, fmt.Sprintf("messages.%d.content.0.name", i)).String(); got != fmt.Sprintf("T%d%s", i, toolSuffix) {
 			t.Fatalf("call %d is %q", i, got)
@@ -85,8 +99,43 @@ func FuzzRenameHistoryMatchesThePerBlockEdit(f *testing.F) {
 			return
 		}
 		want := string(renameHistoryReference([]byte(in)))
-		if got := string(renameHistory([]byte(in))); got != want {
+		if got := string(renameHistory([]byte(in), everyCall([]byte(in)), false)); got != want {
 			t.Fatalf("%q:\n got  %s\n want %s", in, got, want)
 		}
 	})
+}
+
+func TestRenameHistoryLeavesNativeNamesAndFollowsToolReferences(t *testing.T) {
+	in := `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"1","name":"Bash","input":{}},{"type":"tool_use","id":"2","name":"mine","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"2","content":[{"type":"tool_reference","tool_name":"mine"},{"type":"tool_reference","tool_name":"Bash"},{"type":"text","text":"mine"}]}]}]}`
+	out := renameHistory([]byte(in), map[string]bool{"mine": true}, false)
+	for path, want := range map[string]string{
+		"messages.0.content.0.name":                "Bash",
+		"messages.0.content.1.name":                "mine" + toolSuffix,
+		"messages.1.content.0.content.0.tool_name": "mine" + toolSuffix,
+		"messages.1.content.0.content.1.tool_name": "Bash",
+		"messages.1.content.0.content.2.text":      "mine",
+	} {
+		if got := gjson.GetBytes(out, path).String(); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestACallToAToolNoLongerDeclaredIsRenamedLikeTheOthers(t *testing.T) {
+	in := `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"1","name":"gone","input":{}},{"type":"tool_use","id":"2","name":"Bash","input":{}},{"type":"tool_use","id":"3","name":"mine","input":{}}]}]}`
+	out := renameHistory([]byte(in), map[string]bool{"mine": true}, true)
+	for path, want := range map[string]string{
+		"messages.0.content.0.name": "gone" + toolSuffix,
+		"messages.0.content.1.name": "Bash",
+		"messages.0.content.2.name": "mine" + toolSuffix,
+	} {
+		if got := gjson.GetBytes(out, path).String(); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+	kept := renameHistory([]byte(in), map[string]bool{"mine": true}, false)
+	if got := gjson.GetBytes(kept, "messages.0.content.0.name").String(); got != "gone" {
+		t.Errorf("without every, an undeclared tool was renamed: %q", got)
+	}
 }

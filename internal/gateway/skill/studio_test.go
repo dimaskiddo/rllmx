@@ -42,7 +42,7 @@ func TestCreateNamesASkillFromItsName(t *testing.T) {
 	for _, c := range []struct{ name, want string }{
 		{"My Skill!", "my-skill"},
 		{"My Skill!", "my-skill-1"},
-		{"Commit Lint", "commit-lint-1"},
+		{"Human Commit", "human-commit-1"},
 		{"C++ / Go", "c-go"},
 		{"日本", "skill"},
 		{"foo", "foo-1"},
@@ -67,7 +67,7 @@ func TestCreateRefusesWhereItMayNotWrite(t *testing.T) {
 	for name, id := range map[string]string{
 		"parent path": "../escape",
 		"catalog":     CatalogDir,
-		"built-in":    "commit-lint",
+		"built-in":    "human-commit",
 		"upper case":  "Mine",
 	} {
 		d := customDraft()
@@ -178,7 +178,7 @@ func TestUpdateRewritesOnlyACustomFolder(t *testing.T) {
 	if err := Update(dir, "missing", named("missing")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
-	if err := Update(dir, "commit-lint", named("commit-lint")); !errors.Is(err, ErrInvalid) {
+	if err := Update(dir, "human-commit", named("human-commit")); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("built-in: %v", err)
 	}
 	if err := Update(dir, "mine", Draft{ID: "other", Name: "X", Description: "d", Prompt: "p"}); !errors.Is(err, ErrInvalid) {
@@ -256,8 +256,8 @@ func TestASymlinkIsNeverWrittenThrough(t *testing.T) {
 func TestDraftTriggersAndKeywordsAreKept(t *testing.T) {
 	dir := t.TempDir()
 	d := customDraft()
-	d.Triggers = []string{"one", "two"}
-	d.Keywords = []string{"three"}
+	d.Triggers = []string{"One", " one ", "TWO"}
+	d.Keywords = []string{"Three"}
 	if _, err := Create(dir, d); err != nil {
 		t.Fatal(err)
 	}
@@ -288,5 +288,22 @@ func TestACustomSkillKeepsItsModeAndTerms(t *testing.T) {
 	}
 	if !slices.Equal(m.Triggers, d.Triggers) || !slices.Equal(m.Keywords, d.Keywords) {
 		t.Fatalf("triggers %v keywords %v", m.Triggers, m.Keywords)
+	}
+}
+
+// A draft that pins its routing writes no routable flag, and the Studio pins it
+// to every request whatever mode the draft carried.
+func TestADraftCanPinItsRouting(t *testing.T) {
+	dir := t.TempDir()
+	d := customDraft()
+	d.Routable = false
+	d.RoutingMode = "smart"
+	id, err := Create(dir, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := LoadDir(filepath.Join(dir, id))
+	if err != nil || m.Routable || m.Mode() != "always" {
+		t.Fatalf("m %+v err %v", m, err)
 	}
 }

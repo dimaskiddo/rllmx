@@ -2,6 +2,7 @@ package relevance
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -84,23 +85,83 @@ func TestWeighIsUnitLengthAndRareTermsCountMore(t *testing.T) {
 }
 
 func TestTheTriggerBoostIsFixedAndIgnoresShortPhrases(t *testing.T) {
-	if got := TriggerBoost([]string{"keep it simple"}, "please keep it simple"); got != Boost {
+	if got := TriggerBoost(Triggers([]string{"keep it simple"}), Phrase("please keep it simple")); got != Boost {
 		t.Fatalf("boost %v", got)
 	}
-	if got := TriggerBoost([]string{"Keep It Simple"}, "please keep it simple"); got != Boost {
+	if got := TriggerBoost(Triggers([]string{"Keep It Simple"}), Phrase("please keep it simple")); got != Boost {
 		t.Fatalf("a trigger written in capitals missed: %v", got)
 	}
-	if got := TriggerBoost([]string{"fix"}, "please fix it"); got != 0 {
+	if got := TriggerBoost(Triggers([]string{"fix"}), Phrase("please fix it")); got != 0 {
 		t.Fatalf("a three-letter trigger boosted: %v", got)
 	}
-	if got := TriggerBoost(nil, "x"); got != 0 {
+	if got := TriggerBoost(nil, Phrase("x")); got != 0 {
 		t.Fatalf("no triggers boosted: %v", got)
+	}
+}
+
+func TestATriggerCountsOnlyAsWholeWords(t *testing.T) {
+	hit := func(trig, text string) bool { return TriggerBoost(Triggers([]string{trig}), Phrase(text)) == Boost }
+	for _, tc := range []struct {
+		trig, text string
+		want       bool
+	}{
+		{"keep it simple", "Please, KEEP it simple!", true},
+		{"keep-it  simple", "please keep it simple", true},
+		{"commit message", "write commit messages", true},
+		{"policies", "explain the policy", true},
+		{"clean up", "Clean-up the repo", true},
+		{"clean up", "clean up.", true},
+		{"clean up", "clean update", false},
+		{"clean up", "unclean up", false},
+		{"clean up", "cleanup", false},
+		{"terse", "intersect the sets", false},
+		{"!!!", "anything at all", false},
+		{"café menu", "show the Café menu", true},
+		{"café menu", "the cafe menu", false},
+		{"код ревью", "сделай, пожалуйста, код-ревью", true},
+		{"代码审查", "请 代码审查。", true},
+		{"代码审查", "请做代码审查", false},
+	} {
+		if got := hit(tc.trig, tc.text); got != tc.want {
+			t.Errorf("%q in %q: %v, want %v", tc.trig, tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestTriggersAreFoldedOnceAndShortOrEmptyOnesDrop(t *testing.T) {
+	got := Triggers([]string{"Keep-It  Simple", "fix", "  ", "!!!", "Commit Messages"})
+	if want := []string{" keep it simple ", " commit message "}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if Triggers(nil) != nil {
+		t.Fatal("no triggers must stay none")
+	}
+}
+
+func TestPhraseFoldsCaseSpacingAndPlurals(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                      "",
+		"  !!!  ":               "",
+		"Commit  Message":       " commit message ",
+		"KEEP-IT simple":        " keep it simple ",
+		"messages":              " message ",
+		"policies":              " policy ",
+		"boxes and classes":     " box and class ",
+		"status":                " status ",
+		"class and address":     " class and address ",
+		"line\nbreak\tand  two": " line break and two ",
+		"Café Menu":             " café menu ",
+		"请做代码审查。":               " 请做代码审查 ",
+	} {
+		if got := Phrase(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
 	}
 }
 
 func TestCosineIsCappedAtOne(t *testing.T) {
 	v := map[string]float64{"x": 1}
-	if got := Cosine(v, v, []string{"keep it simple"}, "keep it simple"); got != 1 {
+	if got := Cosine(v, v, Triggers([]string{"keep it simple"}), Phrase("keep it simple")); got != 1 {
 		t.Fatalf("score %v", got)
 	}
 	if got := Cosine(v, map[string]float64{"y": 1}, nil, "q"); got != 0 {

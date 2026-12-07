@@ -232,14 +232,7 @@ func (c *call) skillKey(ctx context.Context) string {
 		fmt.Fprintf(h, "rule=%s;", id)
 	}
 	for _, m := range c.p.d.Skills.List() {
-		keys := []string{m.ID + "Enabled", m.ID + "RoutingMode"}
-		if m.LegacyEnabledKey != "" {
-			keys = append(keys, m.LegacyEnabledKey)
-		}
-		for _, f := range m.Config {
-			keys = append(keys, skill.SettingKey(m, f))
-		}
-		for _, key := range keys {
+		for _, key := range m.SettingKeys() {
 			if raw, ok := doc.GetRaw(key); ok {
 				fmt.Fprintf(h, "%s=%s;", key, raw)
 			}

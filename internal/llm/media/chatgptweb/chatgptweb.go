@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -312,12 +313,13 @@ func document(ctx context.Context, c media.Client, base, token, cookie, convID s
 
 // download resolves the first produced id to an image and its media type.
 func download(ctx context.Context, c media.Client, base, token, cookie, convID string, files, sediments []string) (string, string, error) {
+	own := hostOf(base)
 	for _, id := range files {
 		target, err := resolveDownload(ctx, c, base+"/backend-api/files/"+id+"/download", token, cookie)
 		if err != nil || target == "" {
 			continue
 		}
-		if b64, mime, ok := fetchImage(ctx, c, target); ok {
+		if b64, mime, ok := fetchImage(ctx, c, target, own, token, cookie); ok {
 			return b64, mime, nil
 		}
 	}
@@ -326,7 +328,7 @@ func download(ctx context.Context, c media.Client, base, token, cookie, convID s
 		if err != nil || target == "" {
 			continue
 		}
-		if b64, mime, ok := fetchImage(ctx, c, target); ok {
+		if b64, mime, ok := fetchImage(ctx, c, target, own, token, cookie); ok {
 			return b64, mime, nil
 		}
 	}
@@ -354,11 +356,27 @@ func resolveDownload(ctx context.Context, c media.Client, target, token, cookie 
 	return url, nil
 }
 
-// fetchImage reads an asset the service already produced.
-func fetchImage(ctx context.Context, c media.Client, target string) (string, string, bool) {
+// hostOf is the host name of an address, or "" when it has none.
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// fetchImage reads an asset the service already produced. The account's
+// credential goes only to the service's own host, own: a CDN the download answer
+// points at gets the user agent and nothing else, so a bearer token never
+// leaves the service's domain.
+func fetchImage(ctx context.Context, c media.Client, target, own, token, cookie string) (string, string, bool) {
 	cctx, cancel := context.WithTimeout(ctx, fetchBudget+30*time.Second)
 	defer cancel()
-	status, _, body, err := media.Capped(cctx, c, http.MethodGet, target, map[string]string{"User-Agent": media.WebUserAgent}, nil, maxImage)
+	headers := map[string]string{"User-Agent": media.WebUserAgent}
+	if host := hostOf(target); own != "" && strings.EqualFold(host, own) {
+		headers["Authorization"], headers["Cookie"] = "Bearer "+token, cookie
+	}
+	status, _, body, err := media.Capped(cctx, c, http.MethodGet, target, headers, nil, maxImage)
 	if err != nil || status < 200 || status > 299 {
 		return "", "", false
 	}

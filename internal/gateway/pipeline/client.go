@@ -2,11 +2,16 @@ package pipeline
 
 import (
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/dimaskiddo/rllmx/internal/gateway/plan"
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
 	"github.com/dimaskiddo/rllmx/internal/gateway/switcher"
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 )
 
@@ -25,6 +30,7 @@ const (
 var readHeaders = []string{
 	"User-Agent", "X-App", "X-Client", "Originator", "Anthropic-Beta", "Openai-Intent", "X-Initiator",
 	"X-Claude-Code-Session-Id", "X-Session-Id", "Session-Id", "Session_id", "X-Amp-Thread-Id", "X-Client-Request-Id",
+	"X-Claude-Code-Agent-Id", "X-Claude-Code-Parent-Agent-Id",
 	saverBypassHeader, skill.BypassLocal, skill.BypassECC, plan.BypassHeader, switcher.BypassHeader, strictHeader,
 	"Traceparent", "Tracestate",
 }
@@ -71,7 +77,49 @@ func clientTool(h http.Header, userAgent string) string {
 const (
 	maxClientBeta = 32
 	maxBetaHeader = 2048
+	maxRequestID  = 256
 )
+
+// claudeRequestHeaders are the per-request ids a native Claude Code client
+// attaches. Device identity never passes: one account presents one machine
+// whichever client sent the turn.
+var claudeRequestHeaders = []string{"X-Client-Request-Id", "X-Claude-Code-Agent-Id", "X-Claude-Code-Parent-Agent-Id"}
+
+var (
+	claudeAgent    = regexp.MustCompile(`(?i)claude-cli/\d+\.\d+\.\d+\s+\(external,\s*([^,)]+)`)
+	claudeEntrypts = map[string]bool{"cli": true, "sdk-cli": true, "sdk-ts": true, "claude-vscode": true}
+)
+
+// confirmedClaudeCode says a request really came from Claude Code: its
+// X-App and a claude-cli user agent with a native entry point, the claude-code
+// beta or a billing line, and a user id or a billing line. Any one of them is
+// forgeable; the set is what the tool sends. It decides which headers pass and
+// whose beta list is kept, never access.
+func confirmedClaudeCode(h http.Header, body []byte) bool {
+	m := claudeAgent.FindStringSubmatch(h.Get("User-Agent"))
+	if m == nil || !claudeEntrypts[strings.ToLower(strings.TrimSpace(m[1]))] || !strings.EqualFold(strings.TrimSpace(h.Get("X-App")), "cli") {
+		return false
+	}
+	billing := translate.BillingOf(body) != ""
+	beta := slices.Contains(clientFlags(h), betaClaudeCode)
+	if !beta && !billing {
+		return false
+	}
+	return billing || claudeUserID(gjson.GetBytes(body, "metadata.user_id").String())
+}
+
+// claudeUserID is a user id Claude Code could have sent: the JSON form with a
+// session, or the older "claude:" form.
+func claudeUserID(id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false
+	}
+	if id[0] == '{' {
+		return strings.TrimSpace(gjson.Get(id, "session_id").String()) != ""
+	}
+	return len(id) > 7 && strings.EqualFold(id[:7], "claude:")
+}
 
 // clientFlags reads the beta flags a client sent. A value over 2 KiB, a flag
 // that is not a plain token and more than 32 flags are dropped, so a client can

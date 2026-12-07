@@ -21,8 +21,8 @@ type Topic struct {
 }
 
 // Match reports whether the text is about this topic: the topic's own words
-// score against the text, and a trigger phrase found as written adds a fixed
-// boost. peers are the other topics scoring beside this one, because the
+// score against the text, and a trigger phrase found as whole words adds a
+// fixed boost. peers are the other topics scoring beside this one, because the
 // reference weighs every term by how many documents use it; passing none scores
 // the topic alone.
 func (t Topic) Match(query string, peers ...Topic) bool {
@@ -35,7 +35,7 @@ func (t Topic) Match(query string, peers ...Topic) bool {
 		all = []Topic{t}
 	}
 	q := relevance.Weigh(relevance.Tokens(query), nil, 0)
-	score := relevance.Cosine(q, documentVector(t, all), t.Triggers, strings.ToLower(query))
+	score := relevance.Cosine(q, documentVector(t, all), relevance.Triggers(t.Triggers), relevance.Phrase(query))
 	return score >= t.Threshold
 }
 

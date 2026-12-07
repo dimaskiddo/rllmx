@@ -17,16 +17,10 @@ const (
 	rawCap          = 10 << 20 // a larger block is passed through untouched
 	minCompress     = 500      // bytes; tiny results are not worth the rewrite
 	detectWindow    = 1024     // how much of the head the detector reads
-	diffHunkLines   = 100      // shown lines per hunk
-	diffMaxLines    = 500      // shown lines for the whole diff
-	logMaxLines     = 200
-	dedupLineMax    = 2000
-	grepPerFile     = 10
+	logMaxCommits   = 50       // commits shown; the rest are counted
+	logBodyLines    = 3        // body lines kept after a commit's subject
 	listPerDir      = 10
 	listTotalDirs   = 20
-	statusMaxFiles  = 10
-	statusMaxUntr   = 10
-	treeMaxLines    = 200
 	truncHead       = 120
 	truncTail       = 60
 	truncMinLines   = 250
@@ -47,6 +41,8 @@ var filters = []filter{
 	{"git-log", gitLog},
 	{"git-diff", gitDiff},
 	{"git-status", gitStatus},
+	{"pytest", pytestOutput},
+	{"go-test", goTestOutput},
 	{"build-output", buildOutput},
 	{"grep", grepOutput},
 	{"find", findOutput},
@@ -73,6 +69,10 @@ func detect(body string) *filter {
 		return byName("git-diff")
 	case reStatusLine.MatchString(head):
 		return byName("git-status")
+	case rePytestHead.MatchString(head):
+		return byName("pytest")
+	case isGoTestJSON(head):
+		return byName("go-test")
 	case reBuildLine.MatchString(head):
 		return byName("build-output")
 	case mostlyPorcelain(head):
@@ -111,22 +111,106 @@ func byName(name string) *filter {
 	return &filters[i]
 }
 
+// heldFilters are the filters that would drop what a model needs and have no
+// way to say how to get it back: the middle of a file that was read, or the
+// middle of an output nobody can fetch again. A block that matches one is left
+// exactly as it came, with no fall through to another filter, which could mangle
+// it differently.
+var heldFilters = map[string]bool{"read-numbered": true, "smart-truncate": true}
+
+// readTools are the tools whose results are file contents: a later Edit has to
+// match them byte for byte, so they are never touched.
+var readTools = map[string]bool{
+	"read": true, "read_file": true, "readfile": true, "read_file_v2": true, "view": true, "view_file": true,
+}
+
+// isReadTool reports a tool whose output is file content, whatever its case.
+func isReadTool(name string) bool { return readTools[strings.ToLower(name)] }
+
 // Compress runs detection and accepts the result only when it is non-empty
 // and strictly smaller than the input. It returns the text and the filter that
-// was used, or the input unchanged and "" when nothing applied.
-func Compress(text string) (string, string) {
-	if len(text) < minCompress || len(text) > rawCap {
+// was used, or the input unchanged and "" when nothing applied. tool is the name
+// of the tool that produced the text, or "" when it is not known: a Read tool is
+// never touched, and an unknown one is not normalised, because it could be a
+// reader under another name.
+func Compress(text, tool string) (string, string) {
+	if len(text) < minCompress || len(text) > rawCap || isReadTool(tool) {
 		return text, ""
 	}
-	f := detect(text)
-	if f == nil {
-		return text, ""
+	base := text
+	if tool != "" && !diffText(text) {
+		base = normalize(text)
 	}
-	out := f.fn(text)
+	out, name := base, ""
+	if f := detect(base); f != nil && !heldFilters[f.name] {
+		if res := f.fn(base); res != "" && res != base {
+			out, name = res, f.name
+		}
+	}
+	// A filter that saves nothing must not discard the normalisation.
+	if out == "" || len(out) >= len(text) {
+		out, name = base, ""
+	}
 	if out == "" || len(out) >= len(text) {
 		return text, ""
 	}
-	return out, f.name
+	if name == "" {
+		name = "normalize"
+	}
+	return out, name
+}
+
+// diffText reports a block that carries a diff: trailing blanks and carriage
+// returns are part of its changes, so they are never stripped.
+func diffText(body string) bool {
+	head := body
+	if len(head) > detectWindow {
+		head = text.CutBytes(head, detectWindow)
+	}
+	return reDiffHead.MatchString(head) || reDiffHunk.MatchString(head)
+}
+
+// normalize removes bytes that were never displayed: colour codes and window
+// titles, the earlier frames of a progress line redrawn with a carriage return,
+// and trailing blanks. The result is used only when it is shorter.
+func normalize(text string) string {
+	if !needsNormalize(text) {
+		return text
+	}
+	out := text
+	if strings.Contains(out, "\x1b") {
+		out = reAnsiOSC.ReplaceAllString(out, "")
+		out = reAnsiCSI.ReplaceAllString(out, "")
+	}
+	lines := strings.Split(out, "\n")
+	for i, l := range lines {
+		l = strings.TrimSuffix(l, "\r")
+		if cr := strings.LastIndexByte(l, '\r'); cr >= 0 {
+			l = l[cr+1:]
+		}
+		lines[i] = strings.TrimRight(l, " \t\r\v\f")
+	}
+	out = strings.Join(lines, "\n")
+	if len(out) < len(text) {
+		return out
+	}
+	return text
+}
+
+// needsNormalize reports whether normalize would change the text, so a block
+// with nothing to strip is returned as the same string with no allocation.
+func needsNormalize(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\r', '\x1b', '\v', '\f':
+			return true
+		case ' ', '\t':
+			if i+1 == len(s) || s[i+1] == '\n' {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func nonEmptyLines(text string) []string {

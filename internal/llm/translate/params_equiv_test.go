@@ -159,3 +159,49 @@ func FuzzApplyParamsMeansWhatTheMapRoundTripMeant(f *testing.F) {
 		}
 	})
 }
+
+func TestACoercionReachesEverySubSchemaAndSkipsAPropertyNamedLikeAKeyword(t *testing.T) {
+	body := `{"tools":[{"type":"function","function":{"name":"a","parameters":{"type":"object","properties":{"minimum":{"type":"string","description":"3"},"u":{"anyOf":[{"type":"integer","minimum":"2"},{"type":"null"}]}},"$defs":{"d":{"type":"array","maxItems":"4"}},"allOf":[{"maxLength":"8"}]}}}]}`
+	out := ApplyParams([]byte(body), []upstream.ParamRule{{CoerceSchemaNumbers: true}})
+	for path, want := range map[string]string{
+		"tools.0.function.parameters.properties.u.anyOf.0.minimum": "2",
+		"tools.0.function.parameters.$defs.d.maxItems":             "4",
+		"tools.0.function.parameters.allOf.0.maxLength":            "8",
+	} {
+		if got := gjson.GetBytes(out, path); got.Raw != want {
+			t.Errorf("%s = %s, want %s", path, got.Raw, want)
+		}
+	}
+	if got := gjson.GetBytes(out, "tools.0.function.parameters.properties.minimum.description").String(); got != "3" {
+		t.Errorf("a property named minimum was damaged: %s", out)
+	}
+	anthropic := `{"tools":[{"name":"a","input_schema":{"type":"object","properties":{"n":{"type":"integer","maximum":"9"}}}}]}`
+	if got := gjson.GetBytes(ApplyParams([]byte(anthropic), []upstream.ParamRule{{CoerceSchemaNumbers: true}}), "tools.0.input_schema.properties.n.maximum").Raw; got != "9" {
+		t.Errorf("an input_schema was not walked: %s", got)
+	}
+}
+
+func TestANumericConstraintThatArrivedAsAStringIsCoerced(t *testing.T) {
+	body := `{"tools":[{"type":"function","function":{"name":"a","parameters":{"type":"object","properties":{"n":{"type":"integer","minimum":"1","maximum":"9"},"arr":{"type":"array","items":{"type":"string"},"maxItems":"12"},"x":{"type":"number","exclusiveMinimum":true,"multipleOf":"2.5"}},"required":["n"]}}}]}`
+	out := ApplyParams([]byte(body), []upstream.ParamRule{{Provider: "nvidia", CoerceSchemaNumbers: true}})
+	for path, want := range map[string]string{
+		"tools.0.function.parameters.properties.n.minimum":          "1",
+		"tools.0.function.parameters.properties.n.maximum":          "9",
+		"tools.0.function.parameters.properties.arr.maxItems":       "12",
+		"tools.0.function.parameters.properties.x.multipleOf":       "2.5",
+		"tools.0.function.parameters.properties.x.exclusiveMinimum": "true",
+	} {
+		if got := gjson.GetBytes(out, path); got.Raw != want {
+			t.Errorf("%s = %s, want %s", path, got.Raw, want)
+		}
+	}
+	kept := `{"tools":[{"function":{"parameters":{"properties":{"a":{"minimum":"not a number"},"b":{"description":"12"}}}}}]}`
+	got := ApplyParams([]byte(kept), []upstream.ParamRule{{CoerceSchemaNumbers: true}})
+	if gjson.GetBytes(got, "tools.0.function.parameters.properties.a.minimum").String() != "not a number" ||
+		gjson.GetBytes(got, "tools.0.function.parameters.properties.b.description").String() != "12" {
+		t.Fatalf("a non-numeric value or a description was rewritten: %s", got)
+	}
+	if plain := string(ApplyParams([]byte(`{"messages":[]}`), []upstream.ParamRule{{CoerceSchemaNumbers: true}})); plain != `{"messages":[]}` {
+		t.Fatalf("a body with no tools changed: %s", plain)
+	}
+}

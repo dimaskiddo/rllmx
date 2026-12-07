@@ -16,7 +16,7 @@ const OverlayFile = "model-catalog.json"
 
 // OverlayVersion stamps the file layout. A file carrying any other version,
 // including the reference's own, was built against other tables and is rebuilt.
-const OverlayVersion = 3
+const OverlayVersion = 4
 
 const (
 	maxOverlayBytes     = 8 << 20
@@ -54,6 +54,17 @@ type Overlay struct {
 	Models map[string]Modalities `json:"models"`
 	// Providers is keyed by provider, then by the registry's model id.
 	Providers map[string]map[string]Limits `json:"providers"`
+	// Prices is the gateway's own list price, keyed "<provider>:<baseId>".
+	Prices map[string]Rates `json:"prices,omitempty"`
+}
+
+// Price answers the list price a gateway published for a model.
+func (o *Overlay) Price(provider, model string) (Rates, bool) {
+	if o == nil || provider == "" {
+		return Rates{}, false
+	}
+	r, ok := o.Prices[provider+":"+baseID(model)]
+	return r, ok
 }
 
 // Summary is what the dashboard shows about the installed catalog.
@@ -140,6 +151,14 @@ func (o *Overlay) validate() error {
 	for key := range o.Models {
 		if !strings.Contains(key, ":") || strings.HasPrefix(key, ":") {
 			return errors.New("upstream: a catalog model key names no provider")
+		}
+	}
+	if len(o.Prices) > maxOverlayModels {
+		return errors.New("upstream: the catalog lists too many prices")
+	}
+	for key := range o.Prices {
+		if !strings.Contains(key, ":") || strings.HasPrefix(key, ":") {
+			return errors.New("upstream: a catalog price key names no provider")
 		}
 	}
 	if len(o.Providers) > maxOverlayProviders {

@@ -69,6 +69,9 @@ func (c *CodeBuddy) Execute(ctx context.Context, req executor.Request) (executor
 		req.Auth = &a
 	}
 	resp, err := c.Default.Execute(ctx, req)
+	if err == nil && resp.Status >= 200 && resp.Status <= 299 && req.Stream && resp.Body != nil && executor.IsEventStream(resp.Header) {
+		resp.Body = finishOnDone(resp.Body)
+	}
 	if err != nil || resp.Status < http.StatusBadRequest {
 		return resp, err
 	}

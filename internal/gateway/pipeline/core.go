@@ -11,6 +11,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
+	"github.com/dimaskiddo/rllmx/internal/gateway/account"
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/executor/mux"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
@@ -98,6 +99,13 @@ func (c *call) try(ctx context.Context, conn repository.Connection) (Output, *ac
 		e := executor.ReadErrorHeaders(resp.Status, resp.Header, resp.Body)
 		_ = resp.Body.Close()
 		fail := &accountFail{status: e.Status, text: e.Message, resetAt: e.ResetAt}
+		if c.claudeLogin(conn) {
+			scope, reset := account.ClaudeVerdict(e.Status, resp.Header, c.p.d.Now())
+			fail.scope = scope
+			if scope == account.ScopeQuota && !reset.IsZero() {
+				fail.resetAt = reset
+			}
+		}
 		c.gate(ctx, conn, key, fail)
 		return Output{}, fail
 	}
@@ -204,7 +212,7 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 			c.body = rebuild
 		}
 	}
-	p := c.prepare(conn)
+	p := c.prepare(ctx, conn)
 	c.tctx.ToolName = nil
 	if p.cloaked {
 		names := p.names
@@ -217,7 +225,7 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 	req := executor.Request{
 		URL: p.url, Body: p.body, Stream: c.upStream, Entry: c.dest.entry,
 		Key: key, Auth: p.auth, Model: c.dest.model, Account: accountField(conn),
-		Session: p.session, Compact: strings.HasSuffix(c.in.Path, "/compact"),
+		Session: p.session, Compact: strings.HasSuffix(c.in.Path, "/compact"), MoreAccounts: c.moreAccounts,
 		Renamed: c.renamed(p), Timeout: c.dest.entry.Transport.Timeout(),
 	}
 	req.Spec, _ = c.p.d.Registry.Model(c.dest.provider, c.dest.model)
@@ -287,5 +295,19 @@ func (c *call) executeFailed(ctx context.Context, err error) (Output, *accountFa
 	case ctx.Err() != nil:
 		return c.stopped(ctx), nil
 	}
-	return Output{}, &accountFail{status: http.StatusBadGateway, class: "network", text: "The upstream could not be reached"}
+	// A transport reset on a Claude login says nothing about the account: the
+	// next account is tried and nothing is locked.
+	return Output{}, &accountFail{status: http.StatusBadGateway, class: "network", text: "The upstream could not be reached", noReport: c.claudeTransport()}
+}
+
+// claudeTransport reports the Claude login, whose network failures are never the
+// account's.
+func (c *call) claudeTransport() bool {
+	return c.dest.format == upstream.FormatClaude && c.dest.entry.OAuth != nil && c.dest.entry.OAuth.Disguise
+}
+
+// claudeLogin reports a request on a Claude login's token: the one case where the
+// unified rate-limit headers describe the account.
+func (c *call) claudeLogin(conn repository.Connection) bool {
+	return c.signedIn(conn) && c.dest.format == upstream.FormatClaude && c.dest.entry.OAuth.Disguise
 }

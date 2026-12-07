@@ -90,6 +90,28 @@ type devModel struct {
 		Context float64 `json:"context"`
 		Output  float64 `json:"output"`
 	} `json:"limit"`
+	Cost *devCost `json:"cost"`
+}
+
+// devCost is models.dev's list price in dollars per million tokens, with the
+// tiers a long prompt is billed at.
+type devCost struct {
+	devRates
+	Tiers []struct {
+		Tier struct {
+			Type string  `json:"type"`
+			Size float64 `json:"size"`
+		} `json:"tier"`
+		devRates
+	} `json:"tiers"`
+}
+
+type devRates struct {
+	Input      *float64 `json:"input"`
+	Output     *float64 `json:"output"`
+	Reasoning  *float64 `json:"reasoning"`
+	CacheRead  *float64 `json:"cache_read"`
+	CacheWrite *float64 `json:"cache_write"`
 }
 
 // DecodeCatalog reads models.dev's catalog one provider at a time, under a byte
@@ -187,6 +209,7 @@ func (c *Capabilities) BuildOverlay(cat map[string]devProvider) *Overlay {
 		Version:   OverlayVersion,
 		Models:    map[string]Modalities{},
 		Providers: map[string]map[string]Limits{},
+		Prices:    map[string]Rates{},
 	}
 	owners := c.localIDs()
 	// A gateway is filed under every local id requests arrive with, and under
@@ -208,6 +231,14 @@ func (c *Capabilities) BuildOverlay(cat map[string]devProvider) *Overlay {
 				continue
 			}
 			seen[id] = true
+			if price, ok := m.Cost.rates(); ok {
+				for _, local := range locals {
+					out.Prices[local+":"+id] = price
+				}
+				if !slices.Contains(locals, upstream) {
+					out.Prices[upstream+":"+id] = price
+				}
+			}
 			declared := modalitiesOf(m)
 			if declared == (Modalities{}) {
 				continue
@@ -314,4 +345,67 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// rates maps a catalog cost onto a rate card. A cost with no input or no output
+// price, or a negative or absurd one, is no price. A "context" tier becomes the
+// long-context tier; reasoning follows output when the catalog names none.
+func (c *devCost) rates() (Rates, bool) {
+	if c == nil {
+		return Rates{}, false
+	}
+	base, ok := c.card()
+	if !ok {
+		return Rates{}, false
+	}
+	for _, t := range c.Tiers {
+		if t.Tier.Type != "context" || !(t.Tier.Size >= 1 && t.Tier.Size <= maxOverlayLimit) {
+			continue
+		}
+		tier, ok := t.devRates.card()
+		if !ok {
+			continue
+		}
+		// A rate the tier leaves out keeps the base card's, as a long-context
+		// block does everywhere else.
+		if t.CacheRead == nil || !sane(t.CacheRead) {
+			tier.Cached = base.Cached
+		}
+		if t.CacheWrite == nil || !sane(t.CacheWrite) {
+			tier.CacheCreation = base.CacheCreation
+		}
+		if t.Reasoning == nil || !sane(t.Reasoning) {
+			tier.Reasoning = tier.Output
+		}
+		base.LongContext = &LongContext{
+			Threshold: int64(t.Tier.Size), Input: tier.Input, Output: tier.Output, Cached: tier.Cached,
+			Reasoning: tier.Reasoning, CacheCreation: tier.CacheCreation, CacheCreation1h: tier.CacheCreation1h,
+		}
+		break
+	}
+	return base, true
+}
+
+func (d devRates) card() (Rates, bool) {
+	if !sane(d.Input) || !sane(d.Output) || d.Input == nil || d.Output == nil {
+		return Rates{}, false
+	}
+	r := Rates{Input: *d.Input, Output: *d.Output, Cached: *d.Input, Reasoning: *d.Output, CacheCreation: *d.Input}
+	if sane(d.Reasoning) && d.Reasoning != nil {
+		r.Reasoning = *d.Reasoning
+	}
+	if sane(d.CacheRead) && d.CacheRead != nil {
+		r.Cached = *d.CacheRead
+	}
+	if sane(d.CacheWrite) && d.CacheWrite != nil {
+		r.CacheCreation = *d.CacheWrite
+	}
+	r.CacheCreation1h = 2 * r.Input
+	return r, true
+}
+
+// sane reports a rate that can be priced with: absent, or a finite number that
+// is not negative and not beyond a thousand dollars per million tokens.
+func sane(p *float64) bool {
+	return p == nil || (*p >= 0 && *p <= 1000 && !math.IsNaN(*p))
 }

@@ -314,7 +314,7 @@ func (s *hopStream) swap(body io.ReadCloser) bool {
 }
 
 func (s *hopStream) advance() {
-	line, err := readHopLine(s.lines)
+	line, err := ReadBoundedLine(s.lines, maxHopLine)
 	if len(line) > 0 {
 		s.out.Write(s.transform(bytes.TrimRight(line, "\r\n")))
 		s.out.WriteByte('\n')
@@ -323,7 +323,7 @@ func (s *hopStream) advance() {
 		return
 	}
 	_ = s.live.Close()
-	if errors.Is(err, errHopLineTooLong) {
+	if errors.Is(err, ErrLineTooLong) {
 		s.truncate()
 		return
 	}
@@ -352,16 +352,19 @@ func (s *hopStream) advance() {
 // of the line ends would otherwise grow the buffer without limit.
 const maxHopLine = 4 << 20
 
-var errHopLineTooLong = errors.New("executor: a hop's line is too long")
+// ErrLineTooLong means a line passed the bound a caller gave ReadBoundedLine.
+var ErrLineTooLong = errors.New("executor: an upstream line is too long")
 
-// readHopLine reads one line, ends included, and refuses one past maxHopLine.
-func readHopLine(r *bufio.Reader) ([]byte, error) {
+// ReadBoundedLine reads one line, ends included, and refuses one longer than
+// limit, so an upstream that never sends a line end cannot grow the buffer
+// without bound.
+func ReadBoundedLine(r *bufio.Reader, limit int) ([]byte, error) {
 	var line []byte
 	for {
 		chunk, err := r.ReadSlice('\n')
 		line = append(line, chunk...)
-		if len(line) > maxHopLine {
-			return nil, errHopLineTooLong
+		if len(line) > limit {
+			return nil, ErrLineTooLong
 		}
 		if !errors.Is(err, bufio.ErrBufferFull) {
 			return line, err

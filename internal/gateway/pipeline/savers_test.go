@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,12 +36,14 @@ func saverCall(row string, header http.Header) *call {
 	}
 }
 
+// toolDiff is a tool result a lossless filter shrinks: a build log of progress
+// lines. A diff is deliberately left as it came.
 func toolDiff() string {
 	var b strings.Builder
-	b.WriteString("diff --git a/foo.go b/foo.go\n@@ -1 +1,2 @@\n")
 	for i := 0; i < 120; i++ {
-		b.WriteString("-old line\n+new line\n")
+		fmt.Fprintf(&b, "Compiling crate%d v1.0.%d\n", i, i)
 	}
+	b.WriteString("Finished dev profile in 3s\n")
 	return b.String()
 }
 

@@ -4,10 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 
 	"github.com/dimaskiddo/rllmx/internal/access/identity"
 	"github.com/dimaskiddo/rllmx/internal/gateway/plan"
@@ -73,31 +77,95 @@ func TestOnlyTheHeadersThePipelineReadsAreKept(t *testing.T) {
 	}
 }
 
-func TestTheBetaListIsBuiltFromTheProvidersFlagsAndTheClientsAreMergedOnce(t *testing.T) {
-	b := &upstream.Beta{Base: []string{"a", "b", "sum"}, Heavy: []string{"h1", "h2"}, HeavyPrefixes: []string{"claude-opus", "claude-sonnet"}, Summary: "sum"}
+func TestTheBetaListFollowsTheModelTheBodyAndTheCredential(t *testing.T) {
+	b := &upstream.Beta{Base: []string{betaClaudeCode, "interleaved", "count", "ctxmgmt"}}
 	plain := []byte(`{}`)
+	first := betaInput{OAuth: true, FirstParty: true}
 	cases := []struct {
 		name   string
 		model  string
 		body   []byte
-		client []string
-		want   string
+		in     betaInput
+		has    []string
+		hasNot []string
 	}{
-		{"base only", "claude-haiku-4", plain, nil, "a,b,sum"},
-		{"opus gets the heavy flags", "claude-opus-5", plain, nil, "a,b,sum,h1,h2"},
-		{"sonnet too", "claude-sonnet-5", plain, nil, "a,b,sum,h1,h2"},
-		{"a model that only contains the word", "my-claude-opus", plain, nil, "a,b,sum"},
-		{"summaries drop the summary flag", "claude-haiku-4", []byte(`{"thinking":{"display":"summarized"}}`), nil, "a,b"},
-		{"other thinking display keeps it", "claude-haiku-4", []byte(`{"thinking":{"display":"omitted"}}`), nil, "a,b,sum"},
-		{"client flags merge once in order", "claude-haiku-4", plain, []string{"x", "a", "y", "x"}, "a,b,sum,x,y"},
+		{"base and the login flag", "claude-haiku-5-5", plain, betaInput{OAuth: true}, []string{betaClaudeCode, "interleaved", "count", "ctxmgmt", betaOAuth, betaExtendedCache}, []string{betaAdvancedToolUse, betaEffort, betaInlineTools}},
+		{"an API key has no login flag", "claude-haiku-5-5", plain, betaInput{}, []string{betaClaudeCode}, []string{betaOAuth, betaExtendedCache}},
+		{"opus first party", "claude-opus-5", plain, first, []string{betaAdvancedToolUse, betaEffort, betaInlineTools, betaAdvisorTool, betaMidToolChanges}, []string{betaPerTurnControl}},
+		{"opus on another host", "claude-opus-5", plain, betaInput{OAuth: true}, []string{betaAdvancedToolUse, betaEffort}, []string{betaInlineTools, betaAdvisorTool, betaMidToolChanges}},
+		{"sonnet 5 has no tool changes", "claude-sonnet-5", plain, first, []string{betaAdvancedToolUse, betaInlineTools}, []string{betaMidToolChanges}},
+		{"sonnet 5.5 has none either", "claude-sonnet-5-5", plain, first, []string{betaEffort}, []string{betaMidToolChanges}},
+		{"opus 5.5 takes per turn control", "claude-opus-5-5", plain, first, []string{betaPerTurnControl}, nil},
+		{"a prefix does not make a model", "my-claude-opus", plain, first, nil, []string{betaAdvancedToolUse, betaEffort}},
+		{"a 1m suffix", "claude-opus-5[1m]", plain, first, []string{betaContext1M}, nil},
+		{"structured output", "claude-haiku-5-5", []byte(`{"output_config":{"format":{"type":"json_schema"}}}`), first, []string{betaStructuredOutputs}, nil},
+		{"fast mode", "claude-haiku-5-5", []byte(`{"speed":"fast"}`), first, []string{betaFastMode}, nil},
+		{"no fast mode without it", "claude-haiku-5-5", plain, first, nil, []string{betaFastMode, betaStructuredOutputs}},
+		{"an hour cache without a login", "claude-haiku-5-5", []byte(`{"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"}}]}`), betaInput{}, []string{betaExtendedCache}, nil},
+		{"a mid conversation system turn", "claude-haiku-5-5", []byte(`{"messages":[{"role":"user","content":"a"},{"role":"system","content":"b"}]}`), betaInput{}, []string{betaMidSystem, betaMidToolChanges}, nil},
+		{"a leading system turn needs no beta", "claude-haiku-5-5", []byte(`{"messages":[{"role":"system","content":"b"},{"role":"user","content":"a"}]}`), betaInput{}, nil, []string{betaMidSystem}},
+		{"a tool search tool", "claude-haiku-5-5", []byte(`{"tools":[{"type":"tool_search_tool_regex_20251119","name":"tool_search_tool_regex"}]}`), first, []string{betaAdvancedToolUse}, nil},
+		{"thinking updates unless disabled", "claude-haiku-5-5", []byte(`{"thinking":{"type":"enabled","display":"updates"}}`), first, []string{betaThinkingDisplay}, nil},
+		{"disabled thinking asks for no display flag", "claude-haiku-5-5", []byte(`{"thinking":{"type":"disabled","display":"updates"}}`), first, nil, []string{betaThinkingDisplay}},
 	}
 	for _, tc := range cases {
-		if got := betaList(b, tc.model, tc.body, tc.client); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		got := strings.Split(betaList(b, tc.model, tc.body, tc.in), ",")
+		for _, f := range tc.has {
+			if !slices.Contains(got, f) {
+				t.Errorf("%s: %v lacks %s", tc.name, got, f)
+			}
+		}
+		for _, f := range tc.hasNot {
+			if slices.Contains(got, f) {
+				t.Errorf("%s: %v has %s", tc.name, got, f)
+			}
+		}
+		if len(slices.Compact(slices.Sorted(slices.Values(got)))) != len(got) {
+			t.Errorf("%s: a flag repeats: %v", tc.name, got)
 		}
 	}
-	if got := betaList(nil, "m", plain, []string{"x", "x"}); got != "x" {
+	if got := betaList(nil, "m", plain, betaInput{Client: []string{"x", "x"}}); got != "x" {
 		t.Errorf("no provider list: %q", got)
+	}
+}
+
+func TestAConfirmedNativeClientKeepsItsOwnBetaListMinusRedactionWhenItAsksForSummaries(t *testing.T) {
+	b := &upstream.Beta{Base: []string{betaClaudeCode}}
+	client := []string{betaClaudeCode, betaRedactThinking, "mine"}
+	got := betaList(b, "claude-haiku-5-5", []byte(`{"thinking":{"type":"enabled","display":"summarized"}}`), betaInput{OAuth: true, Native: true, Client: client})
+	if strings.Contains(got, betaRedactThinking) || !strings.HasPrefix(got, betaClaudeCode+","+betaOAuth+",") || !strings.Contains(got, "mine") {
+		t.Fatalf("%q", got)
+	}
+	if got := betaList(b, "claude-haiku-5-5", []byte(`{}`), betaInput{OAuth: true, Native: true, Client: client}); !strings.Contains(got, betaRedactThinking) {
+		t.Fatalf("a native client that asks for redaction lost it: %q", got)
+	}
+	if got := betaList(b, "claude-haiku-5-5", []byte(`{}`), betaInput{OAuth: true, Client: client}); !strings.Contains(got, betaRedactThinking) {
+		t.Fatalf("a flag the table does not know is forwarded: %q", got)
+	}
+}
+
+func TestOnlyAConfirmedClaudeCodeRequestIsNative(t *testing.T) {
+	good := http.Header{"User-Agent": {"claude-cli/2.1.337 (external, cli)"}, "X-App": {"cli"}, "Anthropic-Beta": {betaClaudeCode}}
+	uid := `{"metadata":{"user_id":"{\"device_id\":\"d\",\"account_uuid\":\"a\",\"session_id\":\"s\"}"}}`
+	billing := `{"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=1; cch=1;"}]}`
+	cases := []struct {
+		name string
+		h    http.Header
+		body string
+		want bool
+	}{
+		{"all signals", good, uid, true},
+		{"a billing line stands in for the user id", good, billing, true},
+		{"no user id and no billing", good, `{}`, false},
+		{"no x-app", http.Header{"User-Agent": good["User-Agent"], "Anthropic-Beta": good["Anthropic-Beta"]}, uid, false},
+		{"a non native entry point", http.Header{"User-Agent": {"claude-cli/2.1.337 (external, mcp)"}, "X-App": {"cli"}, "Anthropic-Beta": good["Anthropic-Beta"]}, uid, false},
+		{"another agent", http.Header{"User-Agent": {"my-sdk/1"}, "X-App": {"cli"}, "Anthropic-Beta": good["Anthropic-Beta"]}, uid, false},
+		{"neither beta nor billing", http.Header{"User-Agent": good["User-Agent"], "X-App": {"cli"}}, uid, false},
+	}
+	for _, tc := range cases {
+		if got := confirmedClaudeCode(tc.h, []byte(tc.body)); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -198,12 +266,23 @@ func TestTheHeadersOfAClaudeLogin(t *testing.T) {
 	call := r.up.Calls()[0]
 	want := map[string]string{
 		"Authorization": "Bearer " + oauthToken, "User-Agent": "claude-cli/9.9.9 (external, sdk-cli)", "X-App": "cli",
-		"Anthropic-Beta": "base-a,oauth-x,redact-y,client-flag,other",
 	}
 	for k, v := range want {
 		if got := call.Header.Get(k); got != v {
 			t.Errorf("%s = %q, want %q", k, got, v)
 		}
+	}
+	beta := strings.Split(call.Header.Get("Anthropic-Beta"), ",")
+	for _, f := range []string{"base-a", "redact-y", betaOAuth, betaExtendedCache, "client-flag", "other"} {
+		if !slices.Contains(beta, f) {
+			t.Errorf("beta %v lacks %s", beta, f)
+		}
+	}
+	if call.Header.Get("Accept") != "" && call.Header.Get("Accept") == "text/event-stream" {
+		t.Error("the tool's Accept was replaced")
+	}
+	if call.Header.Get("X-Stainless-Arch") == "" || call.Header.Get("X-Stainless-Os") == "" {
+		t.Errorf("the host's platform headers are missing: %v", call.Header)
 	}
 	if call.Header.Get("X-Api-Key") != "" {
 		t.Error("the client's x-api-key reached the upstream")
@@ -222,40 +301,15 @@ func TestHeavyBetaFlagsFollowTheModel(t *testing.T) {
 	r.subCall(nil, `{"model":"sub/claude-opus-5","messages":[{"role":"user","content":"hi"}]}`)
 	r.subCall(nil, subBody)
 	calls := r.up.Calls()
-	if got := calls[0].Header.Get("Anthropic-Beta"); got != "base-a,oauth-x,redact-y,heavy-1" {
+	if got := calls[0].Header.Get("Anthropic-Beta"); !strings.Contains(got, betaEffort) || !strings.Contains(got, betaInlineTools) {
 		t.Errorf("opus: %q", got)
 	}
-	if got := calls[1].Header.Get("Anthropic-Beta"); got != "base-a,oauth-x,redact-y" {
+	if got := calls[1].Header.Get("Anthropic-Beta"); strings.Contains(got, betaEffort) {
 		t.Errorf("other: %q", got)
 	}
 }
 
-func TestThinkingSummariesDropTheSummaryFlagAndOtherDisplaysKeepIt(t *testing.T) {
-	for _, tc := range []struct {
-		display string
-		keeps   bool
-	}{{"summarized", false}, {"omitted", true}, {"", true}} {
-		r := newRig(t, tests.Reply{ContentType: "application/json", Body: claudeMsg})
-		r.token("sub", "a@x.test", oauthToken, "")
-		thinking := `{"type":"enabled","budget_tokens":2000`
-		if tc.display != "" {
-			thinking += `,"display":"` + tc.display + `"`
-		}
-		thinking += `}`
-		body := `{"model":"sub/claude-x","max_tokens":4000,"messages":[{"role":"user","content":"hi"}],"thinking":` + thinking + `}`
-		out := r.p.Handle(context.Background(), Input{Path: "/v1/messages", Body: []byte(body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r"},
-			func() (stream.Client, error) { return stream.NewSSE(httptest.NewRecorder(), stream.Options{}) })
-		if out.Status != 200 {
-			t.Fatalf("%q: %d %s", tc.display, out.Status, out.Body)
-		}
-		call := r.up.Calls()[0]
-		if got := strings.Contains(call.Header.Get("Anthropic-Beta"), "redact-y"); got != tc.keeps {
-			t.Errorf("display %q: beta %q, redact flag kept = %v, want %v (body thinking %s)", tc.display, call.Header.Get("Anthropic-Beta"), got, tc.keeps, gjson.GetBytes(call.Body, "thinking").Raw)
-		}
-	}
-}
-
-func TestAClaudeCodeClientIsNeverDisguised(t *testing.T) {
+func TestAClaudeCodeClientsToolsAreNeverRenamed(t *testing.T) {
 	r := newRig(t, tests.Reply{ContentType: "application/json", Body: claudeToolUse})
 	r.token("sub", "a@x.test", oauthToken, "")
 	out, _ := r.subCall(PickHeaders(http.Header{"User-Agent": {"claude-cli/2.1.0 (external, cli)"}}), toolsBody)
@@ -263,32 +317,84 @@ func TestAClaudeCodeClientIsNeverDisguised(t *testing.T) {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
 	body := r.up.Calls()[0].Body
-	if gjson.GetBytes(body, "tools.0.name").String() != "read_file" || len(gjson.GetBytes(body, "tools").Array()) != 1 ||
-		gjson.GetBytes(body, "system.0.text").String() != "" || gjson.GetBytes(body, "metadata").Exists() {
-		t.Fatalf("a Claude Code client was disguised: %s", body)
+	if gjson.GetBytes(body, "tools.0.name").String() != "read_file" || len(gjson.GetBytes(body, "tools").Array()) != 1 {
+		t.Fatalf("a Claude Code client's tools were renamed or given decoys: %s", body)
 	}
 }
 
-func TestAClaudeCodeClientsOwnBillingLineSurvivesTheRoundTrip(t *testing.T) {
+// A native client's request is not renamed, but its billing line, its user id
+// and its checksum are rebuilt from the connection, so a token renewal does not
+// make the account look like a new machine.
+func TestAClaudeCodeClientIsRebuiltOnTheConnectionNotTheTokenAndKeepsItsRequestIDs(t *testing.T) {
+	const sess = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	r := newRig(t, tests.Reply{ContentType: "application/json", Body: claudeMsg}, tests.Reply{ContentType: "application/json", Body: claudeMsg})
+	conn := r.token("sub", "a@x.test", oauthToken+"-1", "")
+	const own = "x-anthropic-billing-header: cc_version=2.1.1.abc; cc_entrypoint=sdk-cli; cch=12345;"
+	uid, _ := sjson.Set("", "x", `{"device_id":"theirs","account_uuid":"theirs","session_id":"`+sess+`"}`)
+	body := `{"model":"sub/claude-x","max_tokens":50,"metadata":{"user_id":` + gjson.Get(uid, "x").Raw + `},` +
+		`"system":[{"type":"text","text":"` + own + `"},{"type":"text","text":"You are Claude Code."}],"messages":[{"role":"user","content":"hello there"}]}`
+	header := PickHeaders(http.Header{
+		"User-Agent": {"claude-cli/2.1.337 (external, cli)"}, "X-App": {"cli"}, "Anthropic-Beta": {betaClaudeCode},
+		"X-Client-Request-Id": {"req-1"}, "X-Claude-Code-Agent-Id": {"agent-1"},
+	})
+	send := func() Output {
+		rec := httptest.NewRecorder()
+		in := Input{Path: "/v1/messages", Body: []byte(body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r", Header: header}
+		return r.p.Handle(context.Background(), in, func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) })
+	}
+	if out := send(); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if _, err := r.st.Connections().Update(context.Background(), conn.ID, repository.ConnPatch{Fields: map[string]string{"accessToken": `"` + oauthToken + `-2"`}}); err != nil {
+		t.Fatal(err)
+	}
+	if out := send(); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	calls := r.up.Calls()
+	first, second := calls[0], calls[1]
+	line := gjson.GetBytes(first.Body, "system.0.text").String()
+	if !strings.HasPrefix(line, "x-anthropic-billing-header:") || strings.Contains(string(first.Body), "cc_version=2.1.1") || !strings.Contains(line, "cc_entrypoint=cli;") {
+		t.Fatalf("the client's billing line was not rebuilt: %s", first.Body)
+	}
+	if gjson.GetBytes(first.Body, "system.1.text").String() != "You are Claude Code." || gjson.GetBytes(first.Body, "tools").Exists() {
+		t.Fatalf("a native request must keep its system and its tools: %s", first.Body)
+	}
+	uid1, uid2 := gjson.GetBytes(first.Body, "metadata.user_id").String(), gjson.GetBytes(second.Body, "metadata.user_id").String()
+	if uid1 == "" || uid1 != uid2 || strings.Contains(uid1, "theirs") || gjson.Get(uid1, "session_id").String() != sess {
+		t.Fatalf("the identity changed with the token or kept the client's: %s | %s", uid1, uid2)
+	}
+	if first.Header.Get("X-Client-Request-Id") != "req-1" || first.Header.Get("X-Claude-Code-Agent-Id") != "agent-1" {
+		t.Fatalf("a confirmed client's request ids must pass: %v", first.Header)
+	}
+}
+
+func TestARequestIDFromAnUnconfirmedClientDoesNotPass(t *testing.T) {
 	r := newRig(t, tests.Reply{ContentType: "application/json", Body: claudeMsg})
 	r.token("sub", "a@x.test", oauthToken, "")
-	const line = "x-anthropic-billing-header: cc_version=2.1.322.abc; cc_entrypoint=sdk-cli; cch=12345;"
-	body := `{"model":"sub/claude-x","max_tokens":50,"system":[{"type":"text","text":"` + line + `"},{"type":"text","text":"You are Claude Code."}],"messages":[{"role":"user","content":"hi"}]}`
-	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
-	in := Input{Path: "/v1/messages", Body: []byte(body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r", Header: PickHeaders(http.Header{"User-Agent": {"claude-cli/2.1.0 (external, cli)"}})}
-	if out := r.p.Handle(context.Background(), in, open); out.Status != 200 {
+	h := PickHeaders(http.Header{"User-Agent": {"my-sdk/1"}, "X-Client-Request-Id": {"req-1"}, "X-Claude-Code-Agent-Id": {"agent-1"}})
+	if out, _ := r.subCall(h, subBody); out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
 	call := r.up.Calls()[0]
-	if got := gjson.GetBytes(call.Body, "system.0.text").String(); got != line {
-		t.Fatalf("the client's billing line was lost: %s", call.Body)
+	if call.Header.Get("X-Client-Request-Id") != "" || call.Header.Get("X-Claude-Code-Agent-Id") != "" {
+		t.Fatalf("%v", call.Header)
 	}
-	if got := gjson.GetBytes(call.Body, "system.1.text").String(); got != "You are Claude Code." {
-		t.Fatalf("the conversation system changed: %s", call.Body)
+}
+
+func TestAnotherBaseNeverGetsTheFingerprint(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "application/json", Body: claudeMsg})
+	r.p.d.Official = func(string) bool { return false }
+	r.token("sub", "a@x.test", oauthToken, "")
+	if out, _ := r.do2(toolsBody); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
 	}
-	if gjson.GetBytes(call.Body, "metadata").Exists() || gjson.GetBytes(call.Body, "tools").Exists() {
-		t.Fatalf("a native request was disguised: %s", call.Body)
+	call := r.up.Calls()[0]
+	if strings.Contains(string(call.Body), "x-anthropic-billing-header") || gjson.GetBytes(call.Body, "metadata").Exists() {
+		t.Fatalf("a mimic host got the fingerprint: %s", call.Body)
+	}
+	if gjson.GetBytes(call.Body, "tools.0.name").String() != "read_file_ide" {
+		t.Fatalf("the tools are still cloaked: %s", call.Body)
 	}
 }
 
@@ -377,7 +483,7 @@ func TestAPassthroughStreamIsForwardedUntouchedWhenNothingWasRenamed(t *testing.
 }
 
 func TestEachAttemptRebuildsTheDisguiseSoNoMapCrossesAccounts(t *testing.T) {
-	r := newRig(t, tests.Reply{Status: 429, Body: `{"error":{"message":"rate limit"}}`}, tests.Reply{ContentType: "application/json", Body: claudeToolUse})
+	r := newRig(t, tests.Reply{Status: 429, Body: `{"error":{"message":"limit"}}`, Header: map[string]string{"anthropic-ratelimit-unified-5h-status": "rejected"}}, tests.Reply{ContentType: "application/json", Body: claudeToolUse})
 	r.token("sub", "a@x.test", oauthToken+"-1", "")
 	r.token("sub", "b@x.test", oauthToken+"-2", "")
 	out, _ := r.do2(toolsBody)
@@ -482,5 +588,137 @@ func TestEveryBypassSwitchSurvivesPickHeaders(t *testing.T) {
 	}
 	if got.Get("Cookie") != "" {
 		t.Error("a header the pipeline does not read was kept")
+	}
+}
+
+func TestOnlyTheProvidersOwnHostIsOfficial(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://api.anthropic.com/v1/messages?beta=true": true,
+		"https://api.anthropic.com:443/v1/messages":       true,
+		"http://api.anthropic.com/v1/messages":            false,
+		"https://api.anthropic.com:8443/v1/messages":      false,
+		"https://api.anthropic.com.evil.test/v1/messages": false,
+		"https://evil.test/api.anthropic.com":             false,
+		"https://user@api.anthropic.com.evil.test/":       false,
+		"https://127.0.0.1:9/v1/messages":                 false,
+		"":                                                false,
+		"://bad":                                          false,
+	} {
+		if got := officialAnthropic(raw); got != want {
+			t.Errorf("officialAnthropic(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func (r *rig) lockedUntil(id string) time.Time {
+	r.t.Helper()
+	c, ok, err := r.st.Connections().Get(context.Background(), id)
+	if err != nil || !ok {
+		r.t.Fatalf("connection %s: %v %v", id, ok, err)
+	}
+	var latest time.Time
+	for k, v := range gjson.Parse(c.Data).Map() {
+		if !strings.HasPrefix(k, "modelLock_") || v.Type != gjson.String {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339Nano, v.String()); err == nil && at.After(latest) {
+			latest = at
+		}
+	}
+	return latest
+}
+
+func TestAClaudeQuotaRejectionLocksTheAccountForItsWindowAndAnotherAnswers(t *testing.T) {
+	reset := time.Now().Add(72 * time.Hour).Unix()
+	r := newRig(t,
+		tests.Reply{Status: 429, ContentType: "application/json", Body: `{"error":{"message":"limit"}}`, Header: map[string]string{
+			"anthropic-ratelimit-unified-7d-status": "rejected", "anthropic-ratelimit-unified-7d-reset": strconv.FormatInt(reset, 10),
+		}},
+		tests.Reply{ContentType: "application/json", Body: claudeMsg})
+	one := r.token("sub", "a@x.test", oauthToken+"-1", "")
+	r.token("sub", "b@x.test", oauthToken+"-2", "")
+	if out, _ := r.do2(subBody); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	got := r.lockedUntil(one.ID)
+	if want := time.Unix(reset, 0); got.Before(want.Add(-time.Minute)) || got.After(want.Add(time.Minute)) {
+		t.Fatalf("locked until %v, want the 7d reset %v (not the 30 minute cap)", got, want)
+	}
+}
+
+func TestAClaudeQuotaRejectionLocksEveryModelOfTheAccount(t *testing.T) {
+	reset := time.Now().Add(72 * time.Hour).Unix()
+	r := newRig(t,
+		tests.Reply{Status: 429, ContentType: "application/json", Body: `{"error":{"message":"limit"}}`, Header: map[string]string{
+			"anthropic-ratelimit-unified-7d-status": "rejected", "anthropic-ratelimit-unified-7d-reset": strconv.FormatInt(reset, 10),
+		}})
+	one := r.token("sub", "a@x.test", oauthToken, "")
+	r.do2(subBody)
+	c, _, _ := r.st.Connections().Get(context.Background(), one.ID)
+	if !gjson.Get(c.Data, "modelLock___all").Exists() {
+		t.Fatalf("the lock covers one model only: %s", c.Data)
+	}
+}
+
+func TestAClaudeNetworkFailureTriesTheNextAccountAndLocksNone(t *testing.T) {
+	// The executor tries a dropped call again in place, so the first account has
+	// to drop through every repeat before the loop moves on.
+	const drops = 5
+	steps := make([]tests.Reply, 0, drops+1)
+	for range drops {
+		steps = append(steps, tests.Reply{Abort: true})
+	}
+	r := newRig(t, append(steps,
+		tests.Reply{ContentType: "application/json", Body: claudeMsg})...)
+	one := r.token("sub", "a@x.test", oauthToken+"-1", "")
+	r.token("sub", "b@x.test", oauthToken+"-2", "")
+	out, _ := r.do2(subBody)
+	if out.Status != 200 {
+		t.Fatalf("a reset on one login ended the request: %d %s", out.Status, out.Body)
+	}
+	if !r.lockedUntil(one.ID).IsZero() {
+		t.Fatalf("a network failure locked the account until %v", r.lockedUntil(one.ID))
+	}
+	calls := r.up.Calls()
+	if last := calls[len(calls)-1]; last.Header.Get("Authorization") != "Bearer "+oauthToken+"-2" {
+		t.Fatalf("the answer did not come from the second account: %d calls", len(calls))
+	}
+}
+
+func TestAClaudeRefusalOfOneRequestLocksNoAccount(t *testing.T) {
+	r := newRig(t, tests.Reply{Status: 429, ContentType: "application/json", Body: `{"error":{"message":"fast request rejected: credits are required"}}`})
+	one := r.token("sub", "a@x.test", oauthToken, "")
+	out, _ := r.do2(subBody)
+	if out.Status != 429 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if !r.lockedUntil(one.ID).IsZero() {
+		t.Fatalf("a refused request locked the account until %v", r.lockedUntil(one.ID))
+	}
+}
+
+func TestOneWalkOfTheBodyFindsEveryFactTheBetaListReads(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want bodyFacts
+	}{
+		"nothing": {`{"messages":[{"role":"user","content":"hi"}]}`, bodyFacts{}},
+		"a system turn after the first user turn": {`{"messages":[{"role":"user","content":"a"},{"role":"system","content":"b"}]}`, bodyFacts{midSystem: true}},
+		"a system turn before any user turn":      {`{"messages":[{"role":"system","content":"b"},{"role":"user","content":"a"}]}`, bodyFacts{}},
+		"output_config on a message":              {`{"messages":[{"role":"user","content":"a","output_config":{}}]}`, bodyFacts{outputConfig: true}},
+		"clear_at on a message":                   {`{"messages":[{"role":"user","content":"a","clear_at":5}]}`, bodyFacts{clearAt: true}},
+		"clear_at on a block":                     {`{"messages":[{"role":"user","content":[{"type":"text","clear_at":1}]}]}`, bodyFacts{clearAt: true}},
+		"a null clear_at on a block":              {`{"messages":[{"role":"user","content":[{"type":"text","clear_at":null}]}]}`, bodyFacts{}},
+		"a null clear_at on a message":            {`{"messages":[{"role":"user","content":"a","clear_at":null}]}`, bodyFacts{}},
+		"a five minute ttl on a content block":    {`{"messages":[{"role":"user","content":[{"cache_control":{"ttl":"5m"}}]}]}`, bodyFacts{}},
+		"an hour ttl on a system block":           {`{"system":[{"cache_control":{"ttl":"1h"}}],"messages":[]}`, bodyFacts{hourTTL: true}},
+		"an hour ttl on a tool":                   {`{"tools":[{"cache_control":{"ttl":"1h"}}],"messages":[]}`, bodyFacts{hourTTL: true}},
+		"an hour ttl on a content block":          {`{"messages":[{"role":"user","content":[{"cache_control":{"ttl":"1h"}}]}]}`, bodyFacts{hourTTL: true}},
+		"a five minute ttl":                       {`{"system":[{"cache_control":{"ttl":"5m"}}],"messages":[]}`, bodyFacts{}},
+		"a string system prompt":                  {`{"system":"be brief","messages":[]}`, bodyFacts{}},
+	} {
+		if got := readBody([]byte(tc.body)); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
+		}
 	}
 }

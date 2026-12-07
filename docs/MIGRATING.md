@@ -230,6 +230,8 @@ Then:
 4. Keep `API_KEY_SECRET`, `MACHINE_ID_SALT` and `JWT_SECRET` set to the same values 9Router used before.
 5. Start 9Router and check a key and a provider.
 
+A skill this router does not ship (`commit-lint`, `hermes-toolkit`, …) has had its stored switch removed by the start-up cleanup, so 9Router reads that skill's own default after the switch back.
+
 A host outside UTC stores timestamps with an offset, which 9Router reads through `new Date()` but sorts as text. Convert them back first: start Router-LLM once with `TZ=UTC`, which rewrites every row to the `Z` form and takes one more `local-timestamps-*` backup, then export.
 
 The copy holds plain credentials: delete `~/rllmx-export` once 9Router works.

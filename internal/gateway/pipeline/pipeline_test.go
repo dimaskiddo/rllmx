@@ -152,7 +152,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 		`"oauth":{"flow":"code-pkce","authorizeUrl":"https://a.example/authorize","tokenUrl":"https://a.example/token","scope":"s","redirect":"local","exchange":"json",` +
 		`"refresh":{"encoding":"json","leadSeconds":300},"disguise":true,"urlSuffix":"?beta=true",` +
 		`"identity":{"User-Agent":"claude-cli/9.9.9 (external, sdk-cli)","X-App":"cli"},` +
-		`"beta":{"base":["base-a","oauth-x","redact-y"],"heavy":["heavy-1"],"heavyPrefixes":["claude-opus","claude-sonnet"],"summary":"redact-y"},` +
+		`"beta":{"base":["base-a","redact-y"]},` +
 		`"session":{"name":"x-claude-code-session-id"}},"models":[{"id":"claude-x"},{"id":"claude-opus-5"}]}`
 	subx := `{"id":"subx","category":"oauth","display":{"name":"X"},"transport":{"baseUrl":"` + up.URL + `/v1/chat/completions","format":"openai"},` +
 		`"oauth":{"flow":"code-pkce","authorizeUrl":"https://a.example/authorize","tokenUrl":"https://a.example/token","scope":"s","redirect":"local","exchange":"json",` +
@@ -273,6 +273,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 		Reporter: rep,
 		Executor: mux.New(&executor.Default{Client: http.DefaultClient, Sleep: instant}, mux.Options{}),
 		Targets:  targets{},
+		Official: func(string) bool { return true },
 		Nodes:    st.Nodes(), Registry: reg, Caps: caps, Prices: table, Usage: rows, Health: hlt, Inflight: flg,
 		Timers: stream.Timers{FirstChunk: 300 * time.Millisecond, Stall: 300 * time.Millisecond, UsageWait: 50 * time.Millisecond},
 		Peek:   time.Minute,

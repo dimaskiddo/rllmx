@@ -79,7 +79,7 @@ DDL follows the reference (`src/lib/db/schema.js`, pinned in `PARITY.md`). Every
 | `providerConnections.data` | `displayName`, `accessToken`, `refreshToken`, `idToken`, `apiKey`, `expiresAt`, `expiresIn`, `lastRefreshAt`, `projectId`, `testStatus`, `lastError`, `errorCode`, `lastErrorAt`, `backoffLevel`, `lastUsedAt`, `consecutiveUseCount`, dynamic `modelLock_<model>`, `providerSpecificData` (copilot token, base URL, API type, account id, device id, enabled models, assigned model,.) · the five per-connection proxy keys are removed by the import and by the start of a database that carries them (design 14, D214) |
 | `providerNodes.data` | prefix, base URL, API type |
 | `combos.models` | JSON array |
-| `kv` scopes | `modelAliases`, `customModels` (key `providerAlias\|id\|type`; a flag missing from its `caps` is undeclared, not off, and a learned vision flag is written here with `sjson` so the row's other fields survive), `mitmAlias`, `pricing`, `disabledModels`. Go-only scopes use the prefix `rllm`: `rllmKeyLimits` (key = API key id), `rllmAuth/sessionEpoch`, `rllmCrypto/check` |
+| `kv` scopes | `modelAliases`, `customModels` (key `providerAlias\|id\|type`; a flag missing from its `caps` is undeclared, not off, and a learned vision flag is written here with `sjson` so the row's other fields survive), `mitmAlias`, `pricing`, `disabledModels`. Go-only scopes use the prefix `rllm`: `rllmKeyLimits` (key = API key id), `rllmSkillKeys` (key = skill id, value = the settings keys it owned), `rllmAuth/sessionEpoch`, `rllmCrypto/check` |
 
 ### Row Editing
 
@@ -237,6 +237,7 @@ There is no `migrate:*`, `db:wipe` or `db:seed` command: the schema arrives thro
 | `modelLock_<model>` fields | `src/sse/services/auth.js` | done (written and cleared by `internal/store/repository`, read by `internal/gateway/account`) |
 | `kv` scope `rllmResponseCache` (per-key response-cache flag) | none | done: `KVRepo.ResponseCacheEnabled` reads it, the key API writes it, and a key's delete removes it |
 | `kv` scope `rllmKeyLimits` (a key's budget) | none | done: `quota.Limits` reads, writes and deletes it; the key API sets it |
+| `kv` scope `rllmSkillKeys` (the settings keys each skill owned) | none | done: the start-up skills cleanup reads it, records each installed skill's keys and drops a removed id (divergence 492, design doc 11) |
 | `kv` scopes and key formats | `src/lib/db/repos/*` | done (the four shared scopes; Go-only scopes arrive with their step) |
 | API key, machine id, JWT and bcrypt formats | `src/shared/utils/apiKey.js`, `machineId.js`, `src/lib/auth/dashboardSession.js` | done (`internal/access/identity` golden vectors, `internal/access/auth` `iss`, `method`, `pv`) |
 | `proxyPools`, `proxyPoolFitness` tables | `schema.js`, extended `proxyPoolFitnessRepo.js` | out (not created, read or dropped; left alone if present, divergences 202, 214) |
@@ -293,7 +294,7 @@ One row per lesson; the decision is what the code does because of it.
 | Finding | Decision |
 |---|---|
 | The framework migrator never reran a recorded migration, so a dropped column stayed missing until `repair`. | One additive plan applies the same idempotent DDL; the migrator and its table are gone. |
-| A database written before the memory skill was removed may hold `hermes-toolkitEnabled`, `hermes-toolkitRoutingMode` and `hermes-toolkit_char_limit`. | Nothing reads them and nothing deletes them; an import from 9router skips them. |
+| A database written before the memory skill was removed may hold `hermes-toolkitEnabled`, `hermes-toolkitRoutingMode` and `hermes-toolkit_char_limit`. | Removed at the next start by the skills cleanup (divergence 492 in design doc 11); an import from 9router skips them. |
 | An earlier column reader scanned the primary-key position into a bool and failed on `kv`'s two-column key. | `sqldb.Columns` reads `pragma_table_info` / `information_schema.columns` instead. |
 | The framework migrator logs a migration once and never re-runs it. | `Store.Migrate` repairs a dropped index or column from its own plan. |
 | The framework's database provider registered its own destructive commands with a bare `artisan.Register`, outside any filter. | The framework is gone: the only commands are the table in `internal/bootstrap/commands.go`. |

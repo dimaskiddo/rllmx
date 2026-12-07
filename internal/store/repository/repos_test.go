@@ -771,3 +771,46 @@ func TestKVResponseCacheKeysReadsEveryKeyOnceWithTheSameRule(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestSettingsDeleteRemovesOnlyTheNamedKeys(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	if err := s.Settings().Patch(ctx, map[string]string{"alpha": `{"x":1}`, "goneEnabled": `true`, "gone_level": `"x"`, "keep": `"me"`}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Settings().Get(ctx)
+
+	removed, err := s.Settings().Delete(ctx, []string{"goneEnabled", "gone_level", "absent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(removed, ",") != "goneEnabled,gone_level" {
+		t.Fatalf("removed %v", removed)
+	}
+	doc, _ := s.Settings().Get(ctx)
+	if doc.Has("goneEnabled") || doc.Has("gone_level") {
+		t.Fatalf("a named key stayed: %s", doc.String())
+	}
+	if v, _ := doc.GetRaw("alpha"); v != `{"x":1}` {
+		t.Fatalf("alpha changed: %s", doc.String())
+	}
+	if v, _ := doc.GetRaw("keep"); v != `"me"` {
+		t.Fatalf("keep changed: %s", doc.String())
+	}
+
+	mid, _ := s.Settings().Get(ctx)
+	again, err := s.Settings().Delete(ctx, []string{"absent"})
+	if err != nil || len(again) != 0 {
+		t.Fatalf("a delete of nothing = %v %v", again, err)
+	}
+	after, _ := s.Settings().Get(ctx)
+	if mid.String() != after.String() {
+		t.Fatal("a row with nothing to remove was rewritten")
+	}
+	if before.String() == mid.String() {
+		t.Fatal("the named keys were not written")
+	}
+	if _, err := s.Settings().Delete(ctx, []string{"password"}); !errors.Is(err, ErrProtectedSetting) {
+		t.Fatalf("err %v, want ErrProtectedSetting", err)
+	}
+}

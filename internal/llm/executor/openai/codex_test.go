@@ -406,3 +406,78 @@ func TestNoKeyIsRefusedBeforeAnything(t *testing.T) {
 		t.Fatalf("err %v, %d calls", err, len(up.Calls()))
 	}
 }
+
+func TestARateLimitInsideTheStreamIsARefusalBeforeAnyOutput(t *testing.T) {
+	for name, body := range map[string]string{
+		"rate limit error":    "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"slow down\"}}\n\n",
+		"rate limit exceeded": "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\"}}}\n\n",
+	} {
+		up := tests.NewUpstream(t, sse(body))
+		var w []time.Duration
+		resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", nil)
+		if err != nil || resp.Status != http.StatusServiceUnavailable {
+			t.Errorf("%s: %d %v", name, resp.Status, err)
+		}
+	}
+	// Real output before an error commits the stream: nothing is retried.
+	up := tests.NewUpstream(t, sse(okStream+`event: error`+"\n"+`data: {"error":{"type":"rate_limit_error"}}`+"\n\n"))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", nil)
+	if err != nil || resp.Status != http.StatusOK || len(up.Calls()) != 1 {
+		t.Fatalf("%d %v after %d calls", resp.Status, err, len(up.Calls()))
+	}
+}
+
+func TestARefusalBeforeOutputRotatesToAnotherAccountWhenThereIsOne(t *testing.T) {
+	up := tests.NewUpstream(t, sse(busyBody))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", func(r *executor.Request) { r.MoreAccounts = true })
+	if err != nil || resp.Status != http.StatusServiceUnavailable || len(up.Calls()) != 1 {
+		t.Fatalf("%d %v after %d calls; a busy answer with another account must not be retried here", resp.Status, err, len(up.Calls()))
+	}
+	// With no other account the same answer is retried in place.
+	up = tests.NewUpstream(t, sse(busyBody), sse(busyBody), sse(busyBody), sse(busyBody))
+	_, _ = runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", nil)
+	if n := len(up.Calls()); n < 2 {
+		t.Fatalf("a busy answer with no other account was not retried: %d calls", n)
+	}
+}
+
+func TestOneAccountReleasesTheFirstFrameAtOnce(t *testing.T) {
+	// Sixteen handshake frames with no output: the eager path must not wait for
+	// the bound, so a response arrives as soon as the first frame does.
+	var hs strings.Builder
+	for range 4 {
+		hs.WriteString("event: response.in_progress\ndata: {\"type\":\"response.in_progress\"}\n\n")
+	}
+	hs.WriteString("event: response.output_text.delta\ndata: {\"delta\":\"hi\"}\n\n")
+	up := tests.NewUpstream(t, sse(hs.String()))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", func(r *executor.Request) { r.MoreAccounts = false })
+	if err != nil || resp.Status != http.StatusOK {
+		t.Fatalf("%d %v", resp.Status, err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(got), "response.output_text.delta") {
+		t.Fatalf("the stream lost its output: %q", got)
+	}
+}
+
+func TestTheBootstrapWindowIsBounded(t *testing.T) {
+	var hs strings.Builder
+	for range maxBootstrapFrames + 4 {
+		hs.WriteString("event: response.in_progress\ndata: {\"type\":\"response.in_progress\"}\n\n")
+	}
+	up := tests.NewUpstream(t, sse(hs.String()))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", func(r *executor.Request) { r.MoreAccounts = true })
+	if err != nil || resp.Status != http.StatusOK {
+		t.Fatalf("%d %v", resp.Status, err)
+	}
+	// Every frame is replayed however many arrived in one read: holding must never
+	// cost the client a byte.
+	got, _ := io.ReadAll(resp.Body)
+	if n := strings.Count(string(got), "event: response.in_progress"); n != maxBootstrapFrames+4 {
+		t.Fatalf("the committed stream kept %d of %d frames", n, maxBootstrapFrames+4)
+	}
+}

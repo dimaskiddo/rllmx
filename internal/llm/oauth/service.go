@@ -25,6 +25,9 @@ var (
 	// ErrPublicBase means the login's redirect is the gateway's public address and
 	// none is known.
 	ErrPublicBase = errors.New("oauth: the login needs APP_URL to build its redirect")
+	// ErrNoReconnect means the provider's login cannot refresh an existing
+	// account in place; the account is replaced by a new login instead.
+	ErrNoReconnect = errors.New("oauth: this provider's login cannot refresh an account in place")
 )
 
 // Failure codes a finished login can end with. They are fixed words, never
@@ -44,6 +47,9 @@ func (f *Failure) Error() string { return "oauth: the login failed: " + f.Code }
 // Accounts is where a finished login is stored.
 type Accounts interface {
 	Create(ctx context.Context, in repository.ConnInput, allowOverwrite *bool) (repository.Connection, error)
+	// Reconnect writes a fresh login onto an existing connection of the same
+	// provider.
+	Reconnect(ctx context.Context, id, provider string, fields map[string]string, psd string) error
 }
 
 // Service runs logins: Start opens one, Complete and Listened close it.
@@ -55,9 +61,12 @@ type Service struct {
 	Sessions     *Sessions
 	Tokens       *TokenClient
 	Accounts     func() Accounts
-	Listeners    *Listeners
-	Log          redactor.Log
-	Now          func() time.Time
+	// Reconnected, when set, is told which connection a login refreshed in place,
+	// so anything cached about the old account can be dropped.
+	Reconnected func(connID string)
+	Listeners   *Listeners
+	Log         redactor.Log
+	Now         func() time.Time
 	// Dialects are the provider-specific steps; the zero value takes the ones in
 	// DefaultDialects.
 	Dialects Dialects
@@ -99,6 +108,9 @@ type StartRequest struct {
 	// offers more than one: Kiro signs in through AWS SSO or through an identity
 	// provider, and only the second needs the user to choose which.
 	Variant string
+	// Reconnect names an existing connection this login refreshes in place: its
+	// tokens are written onto that row, which keeps its name, priority and place.
+	Reconnect string
 }
 
 // flowFor resolves the login of a request: the provider's own, or the one the
@@ -125,6 +137,9 @@ func (s *Service) Start(req StartRequest) (Started, error) {
 	f, err := s.flowFor(req.Provider, req.App)
 	if err != nil {
 		return Started{}, err
+	}
+	if req.Reconnect != "" && f.NoReconnect {
+		return Started{}, ErrNoReconnect
 	}
 	// A device login has no authorize URL; its own call starts it.
 	if f.Flow == upstream.FlowDevice {
@@ -169,7 +184,7 @@ func (s *Service) Start(req StartRequest) (Started, error) {
 			paste = true
 		}
 	}
-	state, err := s.Sessions.Put(Session{Provider: f.Provider, Redirect: redirect, Verifier: verifier, Port: port, Bind: req.Bind, App: req.App, Variant: req.Variant})
+	state, err := s.Sessions.Put(Session{Provider: f.Provider, Redirect: redirect, Verifier: verifier, Port: port, Bind: req.Bind, App: req.App, Variant: req.Variant, Reconnect: req.Reconnect})
 	if err != nil {
 		if port != 0 && s.Listeners != nil {
 			s.Listeners.Release(port)
@@ -228,7 +243,7 @@ func (s *Service) finish(ctx context.Context, state string, in Input, allow func
 		}
 		return "", s.end(state, sess, "", code)
 	}
-	id, err := s.store(ctx, f, tokens, "")
+	id, err := s.storeInto(ctx, f, tokens, "", sess.Reconnect)
 	if err != nil {
 		if s.Log != nil {
 			s.Log.Warnf("oauth: storing a login failed: %v", err)
@@ -252,10 +267,11 @@ func (s *Service) release(sess Session) {
 	}
 }
 
-// store runs the login's hook and writes the account. deviceID, when the login
-// made one, is kept in the account's provider data. A hook that fails ends the
-// login: nothing is stored.
-func (s *Service) store(ctx context.Context, f Flow, t Tokens, deviceID string) (string, error) {
+// storeInto runs the login's hook and writes the account. deviceID, when the
+// login made one, is kept in the account's provider data. A hook that fails ends
+// the login: nothing is stored. A reconnect names the connection to refresh in
+// place instead of creating one.
+func (s *Service) storeInto(ctx context.Context, f Flow, t Tokens, deviceID, reconnect string) (string, error) {
 	var acc Account
 	if h, ok := s.dials().Hooks[f.Hook]; ok {
 		var err error
@@ -263,11 +279,19 @@ func (s *Service) store(ctx context.Context, f Flow, t Tokens, deviceID string) 
 			return "", err
 		}
 	}
-	return s.Save(ctx, f, t, acc, deviceID)
+	return s.save(ctx, f, t, acc, reconnect, deviceID)
 }
 
 // save writes the account a login or a pasted token ends with.
 func (s *Service) Save(ctx context.Context, f Flow, t Tokens, acc Account, deviceID ...string) (string, error) {
+	return s.save(ctx, f, t, acc, "", deviceID...)
+}
+
+// save is Save with a connection to write onto instead of creating one. A
+// reconnect keeps the row's name, priority and place, and the fields it does not
+// name, merges the login's provider data over what the row holds, and marks the
+// row active, which clears its error and locks.
+func (s *Service) save(ctx context.Context, f Flow, t Tokens, acc Account, reconnect string, deviceID ...string) (string, error) {
 	accounts := s.Accounts()
 	if accounts == nil {
 		return "", ErrStorage
@@ -296,6 +320,15 @@ func (s *Service) Save(ctx context.Context, f Flow, t Tokens, acc Account, devic
 			psd = WithPSD(psd, "clientSecret", f.ClientSecret)
 		}
 		psd = WithPSD(psd, "authKind", "oauth")
+	}
+	if reconnect != "" {
+		if err := accounts.Reconnect(ctx, reconnect, f.Provider, fields, psd); err != nil {
+			return "", err
+		}
+		if s.Reconnected != nil {
+			s.Reconnected(reconnect)
+		}
+		return reconnect, nil
 	}
 	conn, err := accounts.Create(ctx, repository.ConnInput{
 		Provider: f.Provider, AuthType: "oauth", Email: acc.Email, Fields: fields, PSD: psd,

@@ -44,6 +44,10 @@ type Session struct {
 	App *App
 	// Variant is which of a provider's several logins this is.
 	Variant string
+	// Reconnect names the connection a finished login writes its tokens onto,
+	// instead of creating one. It is chosen when the login starts and never comes
+	// from the browser's answer.
+	Reconnect string
 }
 
 type phase int

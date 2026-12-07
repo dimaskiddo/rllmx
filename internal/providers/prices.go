@@ -9,8 +9,8 @@ import (
 )
 
 // ErrPricingOverrides says the operator's price overrides could not be read. The
-// table that comes with it holds the embedded rates and prices requests until
-// the overrides can be read.
+// table that comes with it holds the embedded and synced rates and prices
+// requests until the overrides can be read.
 var ErrPricingOverrides = errors.New("providers: the pricing overrides could not be read")
 
 // PriceSource builds the price table once. The pipeline prices a request with
@@ -56,12 +56,18 @@ func buildPrices(app *App, ctx context.Context) (*upstream.Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := store.KV().List(ctx, repository.ScopePricing)
+	return withOverrides(table.WithSynced(h.Capabilities.Overlay), func() (map[string]string, error) {
+		return store.KV().List(ctx, repository.ScopePricing)
+	}, app.Log.Warnf)
+}
+
+// withOverrides lays the operator's overrides over table. A failed read keeps
+// the table as it stands, so the synced rates still price requests.
+func withOverrides(table *upstream.Table, read func() (map[string]string, error), warn func(string, ...any)) (*upstream.Table, error) {
+	raw, err := read()
 	if err != nil {
-		app.Log.Warnf("pipeline: pricing overrides not read: %v", err)
+		warn("pipeline: pricing overrides not read: %v", err)
 		return table, ErrPricingOverrides
 	}
-	return table.WithOverrides(upstream.ParseOverrides(raw, func(format string, args ...any) {
-		app.Log.Warnf(format, args...)
-	})), nil
+	return table.WithOverrides(upstream.ParseOverrides(raw, warn)), nil
 }

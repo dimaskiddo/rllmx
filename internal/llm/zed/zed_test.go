@@ -42,12 +42,12 @@ func TestASignInMakesAnAddressAndReadsItsOwnAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("public key: %v", err)
 	}
-	enc, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, []byte("AT-123"), nil)
+	enc, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, []byte("zed-token-0123456789"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Decrypt(base64URL(enc))
-	if err != nil || got != "AT-123" {
+	if err != nil || got != "zed-token-0123456789" {
 		t.Fatalf("%q %v", got, err)
 	}
 }
@@ -65,7 +65,7 @@ func TestASignInRefusesWhatItCannotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, []byte("AT-123"), nil)
+	enc, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, []byte("zed-token-0123456789"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +80,11 @@ func TestASignInRefusesWhatItCannotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, own, []byte("AT-123"), nil)
+	mine, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, own, []byte("zed-token-0123456789"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Decrypt(base64.URLEncoding.EncodeToString(mine)); err != nil || got != "AT-123" {
+	if got, err := s.Decrypt(base64.URLEncoding.EncodeToString(mine)); err != nil || got != "zed-token-0123456789" {
 		t.Fatalf("padded: %q %v", got, err)
 	}
 }

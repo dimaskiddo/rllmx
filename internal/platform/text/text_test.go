@@ -258,3 +258,37 @@ func FuzzCompareVersions(f *testing.F) {
 		}
 	})
 }
+
+func TestIsUUIDChecksTheShapeAndNothingElse(t *testing.T) {
+	for s, want := range map[string]bool{
+		"0a1b2c3d-1111-4222-8333-444455556666":  true,
+		"0A1B2C3D-1111-4222-8333-444455556666":  true,
+		"":                                      false,
+		"0a1b2c3d111142228333444455556666":      false,
+		"0a1b2c3d-1111-4222-8333-44445555666g":  false,
+		"0a1b2c3d-1111-4222-8333-4444555566667": false,
+		"0a1b2c3d_1111-4222-8333-444455556666":  false,
+		"0a1b2c3d-1111-4222-8333-44445555666é":  false,
+	} {
+		if got := IsUUID(s); got != want {
+			t.Errorf("IsUUID(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+func TestContainsFoldFindsALowerCaseNeedleInAnyCase(t *testing.T) {
+	for _, c := range []struct {
+		s, sub string
+		want   bool
+	}{
+		{"Nothing to commit, working tree clean", "nothing to commit", true},
+		{"NOTHING TO COMMIT", "nothing to commit", true},
+		{"something to commit", "nothing to commit", false},
+		{"", "x", false},
+		{"X", "", true},
+	} {
+		if got := ContainsFold(c.s, c.sub); got != c.want {
+			t.Errorf("ContainsFold(%q, %q) = %v", c.s, c.sub, got)
+		}
+	}
+}

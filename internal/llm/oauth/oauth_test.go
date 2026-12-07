@@ -351,8 +351,16 @@ func TestCodexReadsTheAccountFromTheIDToken(t *testing.T) {
 }
 
 type fakeAccounts struct {
-	mu   sync.Mutex
-	made []repository.ConnInput
+	mu    sync.Mutex
+	made  []repository.ConnInput
+	recon *recon
+}
+
+// recon is a login written onto an existing connection.
+type recon struct {
+	id     string
+	fields map[string]string
+	psd    string
 }
 
 func (f *fakeAccounts) Create(_ context.Context, in repository.ConnInput, _ *bool) (repository.Connection, error) {
@@ -360,6 +368,13 @@ func (f *fakeAccounts) Create(_ context.Context, in repository.ConnInput, _ *boo
 	defer f.mu.Unlock()
 	f.made = append(f.made, in)
 	return repository.Connection{ID: "conn-" + string(rune('0'+len(f.made)))}, nil
+}
+
+func (f *fakeAccounts) Reconnect(_ context.Context, id, _ string, fields map[string]string, psd string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.recon = &recon{id: id, fields: fields, psd: psd}
+	return nil
 }
 
 func newService(t *testing.T, tokenURL string, hc *http.Client) (*oauth.Service, *fakeAccounts) {
@@ -391,7 +406,7 @@ func fakeRegistryPort(t *testing.T, tokenURL string, port int) *upstream.Registr
 	}
 	reg, err := upstream.Load(fstest.MapFS{
 		"data/claude.json": entry("claude", "claude", `"redirect":"local","exchange":"json","echoState":true,"refresh":{"encoding":"json","leadSeconds":14400}`),
-		"data/codex.json":  entry("codex", "openai-responses", `"redirect":"fixed","fixedPort":`+strconv.Itoa(port)+`,"callbackPath":"/auth/callback","exchange":"form","hook":"codex","refresh":{"encoding":"json","leadSeconds":600,"maxAgeSeconds":691200}`),
+		"data/codex.json":  entry("codex", "openai-responses", `"noReconnect":true,"redirect":"fixed","fixedPort":`+strconv.Itoa(port)+`,"callbackPath":"/auth/callback","exchange":"form","hook":"codex","refresh":{"encoding":"json","leadSeconds":600,"maxAgeSeconds":691200}`),
 		"data/openai.json": {Data: []byte(`{"id":"openai","category":"apikey","transport":{"baseUrl":"https://x.example/v1"},"models":[]}`)},
 	}, "data")
 	if err != nil {
@@ -533,4 +548,41 @@ func asFailure(err error, out **oauth.Failure) bool {
 // this machine.
 func startLogin(svc *oauth.Service, provider string, local bool) (oauth.Started, error) {
 	return svc.Start(oauth.StartRequest{Provider: provider, Bind: "bind", Local: local, RouterPort: 20128})
+}
+
+func TestAReconnectWritesTheFreshLoginOntoTheRowItNames(t *testing.T) {
+	var seen []string
+	srv, _ := tokenServer(t, 200, `{"access_token":"NEW-AT","refresh_token":"NEW-RT","expires_in":3600,"scope":"s"}`, &seen)
+	svc, accounts := newService(t, srv.URL, srv.Client())
+	started, err := svc.Start(oauth.StartRequest{Provider: "claude", Bind: "bind", Local: true, RouterPort: 20128, Reconnect: "conn-9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := svc.Complete(context.Background(), started.State, oauth.Input{Code: "CODE", State: started.State}, "bind")
+	if err != nil || id != "conn-9" {
+		t.Fatalf("%q %v", id, err)
+	}
+	accounts.mu.Lock()
+	defer accounts.mu.Unlock()
+	if len(accounts.made) != 0 {
+		t.Fatalf("a reconnect created a second row: %+v", accounts.made)
+	}
+	if accounts.recon == nil || accounts.recon.id != "conn-9" {
+		t.Fatalf("no reconnect: %+v", accounts.recon)
+	}
+	if f := accounts.recon.fields; f["accessToken"] != `"NEW-AT"` || f["refreshToken"] != `"NEW-RT"` || f["testStatus"] != `"active"` {
+		t.Fatalf("fields %+v", f)
+	}
+}
+
+// A provider whose login cannot refresh an account in place refuses the
+// reconnect before it calls anything, while a fresh login still starts.
+func TestAReconnectIsRefusedWhenTheProviderCannotRenewInPlace(t *testing.T) {
+	svc, _ := newService(t, "https://unused.invalid/token", http.DefaultClient)
+	if _, err := svc.Start(oauth.StartRequest{Provider: "codex", Bind: "bind", Local: true, RouterPort: 20128, Reconnect: "conn-9"}); err != oauth.ErrNoReconnect {
+		t.Fatalf("%v", err)
+	}
+	if _, err := svc.Start(oauth.StartRequest{Provider: "codex", Bind: "bind", Local: true, RouterPort: 20128}); err != nil {
+		t.Fatalf("a fresh login was refused: %v", err)
+	}
 }

@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimaskiddo/rllmx/internal/gateway/account"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota"
 	"github.com/dimaskiddo/rllmx/internal/server"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
@@ -147,10 +149,20 @@ func TestACodexCreditIsListedAndSpent(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 
+	// A lock left by the old deadline must go with the spent credit, or the
+	// account keeps being turned away although the window is open.
+	if _, err := r.m.st.Connections().LockFromLevel(context.Background(), codex.ID, "", 429, "limit", func(int) (time.Time, int, bool) {
+		return time.Now().Add(time.Hour), 0, true
+	}); err != nil {
+		t.Fatal(err)
+	}
 	f.consume = quota.ConsumeResult{Reset: true, Status: 200, WindowsReset: 1, RedeemRequestID: "r1"}
 	code, out, raw = r.m.call("POST", "/api/usage/"+codex.ID+"/codex-reset-credits", "", true)
 	if code != 200 || out["reset"] != true || out["windows_reset"] != float64(1) {
 		t.Fatalf("%d %s", code, raw)
+	}
+	if c, _, _ := r.m.st.Connections().Get(context.Background(), codex.ID); account.LockActive(c.Doc(), "", time.Now()) {
+		t.Fatalf("a spent credit left the lock in place: %s", c.Data)
 	}
 
 	f.consume = quota.ConsumeResult{Status: 400, Message: "bad"}
