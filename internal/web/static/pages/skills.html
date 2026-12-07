@@ -131,10 +131,6 @@
                             <option value="always" x-t="saver.always"></option>
                           </select>
                         </div>
-                        <div x-show="skill.routable !== true && skill.hook === 'system-prompt'">
-                          <label class="form-label" x-t="skills.routingMode"></label>
-                          <p class="rl-hint" x-text="label(skill.mode === 'always' ? 'skills.routingFixedAlways' : 'skills.routingFixedSmart')"></p>
-                        </div>
                       </div>
                     </div>
                     <div class="rl-list-actions">
@@ -177,18 +173,11 @@
 
         <div x-show="ruleHook() === 'system-prompt'">
           <label class="form-check form-switch rl-switch">
-            <input class="form-check-input" type="checkbox" role="switch" id="studio-routable" x-bind:checked="!studio || studio.routable === true" x-on:change="setRoutable($event)">
-            <span class="form-check-label" x-t="skills.studioRoutable"></span>
+            <input class="form-check-input" type="checkbox" role="switch" id="studio-always" x-bind:checked="!studio || studio.routing === 'always'" x-on:change="setRouting($event)">
+            <span class="form-check-label" x-t="skills.studioAlways"></span>
           </label>
-          <p class="rl-hint" x-t="skills.studioRoutableHint"></p>
-          <div x-show="!studio || studio.routable === true">
-            <label class="form-label" for="studio-routing" x-t="skills.studioRouting"></label>
-            <select class="form-select" id="studio-routing" x-on:change="setRouting($event)">
-              <option value="smart" x-bind:selected="!studio || studio.routing !== 'always'" x-t="saver.smart"></option>
-              <option value="always" x-bind:selected="studio && studio.routing === 'always'" x-t="saver.always"></option>
-            </select>
-          </div>
-          <div x-show="studio && studio.routable === true && studio.routing !== 'always'">
+          <p class="rl-hint" x-t="skills.studioAlwaysHint"></p>
+          <div x-show="studio && studio.routing !== 'always'">
             <label class="form-label" for="studio-triggers" x-t="skills.studioTriggers"></label>
             <input class="form-control" id="studio-triggers" type="text" x-bind:placeholder="label('skills.studioTermsHint')" x-bind:value="studio ? studio.triggers : ''" x-on:input="setStudioField('triggers', $event)">
             <label class="form-label" for="studio-keywords" x-t="skills.studioKeywords"></label>

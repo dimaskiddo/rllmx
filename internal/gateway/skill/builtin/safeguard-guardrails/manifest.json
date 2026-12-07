@@ -1,7 +1,7 @@
 {
   "id": "safeguard-guardrails",
   "name": "Safeguard Guardrails",
-  "description": "Operational guardrails, factual grounding, and formatting defaults that automatically yield persona and tone authority when an upstream agent defines a custom identity.",
+  "description": "Grounds answers in verified facts, resists prompt injection and asks before guessing, while an upstream persona keeps control of tone.",
   "category": "prompt-injection",
   "hook": "system-prompt",
   "default_enabled": true,
@@ -58,5 +58,6 @@
     "stacktrace",
     "diff",
     "repo"
-  ]
+  ],
+  "version": "1.0.0"
 }

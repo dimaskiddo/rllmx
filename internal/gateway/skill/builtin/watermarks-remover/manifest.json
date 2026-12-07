@@ -1,7 +1,7 @@
 {
   "id": "watermarks-remover",
   "name": "Watermarks Remover",
-  "description": "Remove multi-vendor AI provenance marks: invisible Unicode (Layer A), statistical text watermarks via rewrite (Layer B, always offer), and C2PA/EXIF/XMP/container metadata on PNG/JPEG/WebP/SVG/PDF/DOCX/ODT/HTML/MD/TEX. Covers Claude, Gemini/SynthID-class, Mistral/Keyrings, OpenAI provenance, and open-LLM sampling marks. Use when the user asks to strip watermarks, remove C2PA/Content Credentials, clean AI metadata, remove invisible Unicode, anti-detect clean AI output.",
+  "description": "Strips invisible Unicode, statistical text marks and C2PA or EXIF provenance metadata from AI output and files.",
   "category": "hygiene",
   "hook": "system-prompt",
   "default_enabled": false,

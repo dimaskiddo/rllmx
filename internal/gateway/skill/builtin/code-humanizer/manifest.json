@@ -1,7 +1,7 @@
 {
   "id": "code-humanizer",
   "name": "Code Humanizer",
-  "description": "Use when AI-written code needs structural cleanup or when implementing a change under a guard against AI coding slop — duplicated reimplementations of existing helpers, try-import fallbacks, broad exception swallowing, speculative abstraction layers, _v2 copies, dead \"for future use\" code, narrating comments — including requests to \"deslop\", \"remove AI slop\", \"humanize code\", review an AI-generated PR beyond tests passing, or prevent these patterns in the current change.",
+  "description": "Removes AI coding slop such as duplicated helpers, speculative abstractions and narrating comments without changing behavior.",
   "category": "writing",
   "hook": "system-prompt",
   "default_enabled": false,

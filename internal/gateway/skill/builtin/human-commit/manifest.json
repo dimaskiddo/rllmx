@@ -1,7 +1,7 @@
 {
   "id": "human-commit",
   "name": "Human Commit Message",
-  "description": "Write commit messages and PR descriptions the way an engineer does: a plain summary of what changed and why. Use this WHENEVER you write a git commit message, a PR or MR title and body, or a changelog entry. Emoji prefixes (✨ feat:, 🐛 fix:), gushing language (amazing new feature), restating the diff line by line, and padded multi-paragraph bodies for a one-line change are the tell that a model wrote it. Keep a short imperative subject, an optional body that explains the why and any non-obvious tradeoff, and nothing the diff already shows.",
+  "description": "Writes commit messages and PR descriptions the way an engineer does: a short imperative subject and the reason for the change.",
   "category": "workflow",
   "hook": "system-prompt",
   "default_enabled": false,

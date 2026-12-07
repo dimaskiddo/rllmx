@@ -4097,22 +4097,28 @@ func TestTheUsagePageNamesAFilteredAnswer(t *testing.T) {
 }
 
 // A routing select belongs to a skill whose mode may change: the list and the
-// Token Saver hide it for a fixed one, and the Studio sends the draft's own
-// value rather than a hard-coded request.
+// Token Saver hide it for a fixed one. The Studio keeps a skill changeable and
+// replaces its mode select with one switch, on meaning every request.
 func TestARoutingSelectShowsOnlyForARoutableSkill(t *testing.T) {
 	page := readWeb(t, "static/pages/skills.html")
 	if !strings.Contains(page, `x-show="skill.routable === true"`) {
 		t.Error("the skills row shows its routing select without asking whether the skill is routable")
 	}
-	if !strings.Contains(page, "skills.routingFixedAlways") {
-		t.Error("a fixed skill shows no mode")
+	if strings.Contains(page, "routingFixed") || strings.Contains(page, "studio-routing") {
+		t.Error("a fixed skill still shows its mode")
+	}
+	if !strings.Contains(page, `id="studio-always"`) {
+		t.Error("the studio has no apply-to-every-request switch")
 	}
 	saver := readWeb(t, "static/pages/token-saver.html")
 	if !strings.Contains(saver, "skill.enabled && skill.routable === true") {
 		t.Error("the token saver offers a mode for a fixed skill")
 	}
 	js := readWeb(t, "static/js/pages/skills-studio.js")
-	if !strings.Contains(js, "body.routable = s.routable === true") {
-		t.Error("the studio sends a routable value the operator never sees")
+	if !strings.Contains(js, "body.routable = true") {
+		t.Error("the studio pins a skill the list should be able to change")
+	}
+	if !strings.Contains(js, `routing: "always"`) || strings.Contains(js, "setRoutable") {
+		t.Error("the studio does not start on every request")
 	}
 }

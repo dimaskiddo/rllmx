@@ -1,7 +1,7 @@
 {
   "id": "prose-humanizer",
   "name": "Human Handwritten & Anti-Slop",
-  "description": "Natural human phrasing, zero AI slop, clean code and verified functional solutions",
+  "description": "Keeps answers in natural human phrasing, free of AI writing patterns, without changing any fact.",
   "category": "writing",
   "hook": "system-prompt",
   "default_enabled": true,
