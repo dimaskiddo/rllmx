@@ -14,7 +14,7 @@ builds:
     flags:
       - -trimpath
       - -a
-      - -tags=nomsgpack,sonic
+      - -tags=nomsgpack
     goos:
       - darwin
       - linux

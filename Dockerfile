@@ -16,7 +16,7 @@ RUN go mod download \
         GOOS=linux \
         go build \
           -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
-          -trimpath -a -tags nomsgpack,sonic -o main ./cmd/rllmx
+          -trimpath -a -tags nomsgpack -o main ./cmd/rllmx
 
 RUN mkdir -p \
       /out/storage/app \

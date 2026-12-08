@@ -165,9 +165,9 @@ func TestPkgPackagesImportNothingOfTheProgram(t *testing.T) {
 	}
 }
 
-// The code has one JSON codec. A file may still import encoding/json only where
-// the standard library's decoder itself is load-bearing: token order, its own
-// error types, and the stored format's byte-exact writer.
+// The code has one JSON entry point, internal/platform/codec. A file may still
+// import encoding/json only where the decoder's own types are load-bearing:
+// token order, its own error types, and the stored format's byte-exact writer.
 var jsonHoldouts = map[string]bool{
 	"internal/gateway/pipeline/canonical.go": true,
 	"internal/llm/upstream/overlay_sync.go":  true,
@@ -185,17 +185,34 @@ func jsonImportIssues(name string, imports []string) []string {
 		switch {
 		case imp == "encoding/json" && !jsonHoldouts[name]:
 			out = append(out, name+" imports encoding/json; use internal/platform/codec")
-		case imp == "github.com/bytedance/sonic" && name != "internal/platform/codec/codec.go":
-			out = append(out, name+" imports sonic; only internal/platform/codec may")
+		case imp == "github.com/bytedance/sonic":
+			out = append(out, name+" imports sonic; it does not build on 32-bit targets, so nothing may")
 		}
 	}
 	return out
 }
 
-func TestOnlyTheCodecPackageImportsSonic(t *testing.T) {
+func TestJSONGoesThroughTheCodec(t *testing.T) {
 	for name, path := range goFiles(t) {
 		for _, issue := range jsonImportIssues(name, importsOf(t, path)) {
 			t.Error(issue)
+		}
+	}
+}
+
+// Gin's sonic file sits behind the sonic build tag, and sonic does not build on
+// 32-bit targets, so a build file that sets the tag breaks the 386 archives.
+func TestNoBuildPassesTheSonicTag(t *testing.T) {
+	flags := regexp.MustCompile(`(?m)(?:-tags[= ]\S*|BUILD_TAGS\s*:?=\s*\S*)`)
+	for _, name := range []string{"../Makefile", "../Dockerfile", "../.goreleaser.yml"} {
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, flag := range flags.FindAllString(string(body), -1) {
+			if slices.Contains(strings.FieldsFunc(flag, func(r rune) bool { return r == ',' || r == '=' || r == ' ' }), "sonic") {
+				t.Errorf("%s sets the sonic build tag: %s", strings.TrimPrefix(name, "../"), flag)
+			}
 		}
 	}
 }
@@ -208,7 +225,8 @@ func TestTheJSONRuleFiresAndKnowsItsExceptions(t *testing.T) {
 	}{
 		{"internal/x/a.go", []string{"encoding/json"}, true},
 		{"internal/gateway/pipeline/canonical.go", []string{"encoding/json"}, false},
-		{"internal/platform/codec/codec.go", []string{"encoding/json", "github.com/bytedance/sonic"}, false},
+		{"internal/platform/codec/codec.go", []string{"encoding/json"}, false},
+		{"internal/platform/codec/codec.go", []string{"github.com/bytedance/sonic"}, true},
 		{"internal/x/a.go", []string{"github.com/bytedance/sonic"}, true},
 		{"pkg/cosy/parts.go", []string{"encoding/json"}, false},
 		{"tests/login/login.go", []string{"encoding/json"}, false},

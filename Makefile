@@ -1,5 +1,5 @@
 BUILD_CGO_ENABLED  := 0
-BUILD_TAGS         := nomsgpack,sonic
+BUILD_TAGS         := nomsgpack
 SERVICE_NAME       := rllmx
 REBASE_URL         := "github.com/dimaskiddo/rllmx"
 COMMIT_MSG         := "update improvement"

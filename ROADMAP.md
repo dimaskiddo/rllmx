@@ -9,13 +9,12 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Area | Status |
 |---|---|
 | HTTP server, routing, guard, CORS, deadlines, body limits; Brotli and gzip, security headers, HTTP/2 on the plain listener | built |
-| Gin, `database/sql` (sqlx, modernc SQLite, lib/pq), go-redis, a `log/slog` handler with our redactor, cobra, godotenv, robfig/cron and go-playground/validator; no application framework; the tree is `cmd/`, `internal/` and `pkg/`; one typed `settings.Config` from the environment; one cobra file per command in `cmd/rllmx` over `internal/command` | built |
-| Configuration, redacting logs, scheduled upkeep (one nightly statistics pass per store, a vacuum only when free pages are worth it, no scheduled checkpoint, agent CLI versions and the Edge user agent refreshed) and timestamps stored in the server's zone | built |
+| Gin, `database/sql` (sqlx, modernc SQLite, lib/pq), go-redis, a `log/slog` handler with our redactor, cobra, godotenv, robfig/cron and go-playground/validator; no application framework; one typed `settings.Config` from the environment; one cobra file per command in `cmd/rllmx` over `internal/command` | built |
+| Configuration, redacting logs, scheduled upkeep (one nightly statistics pass per store, a vacuum only when free pages are worth it, agent CLI versions and the Edge user agent refreshed) and timestamps stored in the server's zone | built |
 | Password login, dashboard sessions, API keys, CAPTCHA (Turnstile or reCAPTCHA, remote callers only), OIDC and SAML SSO, key management, per-key model allow-lists and request/token/cost budgets | built |
-| Health, circuit breaker and model probes (per instance). `GET /api/health` is bare; `GET /health` adds version and commit unless `HTTP_HEALTH_BUILD_INFO` is off | built |
-| Post-quantum transport: TLS 1.3 with the hybrid `X25519MLKEM768` group wherever a peer supports it, opt-in outbound with `UPSTREAM_TLS_CURVE=pq`, and symmetric primitives already quantum-adequate | built |
-| Speed: one sonic codec behind `internal/platform/codec`, warm idle pools and one transport per provider header bound, `DB_MAX_OPEN_CONNS`, connection rows cached for one second, one budget read per request | built |
-| Outbound pacing per connection, so a burst is queued instead of reaching a provider as an anomaly | built |
+| Health, circuit breaker and model probes. `GET /api/health` is bare; `GET /health` adds version and commit unless `HTTP_HEALTH_BUILD_INFO` is off | built |
+| Post-quantum transport: TLS 1.3 with the hybrid `X25519MLKEM768` group wherever a peer supports it, opt-in outbound with `UPSTREAM_TLS_CURVE=pq` | built |
+| Speed: one JSON codec behind `internal/platform/codec` (`encoding/json` as the one entry point), warm idle pools, one transport per provider header bound, `DB_MAX_OPEN_CONNS`, connection rows cached for a second, one budget read per request, outbound pacing per connection | built |
 | Redis over TLS: a verified server certificate and name, a private CA, a client certificate pair, an ACL user | built |
 | Post-quantum release signing (ML-DSA); the standard library does not ship it, so it needs an approved module | planned |
 
@@ -25,9 +24,9 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 |---|---|
 | SQLite storage, migration and credential sealing; PostgreSQL storage | built |
 | Import from an existing 9router database (config and usage history) | built |
-| Usage rows, pricing and cost; usage dashboard routes (stats, chart, history, logs, providers, live feed), per-connection quota readings with refill routes, and the client connection list | built |
-| OpenMetrics `GET /metrics` (requests, tokens, cost, latency, in-flight, cache decisions, key and account info) behind a bearer token or Basic pair, with a Prometheus/Grafana guide and a starter dashboard | built |
-| OpenTelemetry tracing over OTLP/HTTP (`TRACE_*`), off by default: a span per stage, route names and timings only, never a key, prompt or body | built |
+| Usage rows, pricing and cost; dashboard routes (stats, chart, history, logs, providers, live feed), per-connection quota readings with refill routes, and the client connection list | built |
+| OpenMetrics `GET /metrics` behind a bearer token or Basic pair, with a Prometheus/Grafana guide and a starter dashboard | built |
+| OpenTelemetry tracing over OTLP/HTTP (`TRACE_*`), off by default: span names and timings only, never a key, prompt or body | built |
 
 ## Requests
 
@@ -38,11 +37,11 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Account selection, per-model locks, cooldown and backoff | built |
 | Format translation, streaming, usage and finish reasons; what a destination cannot carry is named in the route log, and strict mode refuses it with a 400 | built |
 | Executors for the shipped providers | built |
-| Combos and strategies (fallback, round-robin, smart, fusion), with capability badges and filtered adapter pickers; a member that fails before content moves the walk on; a nested combo runs its own strategy; the smart router asks the provider's choice endpoint; a failed attempt's tokens reach the one usage row | built |
+| Combos and strategies (fallback, round-robin, smart, fusion), with capability badges; a member that fails before content moves the walk on; a nested combo runs its own strategy; the smart router asks the provider's choice endpoint; a failed attempt's tokens reach the usage row | built |
 | Vision and audio adapter: a per-capability fallback pool tried when no target model can read the turn | built |
 | Response cache, with per-route/model rules (off, exact or similar), an unreadable list that serves nothing, and counters | built |
-| Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover with an invisible-character strip) | built |
-| Skills registry, local and catalog routers, catalog sync and one master switch; Skills Studio, declarative rule hooks, the session cache, a start-up cleanup of a removed skill's settings and the manifest default for a built-in a release adds | built |
+| Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover) | built |
+| Skills registry, local and catalog routers, catalog sync and one master switch; Skills Studio, rule hooks, the session cache, cleanup of a removed skill's settings at start and on delete, and the manifest default for a built-in a release adds | built |
 | Auto plan: the heuristic and smart classifier, the planning combo, the plan turn and the code-combo switch | built |
 
 ## Accounts
@@ -71,11 +70,11 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Dashboard pages: combos with auto-suggest, vision/audio adapters, usage with charts and a live topology, quota, console log, settings and single sign-on, pricing, skills Studio, auto plan, token savers | built |
 | About page: version and commit, an on-demand release check, a verified self-update (`rllmx upgrade` or the admin action), credits to 9Router and 9Router-Extended, and the MIT license | built |
 | Provider pages (list, detail, every login flow, custom endpoints, models, aliases, header overrides); provider and model catalog sync with 9router 0.5.128 | built |
-| Usage and quota pages: period-bounded, newest-first keyset log, breakdown grouped by API key, provider names in the chart and topology | built |
+| Usage and quota pages: period-bounded, newest-first keyset log, breakdown by API key, provider names in the chart and topology | built |
 | Skills cards are kill switches; the catalog router has its own switch; REA Allow is a built-in skill, off by default behind a warning; OpenCode Free needs no credential | built |
-| Quota readers for MiniMax Code, Xiaomi MiMo, Qoder and Codex; reset credits with their grant, expiry and an auto-ping runner; cookie and deepseek-web probes; four importers; suggested-model and Kilo free-model routes | built |
-| OpenDesign Go, DeepRelay and QwenCloud providers; Synthetic, DeepRelay and OpenDesign Go usage readers; a per-lane thinking shape and a per-provider thinking level; a Model Auto-Switcher that moves the rest of a task to a second model after its request limit | built |
-| Every request logs its route, its savers and skills, and its close; the console log is a live terminal with level colour, filter, copy and tail | built |
+| Quota readers for MiniMax Code, Xiaomi MiMo, Qoder and Codex; reset credits with their grant and auto-ping; cookie and deepseek-web probes; four importers; suggested-model and Kilo free-model routes | built |
+| OpenDesign Go, DeepRelay and QwenCloud providers; Synthetic, DeepRelay and OpenDesign Go usage readers; per-lane thinking shape and per-provider thinking level; a Model Auto-Switcher that moves a task to a second model after its request limit | built |
+| Every request logs its route, savers, skills and close; the console log is a live terminal with level colour, filter, copy and tail | built |
 | Web stack (Alpine.js, Tabler CSS, Lucide, Chart.js, Sortable.js: vendored, pinned and hash-checked) and the `/static` route | built |
 | Container image: one non-root user (uid 1000) owning only the data directory, the binary root-owned, and `make test-docker` on a bind mount | built |
 | Several instances on one PostgreSQL: account locks and rotation shared through the database, the login lock and SAML replay claim shared through Redis; every other piece of state is per instance | partial |

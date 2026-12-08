@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestBudgetReleasesWhatHasExpired(t *testing.T) {
 
 func TestANilBudgetAdmitsEverythingAndANegativeSizeIsRefused(t *testing.T) {
 	var none *Budget
-	if !none.Reserve(1<<40, time.Hour) {
+	if !none.Reserve(math.MaxInt, time.Hour) {
 		t.Fatal("a nil budget refused")
 	}
 	if (&Budget{MaxEntries: 1, MaxBytes: 10}).Reserve(-1, time.Minute) {
