@@ -67,9 +67,9 @@ func (d Draft) manifest(id string) (Manifest, []byte, []byte, error) {
 	if m.Hook == "" {
 		m.Hook = "system-prompt"
 	}
-	// A skill that cannot be routed runs on every request; a custom draft has no
-	// other fixed mode the operator could have chosen.
-	if !m.Routable {
+	// A pinned draft keeps the mode it names; one that names none runs on every
+	// request, the only other fixed mode.
+	if !m.Routable && m.RoutingMode == "" {
 		m.RoutingMode = "always"
 	}
 	if !studioHooks[m.Hook] {

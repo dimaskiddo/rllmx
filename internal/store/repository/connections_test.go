@@ -1349,7 +1349,7 @@ func TestAReconnectRefreshesTheRowInPlaceAndOnlyForItsOwnProvider(t *testing.T) 
 	}
 
 	fields := map[string]string{"accessToken": `"new"`, "refreshToken": `"new-rt"`, "testStatus": `"active"`}
-	if err := s.Connections().Reconnect(ctx, first.ID, "claude", fields, `{"region":"new","added":"x"}`); err != nil {
+	if err := s.Connections().Reconnect(ctx, first.ID, "claude", "", fields, `{"region":"new","added":"x"}`); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ := s.Connections().Get(ctx, first.ID)
@@ -1371,14 +1371,32 @@ func TestAReconnectRefreshesTheRowInPlaceAndOnlyForItsOwnProvider(t *testing.T) 
 		t.Fatal("another row of the provider changed")
 	}
 
-	if err := s.Connections().Reconnect(ctx, other.ID, "claude", fields, ""); !errors.Is(err, ErrNotFound) {
+	if err := s.Connections().Reconnect(ctx, other.ID, "claude", "", fields, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a login overwrote another provider's account: %v", err)
 	}
-	if err := s.Connections().Reconnect(ctx, "no-such-row", "claude", fields, ""); !errors.Is(err, ErrNotFound) {
+	if err := s.Connections().Reconnect(ctx, "no-such-row", "claude", "", fields, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an unknown row: %v", err)
 	}
 	if o, _, _ := s.Connections().Get(ctx, other.ID); o.Data != other.Data {
 		t.Fatal("a refused reconnect changed the row")
+	}
+}
+
+func TestAReconnectReplacesTheEmailOnlyWhenTheLoginNamesOne(t *testing.T) {
+	ctx := context.Background()
+	s := newMigrated(t)
+	c := mkConn(t, s, ConnInput{Provider: "gemini-cli", AuthType: "oauth", Email: "a@x.io", Fields: map[string]string{"accessToken": `"t"`}})
+	if err := s.Connections().Reconnect(ctx, c.ID, "gemini-cli", "b@x.io", map[string]string{"accessToken": `"n"`}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.Connections().Get(ctx, c.ID); got.Email != "b@x.io" {
+		t.Fatalf("the email stayed %q", got.Email)
+	}
+	if err := s.Connections().Reconnect(ctx, c.ID, "gemini-cli", "", map[string]string{"accessToken": `"m"`}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.Connections().Get(ctx, c.ID); got.Email != "b@x.io" {
+		t.Fatalf("an empty email blanked the row: %q", got.Email)
 	}
 }
 
@@ -1387,7 +1405,7 @@ func TestAReconnectNeverPutsATokenOnAnAPIKeyRow(t *testing.T) {
 	s := newMigrated(t)
 	key := mkConn(t, s, ConnInput{Provider: "claude", AuthType: "apikey", Name: "key", Fields: map[string]string{"apiKey": `"sk-1"`}})
 	fields := map[string]string{"accessToken": `"new"`}
-	if err := s.Connections().Reconnect(ctx, key.ID, "claude", fields, `{"region":"x"}`); !errors.Is(err, ErrNotFound) {
+	if err := s.Connections().Reconnect(ctx, key.ID, "claude", "", fields, `{"region":"x"}`); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an API-key row took a login: %v", err)
 	}
 	if got, _, _ := s.Connections().Get(ctx, key.ID); got.Data != key.Data {
@@ -1417,12 +1435,44 @@ func TestAProviderDataMergeStartsFreshOverANullOrNonObjectValue(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if err := s.Connections().Reconnect(ctx, c.ID, "claude", map[string]string{"accessToken": `"n"`}, `{"region":"new"}`); err != nil {
+		if err := s.Connections().Reconnect(ctx, c.ID, "claude", "", map[string]string{"accessToken": `"n"`}, `{"region":"new"}`); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		got, _, _ := s.Connections().Get(ctx, c.ID)
 		if r := gjson.Get(got.Data, "providerSpecificData.region").String(); r != "new" {
 			t.Errorf("%s: provider data is %s", name, gjson.Get(got.Data, "providerSpecificData").Raw)
 		}
+	}
+}
+
+func TestClearAllLocksDropsEveryLockAndAModelNamedStarDropsNone(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "x"})
+	now := time.Now()
+	mustLock(t, s, a.ID, "m1", now.Add(time.Hour), 429, "r", 1)
+	mustLock(t, s, a.ID, "*", now.Add(time.Hour), 429, "r", 1)
+
+	// A success on a model literally named "*" lifts only that model's own lock.
+	if err := s.Connections().ClearLocks(ctx, a.ID, "*", now, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := s.Connections().Get(ctx, a.ID)
+	if d := got.Doc(); d.IsNull("modelLock_m1") || !d.IsNull("modelLock_*") {
+		t.Fatalf("a success on a model named * cleared the wrong locks: %s", got.Data)
+	}
+
+	if err := s.Connections().ClearAllLocks(ctx, a.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = s.Connections().Get(ctx, a.ID)
+	if d := got.Doc(); !d.IsNull("modelLock_m1") {
+		t.Fatalf("ClearAllLocks left a lock: %s", got.Data)
+	}
+	if v, _ := got.Doc().GetString("testStatus"); v != "active" {
+		t.Fatalf("testStatus = %q", v)
+	}
+	if !ReservedModel("__all") || ReservedModel("__all2") || ReservedModel("*") {
+		t.Fatal("ReservedModel names the wrong ids")
 	}
 }

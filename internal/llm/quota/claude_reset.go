@@ -2,6 +2,8 @@ package quota
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/url"
@@ -69,7 +71,10 @@ func (r *Reader) ClaudeReset(ctx context.Context, conn repository.Connection, gr
 	return out, nil
 }
 
-// The cache keys of one connection's account lookup, each followed by its id.
+// The cache keys of one login's account lookup, each followed by the connection
+// id and a digest of the token the lookup used. A new token reads new keys, so a
+// reconnect can never be answered with the account it replaced, on this instance
+// or another.
 const (
 	accountUUIDKey  = "uuid:"
 	accountFreshKey = "fresh:"
@@ -95,37 +100,33 @@ func (r *Reader) ClaudeAccountUUID(ctx context.Context, connID, token string) st
 	if r == nil || r.Cache == nil || connID == "" || token == "" {
 		return ""
 	}
+	who := connID + ":" + tokenDigest(token)
 	known := func() string {
-		raw, _ := r.Cache.Get(cache.ClaudeAccount, accountUUIDKey+connID)
+		raw, _ := r.Cache.Get(cache.ClaudeAccount, accountUUIDKey+who)
 		return string(raw)
 	}
-	if _, wait := r.Cache.Get(cache.ClaudeAccount, accountRetryKey+connID); wait {
+	if _, wait := r.Cache.Get(cache.ClaudeAccount, accountRetryKey+who); wait {
 		return known()
 	}
-	raw, err := r.Cache.Load(ctx, cache.ClaudeAccount, accountFreshKey+connID, claudeAccountFresh, func(ctx context.Context) ([]byte, error) {
+	raw, err := r.Cache.Load(ctx, cache.ClaudeAccount, accountFreshKey+who, claudeAccountFresh, func(ctx context.Context) ([]byte, error) {
 		uuid, err := r.fetchClaudeAccount(ctx, token)
 		if err != nil {
 			return nil, err
 		}
-		r.Cache.Set(cache.ClaudeAccount, accountUUIDKey+connID, []byte(uuid), claudeAccountKeep)
+		r.Cache.Set(cache.ClaudeAccount, accountUUIDKey+who, []byte(uuid), claudeAccountKeep)
 		return []byte(uuid), nil
 	})
 	if err != nil {
-		r.Cache.Set(cache.ClaudeAccount, accountRetryKey+connID, []byte("1"), claudeAccountRetry)
+		r.Cache.Set(cache.ClaudeAccount, accountRetryKey+who, []byte("1"), claudeAccountRetry)
 		return known()
 	}
 	return string(raw)
 }
 
-// ForgetClaudeAccount drops what is known of a connection's account, so a login
-// in place to another account is not sent under the old uuid.
-func ForgetClaudeAccount(c *cache.Cache, connID string) {
-	if c == nil || connID == "" {
-		return
-	}
-	for _, key := range []string{accountUUIDKey, accountFreshKey, accountRetryKey} {
-		c.Delete(cache.ClaudeAccount, key+connID)
-	}
+// tokenDigest names a token in a cache key without keeping it there.
+func tokenDigest(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:8])
 }
 
 func (r *Reader) fetchClaudeAccount(ctx context.Context, token string) (string, error) {

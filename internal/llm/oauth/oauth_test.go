@@ -359,6 +359,7 @@ type fakeAccounts struct {
 // recon is a login written onto an existing connection.
 type recon struct {
 	id     string
+	email  string
 	fields map[string]string
 	psd    string
 }
@@ -370,10 +371,10 @@ func (f *fakeAccounts) Create(_ context.Context, in repository.ConnInput, _ *boo
 	return repository.Connection{ID: "conn-" + string(rune('0'+len(f.made)))}, nil
 }
 
-func (f *fakeAccounts) Reconnect(_ context.Context, id, _ string, fields map[string]string, psd string) error {
+func (f *fakeAccounts) Reconnect(_ context.Context, id, _, email string, fields map[string]string, psd string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.recon = &recon{id: id, fields: fields, psd: psd}
+	f.recon = &recon{id: id, email: email, fields: fields, psd: psd}
 	return nil
 }
 
@@ -572,6 +573,27 @@ func TestAReconnectWritesTheFreshLoginOntoTheRowItNames(t *testing.T) {
 	}
 	if f := accounts.recon.fields; f["accessToken"] != `"NEW-AT"` || f["refreshToken"] != `"NEW-RT"` || f["testStatus"] != `"active"` {
 		t.Fatalf("fields %+v", f)
+	}
+}
+
+func TestAReconnectCarriesTheEmailTheLoginReports(t *testing.T) {
+	var seen []string
+	srv, _ := tokenServer(t, 200, `{"access_token":"AT","refresh_token":"RT","expires_in":3600}`, &seen)
+	svc, accounts := newService(t, srv.URL, srv.Client())
+	svc.Dialects.Hooks[""] = func(context.Context, *oauth.TokenClient, oauth.Flow, oauth.Tokens, map[string]string) (oauth.Account, error) {
+		return oauth.Account{Email: "b@x.test"}, nil
+	}
+	started, err := svc.Start(oauth.StartRequest{Provider: "claude", Bind: "bind", Local: true, RouterPort: 20128, Reconnect: "conn-9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Complete(context.Background(), started.State, oauth.Input{Code: "C", State: started.State}, "bind"); err != nil {
+		t.Fatal(err)
+	}
+	accounts.mu.Lock()
+	defer accounts.mu.Unlock()
+	if accounts.recon == nil || accounts.recon.email != "b@x.test" {
+		t.Fatalf("the reconnect dropped the email: %+v", accounts.recon)
 	}
 }
 

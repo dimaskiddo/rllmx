@@ -58,14 +58,34 @@ func (h *Skills) Update(c *gin.Context) {
 
 // Delete answers DELETE /api/skills/{id}.
 func (h *Skills) Delete(c *gin.Context) {
+	st := storeOf(h.DB)
+	if st == nil {
+		flat(c, http.StatusServiceUnavailable, "Storage is not available")
+		return
+	}
 	h.studio.Lock()
 	defer h.studio.Unlock()
 	id := c.Param("id")
+	ctx := c.Request.Context()
+	m, found := h.Reg.Find(id)
+	if found && skill.Editable(m) {
+		if err := skill.Record(ctx, st, m); err != nil {
+			flat(c, http.StatusInternalServerError, "The skill could not be deleted")
+			return
+		}
+	}
 	err := skill.Delete(h.skillsDir(), id)
 	h.Reg.Invalidate()
 	if err != nil {
 		studioError(c, err)
 		return
+	}
+	// The folder is already gone, so a failure here is not the caller's: the
+	// ledger row Record wrote lets the next start remove the keys.
+	if found {
+		if _, err := skill.Forget(ctx, h.Reg, st, m); err != nil && h.Log != nil {
+			h.Log.Warnf("skills: removing the settings of a deleted skill failed: %v", err)
+		}
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, struct {

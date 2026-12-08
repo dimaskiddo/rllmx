@@ -416,7 +416,16 @@ func cloakTools(body []byte) ([]byte, map[string]string) {
 	if err != nil {
 		return body, nil
 	}
-	out = renameHistory(out, renamed, true)
+	// A call to a tool the list keeps by name keeps its name in the history too:
+	// the model must never see one tool under two.
+	leave := make(map[string]bool, len(decoySet)+len(declared))
+	for n := range decoySet {
+		leave[n] = true
+	}
+	for n := range declared {
+		leave[n] = true
+	}
+	out = renameHistory(out, renamed, leave)
 	if tc := gjson.GetBytes(out, "tool_choice"); tc.Get("type").String() == "tool" && renamed[tc.Get("name").String()] {
 		if next, err := sjson.SetBytes(out, "tool_choice.name", tc.Get("name").String()+toolSuffix); err == nil {
 			out = next
@@ -430,11 +439,11 @@ func cloakTools(body []byte) ([]byte, map[string]string) {
 
 // renameHistory suffixes the name of a tool's call in the conversation, and the
 // tool references a tool result carries, which the upstream checks against the
-// tool list. A call is renamed when its tool is in renamed, or, with every set,
-// when its name is not a Claude Code one: a call to a tool this turn no longer
-// declares must read as the others do, or the model sees the same tool under two
-// names.
-func renameHistory(body []byte, renamed map[string]bool, every bool) []byte {
+// tool list. A call is renamed when its tool is in renamed, or, with leave set,
+// when its name is not in leave: a call to a tool this turn no longer declares
+// must read as the others do, or the model sees the same tool under two names,
+// while a tool the list keeps by name (a typed one, a Claude Code one) keeps it.
+func renameHistory(body []byte, renamed, leave map[string]bool) []byte {
 	msgs := gjson.GetBytes(body, "messages")
 	if !msgs.IsArray() {
 		return body
@@ -452,7 +461,7 @@ func renameHistory(body []byte, renamed map[string]bool, every bool) []byte {
 				at := "content." + strconv.Itoa(j)
 				switch b.Get("type").String() {
 				case "tool_use":
-					if name := b.Get("name").String(); renamed[name] || every && !decoySet[name] {
+					if name := b.Get("name").String(); renamed[name] || leave != nil && !leave[name] {
 						if next, err := sjson.Set(raw, at+".name", name+toolSuffix); err == nil {
 							raw = next
 						}

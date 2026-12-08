@@ -44,9 +44,6 @@ export const studioMethods = {
     studio.name = skill.name;
     studio.description = skill.description || "";
     studio.hook = studioHooks.indexOf(skill.hook) >= 0 ? skill.hook : "system-prompt";
-    studio.routing = skill.routing_mode === "always" ? "always" : "smart";
-    studio.triggers = (skill.triggers || []).join(", ");
-    studio.keywords = (skill.keywords || []).join(", ");
     this.$refs.studio.showModal();
     try {
       const item = await api("/api/skills/" + encodeURIComponent(skill.id));
@@ -54,6 +51,9 @@ export const studioMethods = {
         return;
       }
       this.studio.prompt = item.promptTemplate || "";
+      this.studio.routing = item.mode === "always" ? "always" : "smart";
+      this.studio.triggers = (item.triggers || []).join(", ");
+      this.studio.keywords = (item.keywords || []).join(", ");
       const raw = item.rules;
       const rows = raw && Array.isArray(raw.rules) ? raw.rules : [];
       this.studio.rules = rows.map((rule) => ({
@@ -117,9 +117,9 @@ export const studioMethods = {
     };
     if (s.hook === "system-prompt") {
       body.prompt_template = s.prompt;
-      // A Studio skill stays changeable from the list; the switch only picks its
-      // starting mode.
-      body.routable = true;
+      // The switch is a custom skill's only mode control, so the list and a
+      // stored routing key cannot disagree with it.
+      body.routable = false;
       body.routing_mode = s.routing;
       body.triggers = terms(s.triggers);
       body.keywords = terms(s.keywords);

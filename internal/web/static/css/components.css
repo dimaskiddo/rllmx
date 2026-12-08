@@ -682,12 +682,6 @@ h2 + .form-label {
   }
 }
 
-/* A skill's fields stack: its config first, the routing mode last, so a slider
-   is not paired with a select of a different height. */
-.rl-skill-fields {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 /* A bucket of skills starts a group, so neither a block above it nor another
    bucket runs straight on into its first row. The first div in a card body is
    the block itself only when it opens the card. */

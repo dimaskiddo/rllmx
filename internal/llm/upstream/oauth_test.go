@@ -219,3 +219,22 @@ func TestAnOAuthAddressMustBePlainHTTPS(t *testing.T) {
 		}
 	}
 }
+
+func TestALoginRenewsInPlaceOnlyWhenNothingTiesItsTokensElsewhere(t *testing.T) {
+	for name, tc := range map[string]struct {
+		o    *OAuth
+		want bool
+	}{
+		"a plain code login":          {&OAuth{Flow: FlowCode}, true},
+		"a device login":              {&OAuth{Flow: FlowDevice}, true},
+		"a provider that says no":     {&OAuth{Flow: FlowCodePKCE, NoReconnect: true}, false},
+		"an application of its own":   {&OAuth{Flow: FlowCode, AppFromAccount: true}, false},
+		"an import":                   {&OAuth{Flow: FlowImport}, false},
+		"no login at all":             {nil, false},
+		"an own application and a no": {&OAuth{Flow: FlowCode, AppFromAccount: true, NoReconnect: true}, false},
+	} {
+		if got := tc.o.RenewsInPlace(); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}

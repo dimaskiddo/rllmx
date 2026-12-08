@@ -303,8 +303,10 @@ func mergePSD(d *document.Doc, raw string) error {
 
 // Reconnect writes a fresh login onto an existing connection. The row must exist,
 // belong to the provider and be an OAuth login: a login never overwrites another
-// provider's account or puts a token on a key-based one.
-func (r *ConnectionsRepo) Reconnect(ctx context.Context, id, provider string, fields map[string]string, psd string) error {
+// provider's account or puts a token on a key-based one. The email the login
+// reports replaces the row's, so a later login for the old address cannot match
+// this row; an empty one leaves it as it was.
+func (r *ConnectionsRepo) Reconnect(ctx context.Context, id, provider, email string, fields map[string]string, psd string) error {
 	c, found, err := r.Get(ctx, id)
 	if err != nil {
 		return err
@@ -312,7 +314,11 @@ func (r *ConnectionsRepo) Reconnect(ctx context.Context, id, provider string, fi
 	if !found || c.Provider != provider || c.AuthType != "oauth" {
 		return ErrNotFound
 	}
-	_, err = r.Update(ctx, id, ConnPatch{Fields: fields, PSD: psd})
+	patch := ConnPatch{Fields: fields, PSD: psd}
+	if email != "" {
+		patch.Email = &email
+	}
+	_, err = r.Update(ctx, id, patch)
 	return err
 }
 

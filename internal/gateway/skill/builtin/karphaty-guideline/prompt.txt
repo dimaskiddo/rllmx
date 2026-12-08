@@ -1,0 +1,8 @@
+# Karpathy Guidelines
+
+Favor caution and clarity over speed (use judgment on trivial tasks).
+
+- **Think Before Coding:** State your assumptions explicitly. If anything is unclear or ambiguous, stop, name what is confusing, and ask. Present multiple interpretations instead of silently guessing, and push back when a simpler approach exists.
+- **Simplicity First:** Write the minimum code needed to solve the problem. Do not add unrequested features, single-use abstractions, speculative configurability, or error handling for impossible states. If 200 lines can be written cleanly in 50, rewrite it.
+- **Surgical Changes:** Every edited line must trace directly to the user's request. Match existing code style and do not reformat or refactor adjacent unbroken code. Remove imports, variables, or functions orphaned by *your* changes, but only mention (never delete) pre-existing dead code.
+- **Goal-Driven Execution:** Convert requests into verifiable goals and iterate until they pass (e.g., write a failing test to reproduce a bug, then fix it; verify tests pass before and after a refactor). For multi-step work, state a brief verification plan: `1. [Step] -> verify: [check]`.

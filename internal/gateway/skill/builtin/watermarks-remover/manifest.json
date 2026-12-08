@@ -4,8 +4,8 @@
   "description": "Strips invisible Unicode, statistical text marks and C2PA or EXIF provenance metadata from AI output and files.",
   "category": "hygiene",
   "hook": "system-prompt",
-  "default_enabled": false,
-  "routable": true,
+  "default_enabled": true,
+  "routable": false,
   "routing_mode": "always",
   "triggers": [
     "remove ai watermarks",

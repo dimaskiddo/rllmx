@@ -9,6 +9,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 	"github.com/dimaskiddo/rllmx/internal/platform/text"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
 const maxInput = 256
@@ -18,8 +19,9 @@ var (
 	ErrEmpty = errors.New("routing: empty model")
 	// ErrTooLong means the input is over 256 bytes.
 	ErrTooLong = errors.New("routing: model name is too long")
-	// ErrBadInput means the input holds a control character.
-	ErrBadInput = errors.New("routing: model name has a control character")
+	// ErrBadInput means the input holds a control character or names the
+	// account-level lock.
+	ErrBadInput = errors.New("routing: model name is not usable")
 )
 
 // builtinAliases are model names this program maps itself.
@@ -44,8 +46,18 @@ type Resolver struct {
 	Snapshot *Snapshot
 }
 
-// Resolve turns what a client sent into a Target.
+// Resolve turns what a client sent into a Target. A model id that names the
+// account-level lock is refused: it is never a real model, and a lock written or
+// cleared under it would be the whole account's.
 func (r *Resolver) Resolve(ctx context.Context, input string) (Target, error) {
+	t, err := r.resolve(ctx, input)
+	if err == nil && repository.ReservedModel(t.Model) {
+		return Target{}, ErrBadInput
+	}
+	return t, err
+}
+
+func (r *Resolver) resolve(ctx context.Context, input string) (Target, error) {
 	if len(input) > maxInput {
 		return Target{}, ErrTooLong
 	}

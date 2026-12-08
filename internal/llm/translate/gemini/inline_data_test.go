@@ -41,6 +41,19 @@ func TestInlineTextIsReadAsTextAndAnythingElseIsRefused(t *testing.T) {
 	}
 }
 
+func TestAnInlineMediaTypeIsReadWhateverItsCase(t *testing.T) {
+	data := base64.StdEncoding.EncodeToString([]byte("%PDF-1.7"))
+	for _, mt := range []string{"application/PDF", "Application/Pdf", "VIDEO/mp4"} {
+		req, err := GeminiCodec{}.ReadRequest(inlineBody(mt, data), gctx())
+		if err != nil {
+			t.Fatalf("%s: %v", mt, err)
+		}
+		if p := req.Messages[len(req.Messages)-1].Content[0]; p.Type != translate.PartFile {
+			t.Errorf("%s: %+v", mt, p)
+		}
+	}
+}
+
 func TestAnUnreadableInlinePayloadIsA400AndNotAGuess(t *testing.T) {
 	for name, body := range map[string][]byte{
 		"not base64":                  inlineBody("text/plain", "!!!not base64!!!"),

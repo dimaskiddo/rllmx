@@ -59,6 +59,37 @@ func TestAWhitespaceOnlyDiffChangeStaysVisible(t *testing.T) {
 	}
 }
 
+func TestADiffBelowALongCommitHeaderIsNeverNormalised(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("commit 0123456789abcdef0123456789abcdef01234567\nAuthor: A <a@x.test>\n\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "    message line %d of a commit message that runs on and on\n", i)
+	}
+	b.WriteString("\ndiff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,3 +1,3 @@\n context\n-trailing   \n+trailing\n context\n")
+	in := b.String()
+	if i := strings.Index(in, "diff --git"); i < 1500 {
+		t.Fatalf("the diff starts at %d, inside the old detection window", i)
+	}
+	out, _ := Compress(in, "bash")
+	if !strings.Contains(out, "-trailing   \n+trailing\n") {
+		t.Fatalf("a whitespace-only change was normalised away:\n%q", out)
+	}
+}
+
+func TestABinaryChangeKeepsItsLineInADiff(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("diff --git a/logo.png b/logo.png\nindex 1111111..2222222 100644\nBinary files a/logo.png and b/logo.png differ\n")
+	b.WriteString("diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,40 +1,40 @@\n")
+	for i := range 39 {
+		fmt.Fprintf(&b, " context line number %d\n", i)
+	}
+	b.WriteString("-old\n+new\n")
+	out, hit := Compress(b.String(), "bash")
+	if hit != "git-diff" || !strings.Contains(out, "Binary files a/logo.png and b/logo.png differ") {
+		t.Fatalf("hit %q; a binary change vanished from the diff:\n%s", hit, out)
+	}
+}
+
 func TestAGitLogKeepsHeadersCutsBodiesDropsTrailersAndCountsTheCommitsItDoesNotShow(t *testing.T) {
 	var b strings.Builder
 	for i := range logMaxCommits + 5 {

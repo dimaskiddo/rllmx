@@ -131,7 +131,7 @@ func (f *Accounts) Create(_ context.Context, in repository.ConnInput, _ *bool) (
 
 // Reconnect satisfies the store interface. A test that checks what a reconnect
 // wrote keeps its own fake.
-func (*Accounts) Reconnect(context.Context, string, string, map[string]string, string) error {
+func (*Accounts) Reconnect(context.Context, string, string, string, map[string]string, string) error {
 	return nil
 }
 

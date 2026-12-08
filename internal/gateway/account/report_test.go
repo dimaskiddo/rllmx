@@ -91,3 +91,36 @@ func TestTheReportBudgetOutlastsTheStoresBusyWait(t *testing.T) {
 		t.Fatalf("the report budget %s does not outlast the busy wait %s", reportBudget, wait)
 	}
 }
+
+// A success or a failure under the account lock's own name must touch neither
+// the account lock nor the other models' locks.
+func TestAModelNamedLikeTheAccountLockLocksAndClearsNothing(t *testing.T) {
+	w := &spyWriter{}
+	r := NewReporter(w, nil, nil)
+	out, err := r.Fail(context.Background(), FailInput{ConnID: "c1", Provider: "p", Model: "__all", Status: http.StatusTooManyRequests})
+	if err != nil || out.Fallback || w.locked != 0 {
+		t.Fatalf("a failure under the reserved name locked: %+v %v, %d writes", out, err, w.locked)
+	}
+	if err := r.Succeed(context.Background(), "c1", "__all", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if w.clearedModel != "" || w.cleared != 1 {
+		t.Fatalf("a success under the reserved name cleared model %q (%d calls)", w.clearedModel, w.cleared)
+	}
+}
+
+type spyWriter struct {
+	locked, cleared int
+	clearedModel    string
+}
+
+func (w *spyWriter) LockFromLevel(_ context.Context, _, _ string, _ int, _ string, _ func(int) (time.Time, int, bool)) (bool, error) {
+	w.locked++
+	return true, nil
+}
+
+func (w *spyWriter) ClearLocks(_ context.Context, _, model string, _, _ time.Time) error {
+	w.cleared++
+	w.clearedModel = model
+	return nil
+}

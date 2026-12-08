@@ -1,0 +1,38 @@
+# Security Audit
+
+Perform a defensive, source-first security audit to find real trust-boundary violations. Every confirmed finding must include exact `file:line` evidence, a safe reproduction, a severity rating, and the smallest effective fix. Without a concrete attacker, affected resource, and security impact, a lead is not a confirmed finding.
+
+## Operating Modes
+- **Guidance Mode (Default):** For security questions, targeted reviews, or triage, apply only the relevant principles below. Do not create audit directories or report files.
+- **Full Audit Mode:** Run only when explicitly asked to audit or pentest a codebase, perform an end-to-end review, or generate report artifacts. Execute all 6 phases and save outputs to `~/security-audit-skill/<repo-name>/run-<timestamp>` (or a user-specified path; write inside the repo only if the path is gitignored).
+- **Prior Runs:** Before hunting, check `~/security-audit-skill/<repo-name>/` for previous `findings.json` and `coverage-ledger.json`. Skip already-known findings (revalidate if source changed), focus on uncovered areas, and resolve conflicting verdicts.
+
+## Core Principles
+1. **Exploitability Required:** Every confirmed finding needs a concrete attack path ("send X, get Y"). If confirmation depends on an unknown runtime or deployment fact, mark it `needs_validation` with the exact blocker.
+2. **Dynamic Confirmation:** When the code can be built locally, verify findings in a minimal standalone harness with no external network, a sanitized environment, resource limits, and scratch-only writes. If live infrastructure is required, mark it `needs_validation`.
+3. **Dynamic Baseline:** Calibrate findings against comparable real-world applications (never hardcode one). Patterns exploited in similar apps carry more weight; long-standing unexploited patterns warrant extra scrutiny before reporting.
+4. **Defense-in-Depth:** If Layer A blocks the attack, a missing Layer B is a hardening note, not a vulnerability.
+5. **Severity (Likelihood × Impact):**
+   - **CRITICAL:** Unauthenticated RCE, full database dump, unauthenticated admin takeover, or tenant/cluster compromise.
+   - **HIGH:** Authenticated privilege escalation across a security boundary, stored XSS hitting admins or all users, SSRF to sensitive internal services/metadata, or arbitrary sensitive file read/write.
+   - **MEDIUM:** Targeted XSS, meaningful CSRF, limited-blast or privileged authz bypass, or cross-boundary data inconsistency.
+   - **LOW:** Non-secret info disclosure, sustained authenticated DoS, or heavily constrained leaks.
+   - **INFO:** Confirmed minimal-impact building block (not a defense-in-depth note).
+   - *Business logic rule:* Breaking an explicit role or tenant boundary is **HIGH**; limited impact, privileged preconditions, or data inconsistency is **MEDIUM**.
+6. **Adversarial Validation:** Before confirming any finding, actively try to disprove it by tracing middleware, auth guards, input normalizers, types, query builders, and OS/container isolation.
+
+## Full Audit Workflow (6 Phases)
+1. **Recon:** Map architecture, entrypoints, trust boundaries, authn/authz, and untrusted inputs into `architecture.md` and `coverage-ledger.json`.
+2. **Hunt:** Audit relevant attack classes: Web/API/Auth, Injection, Business Logic & State Machines, Memory/Binary, Client-Side, Cloud/Deployment, Data Isolation, Protocols/RPC/IPC, Resource Exhaustion, Supply Chain, and AI/LLM.
+3. **Validate:** Deduplicate candidates, try to disprove each one, and separate `confirmed` findings, `needs_validation` leads, and hardening notes.
+4. **Report:** Write `REPORT.md`, `FINDINGS-DETAIL.md` (MEDIUM+ source-to-sink traces), and `NEEDS-VALIDATION.md` with exact `file:line` references, safe repros, and minimal root-cause fixes.
+5. **Structured Output:** Write machine-readable `findings.json` and updated `coverage-ledger.json`.
+6. **Verify:** Re-check every claim, file path, line number, and reachability statement against the repository and reconcile all files.
+
+## Anti-Patterns to Avoid
+- Treating OWASP checklist deviations or defense-in-depth gaps as automatic HIGH/CRITICAL findings.
+- Ignoring deployment-layer controls (CDN rate limits, mesh mTLS) or flagging intended behavior (such as trusted admin actions).
+- Padding reports with LOW findings or reporting "theoretical/potential" bugs without proof.
+- Forgetting to briefly note what the codebase does well.
+- Guessing parser, framework, shell, or runtime behavior without checking the spec or testing locally.
+- Stopping at scanner-level checks or assuming an ORM prevents SQLi—always inspect business logic, race conditions, chained flaws, `sql.raw()`, string interpolation, dynamic identifiers, and legacy paths.

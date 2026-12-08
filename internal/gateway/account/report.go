@@ -89,6 +89,11 @@ func (r *Reporter) Fail(ctx context.Context, in FailInput) (Outcome, error) {
 	if probe.AccountWide {
 		model = ""
 	}
+	// A model id that spells the account lock's own name is not a model: nothing
+	// is locked under it, whoever chose the name.
+	if repository.ReservedModel(model) {
+		return Outcome{RequestScoped: true}, nil
+	}
 	var d Decision
 	wctx, cancel := reportCtx(ctx)
 	defer cancel()
@@ -113,6 +118,10 @@ func (r *Reporter) Fail(ctx context.Context, in FailInput) (Outcome, error) {
 func (r *Reporter) Succeed(ctx context.Context, connID, model string, started time.Time) error {
 	if connID == "" {
 		return nil
+	}
+	// A success under the account lock's own name would lift that lock.
+	if repository.ReservedModel(model) {
+		model = ""
 	}
 	wctx, cancel := reportCtx(ctx)
 	defer cancel()

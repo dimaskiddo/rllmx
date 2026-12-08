@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +91,49 @@ func TestTheStudioCreatesReadsUpdatesAndDeletes(t *testing.T) {
 	}
 }
 
+// A deleted custom skill takes its stored switch, mode and field values with
+// it, so a skill made later under the same name starts from its manifest.
+func TestDeletingAStudioSkillRemovesItsSettings(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	dir := t.TempDir()
+	reg := skill.NewRegistry(filepath.Join(dir, "skills"), skill.Builtin())
+	c := &Skills{DB: func() *repository.Store { return m.st.Store }, Reg: reg, Dir: dir}
+	studioRoutes(m, c)
+
+	body := `{"id":"mine","name":"Mine","description":"d","hook":"system-prompt","default_enabled":true,` +
+		`"routable":true,"routing_mode":"smart","prompt_template":"P",` +
+		`"config_schema":[{"key":"tone","type":"text","label":"Tone"}]}`
+	m.ok(t, http.MethodPost, "/api/skills", body, http.StatusCreated)
+	ctx := context.Background()
+	st := m.st.Store
+	if err := st.Settings().Patch(ctx, map[string]string{
+		"mineEnabled": "false", "mineRoutingMode": `"always"`, "mine_tone": `"x"`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	m.ok(t, http.MethodDelete, "/api/skills/mine", "", http.StatusOK)
+
+	doc, err := st.Settings().Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"mineEnabled", "mineRoutingMode", "mine_tone"} {
+		if doc.Has(key) {
+			t.Errorf("%s stayed after the delete", key)
+		}
+	}
+	if _, ok, _ := st.KV().Get(ctx, repository.ScopeSkillKeys, "mine"); ok {
+		t.Error("the ledger row stayed after the delete")
+	}
+
+	m.ok(t, http.MethodPost, "/api/skills", body, http.StatusCreated)
+	if _, out, raw := m.call(http.MethodGet, "/api/skills/mine", "", true); out["enabled"] != true || out["mode"] != "smart" {
+		t.Fatalf("a recreated skill inherited the old switch: %s", raw)
+	}
+}
+
 // A create from the dashboard sends no id: the server names the skill after its
 // title and answers the id it used.
 func TestTheStudioNamesASkillAfterItsTitle(t *testing.T) {
@@ -109,6 +154,61 @@ func TestTheStudioNamesASkillAfterItsTitle(t *testing.T) {
 	}
 	if code, out, raw := m.call(http.MethodGet, "/api/skills/my-skill-1", "", true); code != 200 || out["name"] != "My Skill!" {
 		t.Fatalf("read back: %d %s", code, raw)
+	}
+}
+
+// A Studio skill's switch is its only mode control: the mode travels in the
+// manifest, a stored routing key cannot move it, and the terms that decide when
+// it fires save and load with it.
+func TestAStudioSkillKeepsItsTermsAndItsSwitch(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	dir := t.TempDir()
+	reg := skill.NewRegistry(filepath.Join(dir, "skills"), skill.Builtin())
+	c := &Skills{DB: func() *repository.Store { return m.st.Store }, Reg: reg, Dir: dir}
+	studioRoutes(m, c)
+
+	body := `{"id":"mine","name":"Mine","description":"a custom skill","hook":"system-prompt",` +
+		`"routable":false,"routing_mode":"smart","triggers":["write a commit"],"keywords":["commit"],` +
+		`"prompt_template":"MY PROMPT"}`
+	m.ok(t, http.MethodPost, "/api/skills", body, http.StatusCreated)
+
+	// An older build let the list store a routing mode for any skill; it must not
+	// move a pinned one.
+	if err := m.st.Store.Settings().Patch(context.Background(), map[string]string{"mineRoutingMode": `"always"`}); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func() (mode string, routable bool, triggers, keywords []string) {
+		t.Helper()
+		code, _, raw := m.call(http.MethodGet, "/api/skills/mine", "", true)
+		if code != http.StatusOK {
+			t.Fatalf("get: %d %s", code, raw)
+		}
+		var item struct {
+			Mode     string   `json:"mode"`
+			Routable bool     `json:"routable"`
+			Triggers []string `json:"triggers"`
+			Keywords []string `json:"keywords"`
+		}
+		if err := json.Unmarshal([]byte(raw), &item); err != nil {
+			t.Fatalf("get: %v %s", err, raw)
+		}
+		return item.Mode, item.Routable, item.Triggers, item.Keywords
+	}
+
+	if mode, routable, triggers, keywords := read(); mode != "smart" || routable ||
+		!slices.Equal(triggers, []string{"write a commit"}) || !slices.Equal(keywords, []string{"commit"}) {
+		t.Fatalf("stored key moved the switch: mode %q routable %v triggers %v keywords %v", mode, routable, triggers, keywords)
+	}
+
+	update := `{"id":"mine","name":"Mine","description":"a custom skill","hook":"system-prompt",` +
+		`"routable":false,"routing_mode":"always","triggers":["write a commit"],"keywords":["commit"],` +
+		`"prompt_template":"MY PROMPT"}`
+	m.ok(t, http.MethodPut, "/api/skills/mine", update, http.StatusOK)
+	if mode, _, triggers, keywords := read(); mode != "always" ||
+		!slices.Equal(triggers, []string{"write a commit"}) || !slices.Equal(keywords, []string{"commit"}) {
+		t.Fatalf("switch not kept: mode %q triggers %v keywords %v", mode, triggers, keywords)
 	}
 }
 

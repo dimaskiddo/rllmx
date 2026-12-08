@@ -59,3 +59,25 @@ func TestAnEagerPeekCommitsAtTheFirstFrame(t *testing.T) {
 		t.Fatalf("verdict %v, %q", verdict, got)
 	}
 }
+
+// A frame end can arrive split across two reads, or be written with CRLF; the
+// bound and the eager commit count it either way.
+func TestAFrameEndSplitAcrossReadsOrWrittenWithCRLFStillCounts(t *testing.T) {
+	for name, parts := range map[string][]string{
+		"split between the newlines": {"event: x\ndata: {}\n", "\n", overloadedFrame},
+		"crlf":                       {"event: x\r\ndata: {}\r\n\r\n", overloadedFrame},
+		"split inside a crlf":        {"event: x\r\ndata: {}\r\n\r", "\n", overloadedFrame},
+	} {
+		want := strings.Join(parts, "")
+		verdict, got := peekReads(t, true, parts...)
+		if verdict != peekClean || got != want {
+			t.Errorf("%s: verdict %v, %q", name, verdict, got)
+		}
+	}
+	if n := frameEnds([]byte("a\n\nb\n\nc"), 0); n != 2 {
+		t.Errorf("two frames counted as %d", n)
+	}
+	if n := frameEnds([]byte("a\n\nb\n\nc"), 4); n != 1 {
+		t.Errorf("a frame already counted was counted again: %d", n)
+	}
+}

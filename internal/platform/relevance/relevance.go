@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
 
@@ -169,16 +171,24 @@ func TriggerBoost(folded []string, phrase string) float64 {
 }
 
 // Phrase folds a text into the form a trigger is found in: lower case, words
-// separated by one space and padded at both ends. The pads make the containment
+// separated by one space and padded at both ends, with a letter and its accent
+// composed into one character. The pads make the containment
 // check word-exact, so "clean up" cannot fire inside "clean update". Splitting
-// on every rune that is not a letter or a digit also makes punctuation, hyphens
+// on every rune that is not a letter, a digit or a combining mark also makes punctuation, hyphens
 // and line breaks in the trigger irrelevant, and keeps a word in another script. A script written without spaces is one word, so a trigger in it matches only where punctuation or a space sets it off. Both sides fold a plural to its singular,
 // so "commit message" finds "commit messages".
 func Phrase(s string) string {
-	s = strings.ToLower(text.CutBytes(s, QueryBytes))
+	s = text.CutBytes(s, QueryBytes)
+	// A letter and its accent typed apart (a keyboard that composes late, a
+	// pasted file from another system) must meet the same letter written whole.
+	// IsNormalString answers without a copy for plain text and composed text.
+	if !norm.NFC.IsNormalString(s) {
+		s = norm.NFC.String(s)
+	}
+	s = strings.ToLower(s)
 	var words []string
 	for _, w := range strings.FieldsFunc(s, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
 	}) {
 		words = append(words, singular(w))
 	}

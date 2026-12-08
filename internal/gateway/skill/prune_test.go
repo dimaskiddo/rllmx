@@ -3,6 +3,8 @@ package skill
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -67,7 +69,7 @@ func TestPruneSweepsHyphenatedIdsNothingRecorded(t *testing.T) {
 	reg := NewRegistry(t.TempDir(), Builtin())
 	settingsRow(t, st.Store, map[string]string{
 		"commit-lintEnabled": "true", "commit-lintRoutingMode": `"smart"`,
-		"hermes-toolkit_char_limit": "6000", "security-auditEnabled": "true",
+		"hermes-toolkit_char_limit": "6000", "retired-skillEnabled": "true",
 		"code-humanizerEnabled": "true", "cavemanEnabled": "true", "rtkEnabled": "true",
 		"ecc_auto_skill_routerEnabled": "false", "char_limit": "6000", "watermarksRemoverEnabled": "true",
 	})
@@ -75,7 +77,7 @@ func TestPruneSweepsHyphenatedIdsNothingRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"commit-lintEnabled", "commit-lintRoutingMode", "hermes-toolkit_char_limit", "security-auditEnabled"}
+	want := []string{"commit-lintEnabled", "commit-lintRoutingMode", "hermes-toolkit_char_limit", "retired-skillEnabled"}
 	if strings.Join(removed, ",") != strings.Join(want, ",") {
 		t.Fatalf("removed %v, want %v", removed, want)
 	}
@@ -156,8 +158,8 @@ func TestPruneKeepsAKeyAnInstalledSkillStillOwns(t *testing.T) {
 			`"source":"custom","legacy_enabled_key":"goneEnabled"}`,
 		"mine/prompt.txt": "MINE",
 	})
-	settingsRow(t, st.Store, map[string]string{"goneEnabled": "true", "goneOtherEnabled": "true"})
-	ledger(t, st.Store, "gone", `["goneEnabled","goneOtherEnabled"]`)
+	settingsRow(t, st.Store, map[string]string{"goneEnabled": "true", "gone_other": "true"})
+	ledger(t, st.Store, "gone", `["goneEnabled","gone_other"]`)
 
 	if _, err := Prune(context.Background(), reg, st.Store); err != nil {
 		t.Fatal(err)
@@ -166,7 +168,7 @@ func TestPruneKeepsAKeyAnInstalledSkillStillOwns(t *testing.T) {
 	if !left["goneEnabled"] {
 		t.Fatalf("a legacy key an installed skill reads went: %v", left)
 	}
-	if left["goneOtherEnabled"] {
+	if left["gone_other"] {
 		t.Fatalf("the gone skill's other key stayed: %v", left)
 	}
 }
@@ -221,5 +223,166 @@ func TestPruneWaitsWhileTheSkillsFolderIsMissing(t *testing.T) {
 	}
 	if _, ok, _ := st.Store.KV().Get(context.Background(), repository.ScopeSkillKeys, "mine"); !ok {
 		t.Fatal("its ledger row went")
+	}
+}
+
+func TestPruneNeverDeletesALegacyKeyTheProductReads(t *testing.T) {
+	st := store.Migrated(t)
+	reg := NewRegistry(t.TempDir(), Builtin())
+	settingsRow(t, st.Store, map[string]string{"goneEnabled": "true", "autoPlanEnabled": "true", "providerThinking": `{"a":"b"}`})
+	ledger(t, st.Store, "gone", `["goneEnabled","autoPlanEnabled","providerThinking"]`)
+
+	removed, err := Prune(context.Background(), reg, st.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(removed, ",") != "goneEnabled" {
+		t.Fatalf("removed %v", removed)
+	}
+	if left := storedKeys(t, st.Store); !left["autoPlanEnabled"] || !left["providerThinking"] {
+		t.Fatalf("a key the product reads went: %v", left)
+	}
+}
+
+func TestPruneSweepsNothingWhileTheSkillsFolderIsMissing(t *testing.T) {
+	st := store.Migrated(t)
+	reg := NewRegistry(t.TempDir()+"/not-mounted", Builtin())
+	settingsRow(t, st.Store, map[string]string{"my-skillEnabled": "true", "my-skill_level": `"x"`})
+
+	removed, err := Prune(context.Background(), reg, st.Store)
+	if err != nil || len(removed) != 0 {
+		t.Fatalf("%v %v", removed, err)
+	}
+	if left := storedKeys(t, st.Store); !left["my-skillEnabled"] || !left["my-skill_level"] {
+		t.Fatalf("a custom skill's keys went while its folder was missing: %v", left)
+	}
+}
+
+func TestPruneKeepsTheKeysOfASkillSavedAfterTheFirstRead(t *testing.T) {
+	st := store.Migrated(t)
+	dir := t.TempDir()
+	reg := NewRegistry(dir, Builtin())
+	reg.List() // the view Prune would otherwise reuse
+	writeCustom(t, dir, "new-skill")
+	settingsRow(t, st.Store, map[string]string{"new-skillEnabled": "true"})
+
+	removed, err := Prune(context.Background(), reg, st.Store)
+	if err != nil || len(removed) != 0 {
+		t.Fatalf("%v %v", removed, err)
+	}
+	if !storedKeys(t, st.Store)["new-skillEnabled"] {
+		t.Fatal("a skill saved after the registry was read lost its switch")
+	}
+}
+
+func writeCustom(t *testing.T, dir, id string) {
+	t.Helper()
+	p := filepath.Join(dir, id, "manifest.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"id":"` + id + `","name":"N","description":"d","hook":"system-prompt","source":"custom"}`
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id, "prompt.txt"), []byte("P"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestForgetRemovesADeletedSkillsOwnKeysAndLedgerRow(t *testing.T) {
+	st := store.Migrated(t)
+	reg := NewRegistry(t.TempDir(), Builtin())
+	m := Manifest{ID: "mine", Config: []Field{{Key: "tone"}}, LegacyEnabledKey: "sharedFlag"}
+	settingsRow(t, st.Store, map[string]string{
+		"mineEnabled": "false", "mineRoutingMode": `"always"`, "mine_tone": `"x"`, "mine_old": `"y"`,
+		"sharedFlag": "true", "cloudEnabled": "true", "otherEnabled": "true",
+	})
+	ledger(t, st.Store, "mine", `["mineEnabled","mine_old","mine_tone"]`)
+
+	removed, err := Forget(context.Background(), reg, st.Store, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(removed, ",") != "mineEnabled,mineRoutingMode,mine_old,mine_tone" {
+		t.Fatalf("removed %v", removed)
+	}
+	left := storedKeys(t, st.Store)
+	if !left["sharedFlag"] || !left["cloudEnabled"] || !left["otherEnabled"] {
+		t.Fatalf("a key that is not the skill's went: %v", left)
+	}
+	if _, ok, err := st.Store.KV().Get(context.Background(), repository.ScopeSkillKeys, "mine"); err != nil || ok {
+		t.Fatalf("the ledger row stayed: %v %v", ok, err)
+	}
+}
+
+func TestForgetKeepsAKeyAnInstalledSkillOwns(t *testing.T) {
+	st := store.Migrated(t)
+	reg := installed(t, map[string]string{
+		"other/manifest.json": `{"id":"other","name":"Other","description":"d","hook":"system-prompt",` +
+			`"source":"custom","legacy_enabled_key":"mineEnabled"}`,
+		"other/prompt.txt": "OTHER",
+	})
+	settingsRow(t, st.Store, map[string]string{"mineEnabled": "true", "mine_tone": `"x"`})
+
+	if _, err := Forget(context.Background(), reg, st.Store, Manifest{ID: "mine", Config: []Field{{Key: "tone"}}}); err != nil {
+		t.Fatal(err)
+	}
+	left := storedKeys(t, st.Store)
+	if !left["mineEnabled"] || left["mine_tone"] {
+		t.Fatalf("an installed skill's key or the gone skill's own: %v", left)
+	}
+}
+
+func TestForgetDoesNothingWhileTheSkillIsStillInstalled(t *testing.T) {
+	st := store.Migrated(t)
+	dir := t.TempDir()
+	reg := NewRegistry(dir, Builtin())
+	writeCustom(t, dir, "mine")
+	settingsRow(t, st.Store, map[string]string{"mineEnabled": "true"})
+	ledger(t, st.Store, "mine", `["mineEnabled"]`)
+
+	removed, err := Forget(context.Background(), reg, st.Store, Manifest{ID: "mine"})
+	if err != nil || len(removed) != 0 {
+		t.Fatalf("%v %v", removed, err)
+	}
+	if !storedKeys(t, st.Store)["mineEnabled"] {
+		t.Fatal("an installed skill lost its switch")
+	}
+	if _, ok, _ := st.Store.KV().Get(context.Background(), repository.ScopeSkillKeys, "mine"); !ok {
+		t.Fatal("an installed skill lost its ledger row")
+	}
+}
+
+func TestRecordWritesTheRowForgetFinishesFrom(t *testing.T) {
+	st := store.Migrated(t)
+	reg := NewRegistry(t.TempDir(), Builtin())
+	m := Manifest{ID: "mine", Config: []Field{{Key: "tone"}}}
+	settingsRow(t, st.Store, map[string]string{"mine_tone": `"x"`})
+
+	if err := Record(context.Background(), st.Store, m); err != nil {
+		t.Fatal(err)
+	}
+	raw, ok, err := st.Store.KV().Get(context.Background(), repository.ScopeSkillKeys, "mine")
+	if err != nil || !ok || !strings.Contains(raw, "mine_tone") {
+		t.Fatalf("row %q %v %v", raw, ok, err)
+	}
+	// A later start finds the keys through the row even when the manifest is gone.
+	if removed, err := Prune(context.Background(), reg, st.Store); err != nil || len(removed) != 1 {
+		t.Fatalf("%v %v", removed, err)
+	}
+}
+
+func TestForgetNeverDeletesASettingTheProductReads(t *testing.T) {
+	st := store.Migrated(t)
+	reg := NewRegistry(t.TempDir(), Builtin())
+	settingsRow(t, st.Store, map[string]string{"rtkEnabled": "true", "rtk_level": `"x"`})
+
+	removed, err := Forget(context.Background(), reg, st.Store, Manifest{ID: "rtk", Config: []Field{{Key: "level"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(removed, ",") != "rtk_level" || !storedKeys(t, st.Store)["rtkEnabled"] {
+		t.Fatalf("removed %v, left %v", removed, storedKeys(t, st.Store))
 	}
 }

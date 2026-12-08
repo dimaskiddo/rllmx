@@ -118,9 +118,13 @@ func TestATriggerCountsOnlyAsWholeWords(t *testing.T) {
 		{"!!!", "anything at all", false},
 		{"café menu", "show the Café menu", true},
 		{"café menu", "the cafe menu", false},
+		{"café menu", "show the cafe\u0301 menu", true},
+		{"cafe\u0301 menu", "show the Café menu", true},
 		{"код ревью", "сделай, пожалуйста, код-ревью", true},
 		{"代码审查", "请 代码审查。", true},
 		{"代码审查", "请做代码审查", false},
+		{"कोड समीक्षा", "कृपया कोड समीक्षा करो", true},
+		{"कोड समीक्षा", "कैड समुकुष", false},
 	} {
 		if got := hit(tc.trig, tc.text); got != tc.want {
 			t.Errorf("%q in %q: %v, want %v", tc.trig, tc.text, got, tc.want)
@@ -183,5 +187,19 @@ func TestTokensKeepOnlyWordsOfTwoOrMoreCharactersAndDropEveryStopWord(t *testing
 		if got := Tokens(w); len(got) != 0 {
 			t.Errorf("the stop word %q became %v", w, got)
 		}
+	}
+}
+
+// Plain and already composed text costs the fold nothing: the same text with an
+// accent typed apart is the only input that is copied.
+func TestPhraseCopiesOnlyTextWhoseAccentsAreApart(t *testing.T) {
+	plain := testing.AllocsPerRun(100, func() { _ = Phrase("the cafe menu") })
+	composed := testing.AllocsPerRun(100, func() { _ = Phrase("the caf\u00e9 menu") })
+	apart := testing.AllocsPerRun(100, func() { _ = Phrase("the cafe\u0301 menu") })
+	if composed > plain+1 {
+		t.Errorf("composed text allocated %v against %v for plain text", composed, plain)
+	}
+	if apart <= composed {
+		t.Errorf("text with its accent apart allocated %v, composed text %v", apart, composed)
 	}
 }

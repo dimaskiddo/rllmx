@@ -297,7 +297,7 @@ func TestASliderStepIsChecked(t *testing.T) {
 
 func TestTheEmbeddedCoreSkillsLoad(t *testing.T) {
 	r := NewRegistry("", Builtin())
-	want := []string{"code-humanizer", "human-commit", "prose-humanizer", "rea-allow", "safeguard-guardrails", "taste-skill", "watermarks-remover"}
+	want := []string{"code-humanizer", "human-commit", "karpathy-guideline", "prose-humanizer", "rea-allow", "safeguard-guardrails", "security-audit", "taste-skill", "watermarks-remover"}
 	list := r.List()
 	if len(list) != len(want) {
 		t.Fatalf("list %+v", list)

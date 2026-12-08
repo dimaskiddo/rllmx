@@ -683,6 +683,15 @@ func TestAClaudeNetworkFailureTriesTheNextAccountAndLocksNone(t *testing.T) {
 	if last := calls[len(calls)-1]; last.Header.Get("Authorization") != "Bearer "+oauthToken+"-2" {
 		t.Fatalf("the answer did not come from the second account: %d calls", len(calls))
 	}
+	failed := 0
+	for _, rec := range r.hlt.all() {
+		if !rec.ok {
+			failed++
+		}
+	}
+	if failed != 1 {
+		t.Fatalf("an unreachable provider reached its breaker %d times, want once: %+v", failed, r.hlt.all())
+	}
 }
 
 func TestAClaudeRefusalOfOneRequestLocksNoAccount(t *testing.T) {
@@ -720,5 +729,23 @@ func TestOneWalkOfTheBodyFindsEveryFactTheBetaListReads(t *testing.T) {
 		if got := readBody([]byte(tc.body)); got != tc.want {
 			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
 		}
+	}
+}
+
+// A client that sends the account lock's own name as a model must not be able to
+// lock the account it lands on: the request is refused before any account is
+// tried, and nothing is stored.
+func TestAModelNamedLikeTheAccountLockIsRefusedAndLocksNothing(t *testing.T) {
+	r := newRig(t, tests.Reply{Status: 429, ContentType: "application/json", Body: `{"error":{"message":"rate limit"}}`})
+	one := r.token("sub", "a@x.test", oauthToken, "")
+	out, _ := r.do2(`{"model":"sub/__all","messages":[{"role":"user","content":"hi"}]}`)
+	if out.Status != 400 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if !r.lockedUntil(one.ID).IsZero() {
+		t.Fatalf("the account was locked until %v", r.lockedUntil(one.ID))
+	}
+	if n := len(r.up.Calls()); n != 0 {
+		t.Fatalf("the upstream was called %d times", n)
 	}
 }

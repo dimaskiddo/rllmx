@@ -659,7 +659,6 @@
   "skills.reaConfirm": "Enable REA Allow",
   "skills.reaHint": "Replaces the client's security-policy paragraphs. Enable only for lawful work on software you own or are authorised to examine.",
   "skills.reaTitle": "Enable REA Allow?",
-  "skills.routingMode": "Routing",
   "skills.ruleInject": "Prompt to add",
   "skills.ruleMessage": "Message pattern",
   "skills.ruleModel": "Model pattern",

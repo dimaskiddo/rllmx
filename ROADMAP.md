@@ -42,7 +42,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Vision and audio adapter: a per-capability fallback pool tried when no target model can read the turn | built |
 | Response cache, with per-route/model rules (off, exact or similar), an unreadable list that serves nothing, and counters | built |
 | Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover with an invisible-character strip) | built |
-| Skills registry, local and catalog routers, catalog sync and one master switch; Skills Studio, declarative rule hooks, the session cache and a start-up cleanup of a removed skill's settings | built |
+| Skills registry, local and catalog routers, catalog sync and one master switch; Skills Studio, declarative rule hooks, the session cache, a start-up cleanup of a removed skill's settings and the manifest default for a built-in a release adds | built |
 | Auto plan: the heuristic and smart classifier, the planning combo, the plan turn and the code-combo switch | built |
 
 ## Accounts

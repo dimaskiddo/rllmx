@@ -50,12 +50,41 @@ func CleanGeminiSchema(raw codec.RawMessage) codec.RawMessage {
 	return out
 }
 
-// CleanGeminiResponseSchema is CleanGeminiSchema for a response format: an
-// object with no properties stays free-form, because a placeholder property
-// would force the model to answer with it. It reports false for a schema it
-// cannot read, and the caller then asks for JSON with no schema.
+// CleanGeminiResponseSchema is CleanGeminiSchema for a response format. Gemini
+// refuses an object with no properties, and a placeholder property would make the
+// model answer with it, so a schema that holds one (a free-form map, an empty
+// object, one the depth bound emptied) is not sent at all. It reports false for
+// that and for a schema it cannot read; the caller then asks for JSON with no
+// schema, which the model can always answer.
 func CleanGeminiResponseSchema(raw codec.RawMessage) (codec.RawMessage, bool) {
-	return cleanSchema(raw, false)
+	out, ok := cleanSchema(raw, false)
+	if !ok {
+		return nil, false
+	}
+	var tree map[string]any
+	if codec.Unmarshal(out, &tree) != nil || hasEmptyObject(tree, 0) {
+		return nil, false
+	}
+	return out, true
+}
+
+// hasEmptyObject reports an object node with no properties anywhere in a cleaned
+// schema.
+func hasEmptyObject(n map[string]any, depth int) bool {
+	if depth > maxSchemaDepth {
+		return true
+	}
+	if n["type"] == "object" {
+		props, _ := n["properties"].(map[string]any)
+		if len(props) == 0 {
+			return true
+		}
+	}
+	empty := false
+	children(n, func(sub map[string]any) {
+		empty = empty || hasEmptyObject(sub, depth+1)
+	})
+	return empty
 }
 
 func cleanSchema(raw codec.RawMessage, placeholder bool) (codec.RawMessage, bool) {

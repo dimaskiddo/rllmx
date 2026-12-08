@@ -569,15 +569,24 @@ func (c *Capabilities) table(provider, model string) (Capability, bool) {
 		}
 	}
 	matched := false
-	for _, n := range names {
-		if raw, ok := c.caps.Models[n]; ok {
-			apply(raw)
-			matched = true
-			break
+	// The Command Code wire is one route for every model, so a family row or rule
+	// written for the model's own vendor must not win there: only the lane's own
+	// rules answer, the last of them its default.
+	lane := slices.Contains(c.owners(provider), commandCodeLane)
+	if !lane {
+		for _, n := range names {
+			if raw, ok := c.caps.Models[n]; ok {
+				apply(raw)
+				matched = true
+				break
+			}
 		}
 	}
 	if !matched {
 		for _, r := range c.capRules {
+			if lane && r.provider != commandCodeLane {
+				continue
+			}
 			if r.provider != "" && !slices.Contains(c.owners(provider), r.provider) {
 				continue
 			}
@@ -591,6 +600,10 @@ func (c *Capabilities) table(provider, model string) (Capability, bool) {
 	out.VisionSet = matched
 	return out, false
 }
+
+// commandCodeLane is the provider whose own capability rules are the only ones
+// that apply to its models.
+const commandCodeLane = "commandcode"
 
 func (c *Capabilities) looksLikeVision(model string) bool {
 	if model == "" || c.visionNo.MatchString(model) {

@@ -334,3 +334,17 @@ func TestABareClaudeModelOffersTheOAuthProvider(t *testing.T) {
 		t.Fatalf("an explicit prefix was rewritten: %+v", g)
 	}
 }
+
+// The account-level lock lives under the model name __all, so a client that sends
+// it could lock a whole account, and it is never a model.
+func TestAModelNamedLikeTheAccountLockIsRefused(t *testing.T) {
+	r := resolver(t, &fakeSource{})
+	for _, in := range []string{"__all", "openai/__all", "gpt/__all", "__all[1m]", "openai/__all(high)", " openai/__all "} {
+		if _, err := r.Resolve(context.Background(), in); !errors.Is(err, ErrBadInput) {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
+	if got := resolve(t, r, "openai/__all2"); got.Model != "__all2" {
+		t.Errorf("a longer name was taken for the lock: %+v", got)
+	}
+}

@@ -348,6 +348,10 @@ func (h *OAuth) reconnectTarget(c *gin.Context, provider string) (string, bool) 
 		flat(c, http.StatusServiceUnavailable, "Storage is not available")
 		return "", false
 	}
+	// The route may name the provider by an alias, the row by its id.
+	if id, ok := h.Service.Registry.Resolve(provider); ok {
+		provider = id
+	}
 	if !found || conn.Provider != provider || conn.AuthType != "oauth" {
 		flat(c, http.StatusNotFound, "Connection not found")
 		return "", false

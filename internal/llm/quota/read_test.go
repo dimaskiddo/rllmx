@@ -634,12 +634,13 @@ func TestAReconnectMakesTheNextRequestAskForTheNewAccount(t *testing.T) {
 	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != first {
 		t.Fatalf("the cached uuid was not kept: %q", got)
 	}
-	quota.ForgetClaudeAccount(r.Cache, "c1")
+	// A reconnect writes a new token and nothing else: the lookup is keyed by it.
 	if got := r.ClaudeAccountUUID(ctx, "c1", "tok2"); got != second {
 		t.Fatalf("a reconnect kept the old account: %q", got)
 	}
-	quota.ForgetClaudeAccount(nil, "c1")
-	quota.ForgetClaudeAccount(r.Cache, "")
+	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != first {
+		t.Fatalf("the old token lost its own answer: %q", got)
+	}
 }
 
 func TestAFailedClaudeAccountLookupIsNotRepeatedAtOnceAndAKnownUUIDSurvivesIt(t *testing.T) {

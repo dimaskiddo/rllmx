@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 )
 
 func clean(t *testing.T, in string) string {
@@ -99,10 +101,20 @@ func TestTheSchemaIsRebuiltFromTheAllowedKeysOnly(t *testing.T) {
 	}
 }
 
-func TestAResponseSchemaKeepsAnEmptyObjectFreeForm(t *testing.T) {
-	got, ok := CleanGeminiResponseSchema(json.RawMessage(`{"type":"object","properties":{"meta":{"type":"object"}}}`))
-	if want := `{"properties":{"meta":{"type":"object"}},"type":"object"}`; !ok || string(got) != want {
-		t.Fatalf("got %s %v, want %s", got, ok, want)
+func TestAResponseSchemaWithAFreeFormObjectIsDroppedNotSent(t *testing.T) {
+	for name, in := range map[string]string{
+		"a nested empty object":    `{"type":"object","properties":{"meta":{"type":"object"}}}`,
+		"a top level empty object": `{"type":"object"}`,
+		"a free-form map":          `{"type":"object","properties":{"tags":{"type":"object","additionalProperties":{"type":"string"}}}}`,
+		"an array of free objects": `{"type":"object","properties":{"rows":{"type":"array","items":{"type":"object"}}}}`,
+	} {
+		if got, ok := CleanGeminiResponseSchema(json.RawMessage(in)); ok || got != nil {
+			t.Errorf("%s: a schema Gemini refuses was sent: %s", name, got)
+		}
+	}
+	spec := `{"type":"object","properties":{"name":{"type":"string"},"rows":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"}}}}},"required":["name"]}`
+	if got, ok := CleanGeminiResponseSchema(json.RawMessage(spec)); !ok || !strings.Contains(string(got), `"id"`) {
+		t.Errorf("a fully specified schema was dropped: %s %v", got, ok)
 	}
 	if got, ok := CleanGeminiResponseSchema(json.RawMessage(`nope`)); ok || got != nil {
 		t.Fatalf("an unreadable schema gave %s %v", got, ok)
@@ -168,4 +180,19 @@ func FuzzCleanGeminiSchemaIsAlwaysAnAllowedObject(f *testing.F) {
 			t.Fatalf("no valid type for %q: %s", in, out)
 		}
 	})
+}
+
+func TestAFreeFormResponseSchemaKeepsJSONModeAndSendsNoSchema(t *testing.T) {
+	write := func(schema string) []byte {
+		rf := `{"type":"json_schema","json_schema":{"name":"x","schema":` + schema + `}}`
+		return mustMarshalReq(t, &translate.Request{Model: "m", Messages: []translate.Message{user("x")}, Params: translate.Params{ResponseFormat: json.RawMessage(rf)}})
+	}
+	free := write(`{"type":"object","properties":{"meta":{"type":"object"}}}`)
+	if gjson.GetBytes(free, "generationConfig.responseMimeType").String() != "application/json" || gjson.GetBytes(free, "generationConfig.responseSchema").Exists() {
+		t.Fatalf("a free-form schema reached Gemini: %s", gjson.GetBytes(free, "generationConfig").Raw)
+	}
+	fixed := write(`{"type":"object","properties":{"name":{"type":"string"}}}`)
+	if !gjson.GetBytes(fixed, "generationConfig.responseSchema.properties.name").Exists() {
+		t.Fatalf("a full schema was dropped: %s", gjson.GetBytes(fixed, "generationConfig").Raw)
+	}
 }

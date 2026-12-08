@@ -5,8 +5,8 @@
   "category": "writing",
   "hook": "system-prompt",
   "default_enabled": false,
-  "routable": true,
-  "routing_mode": "smart",
+  "routable": false,
+  "routing_mode": "always",
   "triggers": [
     "humanize this code",
     "remove ai slop",

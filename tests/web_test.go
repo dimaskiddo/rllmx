@@ -4097,8 +4097,9 @@ func TestTheUsagePageNamesAFilteredAnswer(t *testing.T) {
 }
 
 // A routing select belongs to a skill whose mode may change: the list and the
-// Token Saver hide it for a fixed one. The Studio keeps a skill changeable and
-// replaces its mode select with one switch, on meaning every request.
+// Token Saver hide it for a fixed one, and its label is the Token Saver's. The
+// Studio replaces the select with one switch, the only control a custom skill
+// gets, and writes it pinned so a stored routing key cannot move it.
 func TestARoutingSelectShowsOnlyForARoutableSkill(t *testing.T) {
 	page := readWeb(t, "static/pages/skills.html")
 	if !strings.Contains(page, `x-show="skill.routable === true"`) {
@@ -4106,6 +4107,9 @@ func TestARoutingSelectShowsOnlyForARoutableSkill(t *testing.T) {
 	}
 	if strings.Contains(page, "routingFixed") || strings.Contains(page, "studio-routing") {
 		t.Error("a fixed skill still shows its mode")
+	}
+	if !strings.Contains(page, `x-t="saver.routing"`) || strings.Contains(page, "skills.routingMode") {
+		t.Error("the routing select is not labelled When it applies")
 	}
 	if !strings.Contains(page, `id="studio-always"`) {
 		t.Error("the studio has no apply-to-every-request switch")
@@ -4115,10 +4119,33 @@ func TestARoutingSelectShowsOnlyForARoutableSkill(t *testing.T) {
 		t.Error("the token saver offers a mode for a fixed skill")
 	}
 	js := readWeb(t, "static/js/pages/skills-studio.js")
-	if !strings.Contains(js, "body.routable = true") {
-		t.Error("the studio pins a skill the list should be able to change")
+	if !strings.Contains(js, "body.routable = false") {
+		t.Error("the studio leaves a custom skill's mode to a stored key the list can change behind it")
+	}
+	if !strings.Contains(js, "item.mode") || !strings.Contains(js, "item.triggers") {
+		t.Error("the studio does not load the switch and terms from the skill's own file")
 	}
 	if !strings.Contains(js, `routing: "always"`) || strings.Contains(js, "setRoutable") {
 		t.Error("the studio does not start on every request")
+	}
+}
+
+// A skill row's controls match the Token Saver cards: the default control size,
+// a hint for the description and no small variants inside the row.
+func TestTheSkillsRowsUseTheTokenSaverSizes(t *testing.T) {
+	page := readWeb(t, "static/pages/skills.html")
+	start := strings.Index(page, `<div x-show="skill.enabled === true">`)
+	end := strings.Index(page[start:], `class="rl-list-actions"`)
+	if start < 0 || end < 0 {
+		t.Fatal("skills.html has no row fields")
+	}
+	row := page[start : start+end]
+	for _, small := range []string{"form-select-sm", "form-control-sm"} {
+		if strings.Contains(row, small) {
+			t.Errorf("a skill row control keeps %s", small)
+		}
+	}
+	if !strings.Contains(page, `<p class="rl-hint" x-text="skill.description"></p>`) {
+		t.Error("the skill description is not the Token Saver's hint text")
 	}
 }

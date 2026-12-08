@@ -181,7 +181,7 @@ func TestRunnersStartWithTheServerAndEndWithItsPasses(t *testing.T) {
 	if _, ok := runners[5].(*declaredRunner); !ok {
 		t.Fatalf("the custom-capability runner is missing: %T", runners[5])
 	}
-	if _, ok := runners[6].(*skillPruneRunner); !ok {
+	if _, ok := runners[6].(*skillStartRunner); !ok {
 		t.Fatalf("the skills settings cleanup is missing: %T", runners[6])
 	}
 }

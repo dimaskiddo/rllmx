@@ -66,7 +66,7 @@ func TestRenameHistoryMatchesThePerBlockEdit(t *testing.T) {
 	}
 	for name, in := range cases {
 		want := string(renameHistoryReference([]byte(in)))
-		got := string(renameHistory([]byte(in), everyCall([]byte(in)), false))
+		got := string(renameHistory([]byte(in), everyCall([]byte(in)), nil))
 		if got != want {
 			t.Errorf("%s:\n got  %s\n want %s", name, got, want)
 		}
@@ -83,7 +83,7 @@ func TestRenameHistorySuffixesEveryCall(t *testing.T) {
 		fmt.Fprintf(&b, `{"role":"assistant","content":[{"type":"tool_use","id":"%d","name":"T%d","input":{}}]}`, i, i)
 	}
 	b.WriteString(`]}`)
-	out := renameHistory([]byte(b.String()), everyCall([]byte(b.String())), false)
+	out := renameHistory([]byte(b.String()), everyCall([]byte(b.String())), nil)
 	for i := range 50 {
 		if got := gjson.GetBytes(out, fmt.Sprintf("messages.%d.content.0.name", i)).String(); got != fmt.Sprintf("T%d%s", i, toolSuffix) {
 			t.Fatalf("call %d is %q", i, got)
@@ -99,7 +99,7 @@ func FuzzRenameHistoryMatchesThePerBlockEdit(f *testing.F) {
 			return
 		}
 		want := string(renameHistoryReference([]byte(in)))
-		if got := string(renameHistory([]byte(in), everyCall([]byte(in)), false)); got != want {
+		if got := string(renameHistory([]byte(in), everyCall([]byte(in)), nil)); got != want {
 			t.Fatalf("%q:\n got  %s\n want %s", in, got, want)
 		}
 	})
@@ -108,7 +108,7 @@ func FuzzRenameHistoryMatchesThePerBlockEdit(f *testing.F) {
 func TestRenameHistoryLeavesNativeNamesAndFollowsToolReferences(t *testing.T) {
 	in := `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"1","name":"Bash","input":{}},{"type":"tool_use","id":"2","name":"mine","input":{}}]},` +
 		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"2","content":[{"type":"tool_reference","tool_name":"mine"},{"type":"tool_reference","tool_name":"Bash"},{"type":"text","text":"mine"}]}]}]}`
-	out := renameHistory([]byte(in), map[string]bool{"mine": true}, false)
+	out := renameHistory([]byte(in), map[string]bool{"mine": true}, nil)
 	for path, want := range map[string]string{
 		"messages.0.content.0.name":                "Bash",
 		"messages.0.content.1.name":                "mine" + toolSuffix,
@@ -124,7 +124,7 @@ func TestRenameHistoryLeavesNativeNamesAndFollowsToolReferences(t *testing.T) {
 
 func TestACallToAToolNoLongerDeclaredIsRenamedLikeTheOthers(t *testing.T) {
 	in := `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"1","name":"gone","input":{}},{"type":"tool_use","id":"2","name":"Bash","input":{}},{"type":"tool_use","id":"3","name":"mine","input":{}}]}]}`
-	out := renameHistory([]byte(in), map[string]bool{"mine": true}, true)
+	out := renameHistory([]byte(in), map[string]bool{"mine": true}, decoySet)
 	for path, want := range map[string]string{
 		"messages.0.content.0.name": "gone" + toolSuffix,
 		"messages.0.content.1.name": "Bash",
@@ -134,8 +134,31 @@ func TestACallToAToolNoLongerDeclaredIsRenamedLikeTheOthers(t *testing.T) {
 			t.Errorf("%s = %q, want %q", path, got, want)
 		}
 	}
-	kept := renameHistory([]byte(in), map[string]bool{"mine": true}, false)
+	kept := renameHistory([]byte(in), map[string]bool{"mine": true}, nil)
 	if got := gjson.GetBytes(kept, "messages.0.content.0.name").String(); got != "gone" {
-		t.Errorf("without every, an undeclared tool was renamed: %q", got)
+		t.Errorf("without leave, an undeclared tool was renamed: %q", got)
+	}
+}
+
+func TestAHistoryCallToATypedToolKeepsItsName(t *testing.T) {
+	body := `{"messages":[{"role":"assistant","content":[` +
+		`{"type":"tool_use","id":"1","name":"bash","input":{}},` +
+		`{"type":"tool_use","id":"2","name":"mine","input":{}},` +
+		`{"type":"tool_use","id":"3","name":"gone","input":{}}]}],` +
+		`"tools":[{"type":"bash_20250124","name":"bash"},{"name":"mine","input_schema":{}}]}`
+	out, names := cloakTools([]byte(body))
+	for path, want := range map[string]string{
+		"messages.0.content.0.name": "bash",
+		"messages.0.content.1.name": "mine" + toolSuffix,
+		"messages.0.content.2.name": "gone" + toolSuffix,
+		"tools.0.name":              "bash",
+		"tools.1.name":              "mine" + toolSuffix,
+	} {
+		if got := gjson.GetBytes(out, path).String(); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+	if names["mine"+toolSuffix] != "mine" || len(names) != 1 {
+		t.Errorf("names = %v", names)
 	}
 }

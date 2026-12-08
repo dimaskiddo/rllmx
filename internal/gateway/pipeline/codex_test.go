@@ -248,6 +248,6 @@ func (c recovering) Recover(ctx context.Context, provider, model string, locked 
 	if !c.inner.Recover(ctx, provider, model, locked) {
 		return false
 	}
-	_ = c.r.st.Connections().ClearLocks(ctx, c.id, repository.ClearAllModels, time.Now(), time.Time{})
+	_ = c.r.st.Connections().ClearAllLocks(ctx, c.id, time.Now())
 	return true
 }

@@ -659,7 +659,6 @@
   "skills.reaConfirm": "Nyalakan REA Allow",
   "skills.reaHint": "Menggantikan paragraf kebijakan keamanan klien. Nyalakan hanya untuk pekerjaan sah pada perangkat lunak milik Anda atau yang Anda berwenang memeriksanya.",
   "skills.reaTitle": "Nyalakan REA Allow?",
-  "skills.routingMode": "Perutean",
   "skills.ruleInject": "Prompt tambahan",
   "skills.ruleMessage": "Pola pesan",
   "skills.ruleModel": "Pola model",

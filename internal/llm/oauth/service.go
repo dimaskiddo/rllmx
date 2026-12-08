@@ -48,8 +48,8 @@ func (f *Failure) Error() string { return "oauth: the login failed: " + f.Code }
 type Accounts interface {
 	Create(ctx context.Context, in repository.ConnInput, allowOverwrite *bool) (repository.Connection, error)
 	// Reconnect writes a fresh login onto an existing connection of the same
-	// provider.
-	Reconnect(ctx context.Context, id, provider string, fields map[string]string, psd string) error
+	// provider. An empty email keeps the one the row holds.
+	Reconnect(ctx context.Context, id, provider, email string, fields map[string]string, psd string) error
 }
 
 // Service runs logins: Start opens one, Complete and Listened close it.
@@ -61,12 +61,9 @@ type Service struct {
 	Sessions     *Sessions
 	Tokens       *TokenClient
 	Accounts     func() Accounts
-	// Reconnected, when set, is told which connection a login refreshed in place,
-	// so anything cached about the old account can be dropped.
-	Reconnected func(connID string)
-	Listeners   *Listeners
-	Log         redactor.Log
-	Now         func() time.Time
+	Listeners    *Listeners
+	Log          redactor.Log
+	Now          func() time.Time
 	// Dialects are the provider-specific steps; the zero value takes the ones in
 	// DefaultDialects.
 	Dialects Dialects
@@ -138,7 +135,7 @@ func (s *Service) Start(req StartRequest) (Started, error) {
 	if err != nil {
 		return Started{}, err
 	}
-	if req.Reconnect != "" && f.NoReconnect {
+	if req.Reconnect != "" && !f.RenewsInPlace() {
 		return Started{}, ErrNoReconnect
 	}
 	// A device login has no authorize URL; its own call starts it.
@@ -322,11 +319,8 @@ func (s *Service) save(ctx context.Context, f Flow, t Tokens, acc Account, recon
 		psd = WithPSD(psd, "authKind", "oauth")
 	}
 	if reconnect != "" {
-		if err := accounts.Reconnect(ctx, reconnect, f.Provider, fields, psd); err != nil {
+		if err := accounts.Reconnect(ctx, reconnect, f.Provider, acc.Email, fields, psd); err != nil {
 			return "", err
-		}
-		if s.Reconnected != nil {
-			s.Reconnected(reconnect)
 		}
 		return reconnect, nil
 	}

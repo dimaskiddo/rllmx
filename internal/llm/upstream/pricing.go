@@ -151,6 +151,7 @@ func (w rawRates) rates() (Rates, error) {
 		}
 	}
 	r.CacheCreation1h = 2 * in
+	explicit1h := false
 	for _, src := range []*float64{w.CacheCreation1hStored, w.CacheCreation1h} {
 		if src == nil {
 			continue
@@ -158,13 +159,14 @@ func (w rawRates) rates() (Rates, error) {
 		if r.CacheCreation1h, err = val(src); err != nil {
 			return Rates{}, err
 		}
+		explicit1h = true
 	}
 	lc := w.LongContext
 	if lc == nil {
 		lc = w.LongContextStored
 	}
 	if lc != nil {
-		if r.LongContext, err = lc.tier(r, val); err != nil {
+		if r.LongContext, err = lc.tier(r, explicit1h, val); err != nil {
 			return Rates{}, err
 		}
 	}
@@ -172,8 +174,10 @@ func (w rawRates) rates() (Rates, error) {
 }
 
 // tier reads a long-context block over the base rates it belongs to: a rate the
-// block leaves out keeps the base value. A threshold is required and positive.
-func (l *rawLongContext) tier(base Rates, val func(*float64) (float64, error)) (*LongContext, error) {
+// block leaves out keeps the base value, except the one-hour write rate when the
+// base never named one: that is twice the input, so it follows the tier's input.
+// A threshold is required and positive.
+func (l *rawLongContext) tier(base Rates, explicit1h bool, val func(*float64) (float64, error)) (*LongContext, error) {
 	if l.Threshold == nil || *l.Threshold <= 0 {
 		return nil, errors.New("a long-context tier needs a positive threshold")
 	}
@@ -185,6 +189,9 @@ func (l *rawLongContext) tier(base Rates, val func(*float64) (float64, error)) (
 			return nil, err
 		}
 		out.Input = v
+		if !explicit1h {
+			out.CacheCreation1h = 2 * v
+		}
 	}
 	if l.Output != nil {
 		v, err := val(l.Output)
@@ -443,7 +450,9 @@ func (t *Table) Lookup(provider, model string) (Rates, bool) {
 			return Rates{}, true
 		}
 	}
-	if t.synced != nil {
+	// The catalog files a model under its id without the `:free` tag, so a free
+	// variant would take its paid sibling's price.
+	if t.synced != nil && !strings.HasSuffix(lower, ":free") {
 		if o := t.synced(); o != nil {
 			for _, own := range owners {
 				if r, ok := o.Price(own, model); ok {

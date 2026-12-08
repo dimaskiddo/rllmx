@@ -291,19 +291,28 @@ func TestACustomSkillKeepsItsModeAndTerms(t *testing.T) {
 	}
 }
 
-// A draft that pins its routing writes no routable flag, and the Studio pins it
-// to every request whatever mode the draft carried.
+// A draft that pins its routing writes no routable flag and keeps the mode it
+// names; a pinned draft that names none runs on every request.
 func TestADraftCanPinItsRouting(t *testing.T) {
-	dir := t.TempDir()
-	d := customDraft()
-	d.Routable = false
-	d.RoutingMode = "smart"
-	id, err := Create(dir, d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, _, err := LoadDir(filepath.Join(dir, id))
-	if err != nil || m.Routable || m.Mode() != "always" {
-		t.Fatalf("m %+v err %v", m, err)
+	for _, c := range []struct {
+		named string
+		mode  string
+	}{
+		{"smart", "smart"},
+		{"always", "always"},
+		{"", "always"},
+	} {
+		dir := t.TempDir()
+		d := customDraft()
+		d.Routable = false
+		d.RoutingMode = c.named
+		id, err := Create(dir, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := LoadDir(filepath.Join(dir, id))
+		if err != nil || m.Routable || m.Mode() != c.mode {
+			t.Fatalf("%q: m %+v err %v", c.named, m, err)
+		}
 	}
 }

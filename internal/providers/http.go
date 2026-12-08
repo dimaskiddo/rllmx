@@ -413,7 +413,7 @@ func readJWTFile(dataDir string) ([]byte, error) {
 func (h *HTTP) Runners(app *App) []Runner {
 	srv := server.NewHTTP(h.Settings, server.Rewrite(h.Engine), h.Guard, h.Engine.Routes, app.Log)
 	srv.WaitFor(app.Data().Gate)
-	out := []Runner{srv, newOAuthRunner(app, h, h.OAuthSettings), newQuotaPingRunner(app, h), newProbeRunner(app, h.Probes, h), newCatalogRunner(app, h.CatalogSync, h.CatalogSync.Enabled), newDeclaredRunner(app, h), newSkillPruneRunner(app, h)}
+	out := []Runner{srv, newOAuthRunner(app, h, h.OAuthSettings), newQuotaPingRunner(app, h), newProbeRunner(app, h.Probes, h), newCatalogRunner(app, h.CatalogSync, h.CatalogSync.Enabled), newDeclaredRunner(app, h), newSkillStartRunner(app, h)}
 	if h.Tracer != nil {
 		out = append(out, newTraceRunner(app, h.Tracer))
 	}

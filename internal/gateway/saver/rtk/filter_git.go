@@ -28,6 +28,10 @@ func gitDiff(diff string) string {
 			for i < len(lines) && diffHeaderLine(lines[i]) {
 				i++
 			}
+		case strings.HasPrefix(line, "Binary files "):
+			// The one line that says a file changed without a hunk to show it.
+			out = append(out, line)
+			i++
 		case strings.HasPrefix(line, "@@ "):
 			oldN, newN, ok := hunkCounts(line)
 			if !ok {
@@ -72,7 +76,7 @@ func gitDiff(diff string) string {
 // diff --git line and the first hunk.
 func diffHeaderLine(line string) bool {
 	for _, p := range []string{"index ", "--- ", "+++ ", "old mode ", "new mode ", "deleted file mode ", "new file mode ",
-		"similarity index ", "dissimilarity index ", "rename from ", "rename to ", "copy from ", "copy to ", "Binary files "} {
+		"similarity index ", "dissimilarity index ", "rename from ", "rename to ", "copy from ", "copy to "} {
 		if strings.HasPrefix(line, p) {
 			return true
 		}

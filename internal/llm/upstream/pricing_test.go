@@ -450,8 +450,9 @@ func TestALongContextBlockIsValidatedAndRoundTripsThroughTheStoredSpelling(t *te
 	if err != nil || card.LongContext == nil || card.LongContext.Threshold != 50 || card.LongContext.Input != 3 || card.LongContext.Output != 2 {
 		t.Fatalf("%+v %v", card, err)
 	}
-	// A rate the tier leaves out keeps the base value.
-	if card.LongContext.Cached != 1 || card.LongContext.CacheCreation != 1 || card.LongContext.CacheCreation1h != 2 {
+	// A rate the tier leaves out keeps the base value; an hour write the base
+	// never named is twice the tier's own input.
+	if card.LongContext.Cached != 1 || card.LongContext.CacheCreation != 1 || card.LongContext.CacheCreation1h != 6 {
 		t.Fatalf("%+v", card.LongContext)
 	}
 	raw, err := card.MarshalJSON()
@@ -461,5 +462,27 @@ func TestALongContextBlockIsValidatedAndRoundTripsThroughTheStoredSpelling(t *te
 	again, err := ParseCard(raw)
 	if err != nil || !reflect.DeepEqual(again, card) {
 		t.Fatalf("round trip: %+v vs %+v (%v) via %s", again, card, err, raw)
+	}
+}
+
+func TestAnExplicitBaseHourRateKeepsItsValueInTheTier(t *testing.T) {
+	card, err := ParseCard([]byte(`{"input":1,"output":2,"cache_creation_1h":5,"long_context":{"threshold":50,"input":3}}`))
+	if err != nil || card.LongContext == nil || card.LongContext.CacheCreation1h != 5 {
+		t.Fatalf("%+v %v", card.LongContext, err)
+	}
+	card, err = ParseCard([]byte(`{"input":1,"output":2,"long_context":{"threshold":50,"input":3,"cache_creation_1h":7}}`))
+	if err != nil || card.LongContext.CacheCreation1h != 7 {
+		t.Fatalf("%+v %v", card.LongContext, err)
+	}
+}
+
+func TestALongContextRequestBillsItsHourWritesAtTwiceTheTierInput(t *testing.T) {
+	card, err := ParseCard([]byte(`{"input":0.1,"output":0.5,"long_context":{"threshold":100000,"input":0.5,"output":2.5}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cost := card.Cost(Usage{Prompt: 150_000, CacheCreation: 150_000, CacheCreation1h: 150_000})
+	if want := 150_000 * 1.0 / 1e6; math.Abs(cost-want) > 1e-9 {
+		t.Fatalf("cost %v, want %v", cost, want)
 	}
 }

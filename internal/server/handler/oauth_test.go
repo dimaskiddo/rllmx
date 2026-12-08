@@ -68,7 +68,7 @@ func newOAuthRig(t *testing.T, tokenBody string) *oauthRig {
 	t.Cleanup(token.Close)
 
 	reg, err := upstream.Load(fstest.MapFS{
-		"data/claude.json": {Data: []byte(`{"id":"claude","category":"oauth","transport":{"baseUrl":"https://x.example/v1","format":"claude"},"models":[],` +
+		"data/claude.json": {Data: []byte(`{"id":"claude","alias":"cc","category":"oauth","transport":{"baseUrl":"https://x.example/v1","format":"claude"},"models":[],` +
 			`"oauth":{"flow":"code-pkce","authorizeUrl":"https://a.example/authorize","tokenUrl":"` + token.URL + `","scope":"s","redirect":"local","exchange":"form","refresh":{"encoding":"json","leadSeconds":300}}}`)},
 		"data/dev.json": {Data: []byte(`{"id":"dev","category":"oauth","transport":{"baseUrl":"https://x.example/v1","format":"openai"},"models":[],` +
 			`"oauth":{"flow":"device","noReconnect":true,"deviceUrl":"` + token.URL + `/device","tokenUrl":"` + token.URL + `/token","scope":"s"}}`)},
@@ -442,16 +442,18 @@ func TestAReconnectNamesARowOfThisProviderAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		query string
-		want  int
+		provider, query string
+		want            int
 	}{
-		"no target":         {"", 200},
-		"its own row":       {"?reconnectConnectionId=" + own.ID, 200},
-		"another provider":  {"?reconnectConnectionId=" + foreign.ID, 404},
-		"an api key row":    {"?reconnectConnectionId=" + keyRow.ID, 404},
-		"a row that is not": {"?reconnectConnectionId=nope", 404},
+		"no target":                    {"claude", "", 200},
+		"its own row":                  {"claude", "?reconnectConnectionId=" + own.ID, 200},
+		"its own row by the alias":     {"cc", "?reconnectConnectionId=" + own.ID, 200},
+		"another provider":             {"claude", "?reconnectConnectionId=" + foreign.ID, 404},
+		"another provider by an alias": {"cc", "?reconnectConnectionId=" + foreign.ID, 404},
+		"an api key row":               {"claude", "?reconnectConnectionId=" + keyRow.ID, 404},
+		"a row that is not":            {"claude", "?reconnectConnectionId=nope", 404},
 	} {
-		code, _, raw := o.call("GET", "/api/oauth/claude/authorize"+tc.query, "", o.cookie)
+		code, _, raw := o.call("GET", "/api/oauth/"+tc.provider+"/authorize"+tc.query, "", o.cookie)
 		if code != tc.want {
 			t.Errorf("%s: %d %s", name, code, raw)
 		}

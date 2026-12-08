@@ -39,7 +39,7 @@ func (s *Service) Offer(e upstream.Entry) (Offer, bool) {
 	o := Offer{
 		Flow: e.OAuth.Flow, PAT: e.OAuth.PAT, Bulk: e.OAuth.Bulk,
 		AppFromAccount: e.OAuth.AppFromAccount,
-		Reconnect:      !e.OAuth.NoReconnect && !e.OAuth.AppFromAccount && e.OAuth.Flow != upstream.FlowImport,
+		Reconnect:      e.OAuth.RenewsInPlace(),
 		Fields:         e.OAuth.Fields,
 		Enabled:        !errors.Is(err, ErrDisabled),
 	}

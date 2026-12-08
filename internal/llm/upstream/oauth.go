@@ -502,6 +502,15 @@ func (o *OAuth) validateDialect() error {
 	return nil
 }
 
+// RenewsInPlace reports a login that can refresh an existing account: not one
+// marked noReconnect, not one that brings its own application with the account
+// (its tokens belong to that application), and not an import, which has no
+// login to repeat. The dashboard's offer and both start routes read this one
+// answer.
+func (o *OAuth) RenewsInPlace() bool {
+	return o != nil && !o.NoReconnect && !o.AppFromAccount && o.Flow != FlowImport
+}
+
 // UsesDeviceID reports whether a call header asks for the account's device id.
 func (o *OAuth) UsesDeviceID() bool {
 	for _, v := range o.CallHeaders {

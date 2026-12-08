@@ -466,6 +466,13 @@ func TestASyncedPriceFillsInAfterTheProvidersOwnAndNeverPricesAFreeModel(t *test
 	if r, ok := live.Lookup("claude", "cline-free/m"); !ok || r.Input != 0 {
 		t.Errorf("a free model took a synced price: %+v %v", r, ok)
 	}
+	overlay.Prices["claude:paid"] = Rates{Input: 4, Output: 4}
+	if r, ok := live.Lookup("claude", "vendor/paid:free"); ok && r.Input != 0 {
+		t.Errorf("a :free variant took its paid sibling's synced price: %+v", r)
+	}
+	if r, ok := live.Lookup("claude", "vendor/paid"); !ok || r.Input != 4 {
+		t.Errorf("the paid model lost its synced price: %+v %v", r, ok)
+	}
 	overlay = nil
 	if r, _ := live.Lookup("claude", "static"); r.Input != 9 {
 		t.Errorf("without a catalog the static price answers: %+v", r)

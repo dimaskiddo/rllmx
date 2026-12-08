@@ -239,7 +239,7 @@ func (h *Usage) CodexResetCredits(c *gin.Context) {
 		// The provider has just freed the window, so the lock that followed the
 		// old deadline is stale and the account serves again at once.
 		if st := h.store(); st != nil {
-			if err := st.Connections().ClearLocks(c.Request.Context(), conn.ID, repository.ClearAllModels, time.Now(), time.Time{}); err != nil {
+			if err := st.Connections().ClearAllLocks(c.Request.Context(), conn.ID, time.Now()); err != nil {
 				h.failed(c, "codex-reset", "The credit was spent but the lock could not be cleared", err)
 				return
 			}

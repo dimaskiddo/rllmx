@@ -39,7 +39,9 @@ func (s *Service) StartDevice(ctx context.Context, provider, bind string, reconn
 	if err != nil {
 		return DeviceStarted{}, err
 	}
-	if firstOf(reconnect) != "" && f.NoReconnect {
+	// A device login cannot bring its own application, so for it this is the
+	// noReconnect flag; the one rule keeps both routes and the offer alike.
+	if firstOf(reconnect) != "" && !f.RenewsInPlace() {
 		return DeviceStarted{}, ErrNoReconnect
 	}
 	if f.Flow != upstream.FlowDevice {

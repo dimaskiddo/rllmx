@@ -58,6 +58,7 @@ func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration,
 	done, frames := 0, 0
 	_, rest, _ := executor.PeekUntil(ctx, body, idle, func(seen []byte) (int, bool, bool) {
 		chunk := seen[done:]
+		prev := done
 		done = len(seen)
 		v, output := scan.add(chunk)
 		if v != peekClean {
@@ -67,8 +68,8 @@ func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration,
 		if output {
 			return 0, false, true
 		}
-		// Every frame boundary in this read is one held handshake frame.
-		if n := bytes.Count(chunk, []byte("\n\n")); n > 0 {
+		// Every frame boundary that ends in this read is one held handshake frame.
+		if n := frameEnds(seen, prev); n > 0 {
 			frames += n
 			if eager || frames >= maxBootstrapFrames {
 				return 0, false, true
@@ -77,6 +78,30 @@ func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration,
 		return 0, false, false
 	})
 	return verdict, rest
+}
+
+// frameEnds counts the blank lines that close an event and end at or after from,
+// whether the stream writes them as LF or CRLF. It starts a few bytes back, so a
+// boundary split across two reads is counted once, in the read that completes it.
+func frameEnds(seen []byte, from int) int {
+	start := max(from-3, 0)
+	n := 0
+	for i := start; i < len(seen); i++ {
+		if seen[i] != '\n' {
+			continue
+		}
+		j := i + 1
+		if j < len(seen) && seen[j] == '\r' {
+			j++
+		}
+		if j < len(seen) && seen[j] == '\n' {
+			if j >= from {
+				n++
+			}
+			i = j
+		}
+	}
+	return n
 }
 
 // peekScan looks for an error event that comes before any output, lowercasing

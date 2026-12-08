@@ -73,7 +73,7 @@ func (GeminiCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Reques
 				if !d.Exists() {
 					d = p.Get("inline_data")
 				}
-				mt := cmp.Or(d.Get("mimeType").String(), d.Get("mime_type").String())
+				mt := strings.ToLower(cmp.Or(d.Get("mimeType").String(), d.Get("mime_type").String()))
 				data := d.Get("data").String()
 				switch {
 				case strings.HasPrefix(mt, "image/"):

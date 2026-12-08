@@ -160,14 +160,12 @@ func Compress(text, tool string) (string, string) {
 	return out, name
 }
 
-// diffText reports a block that carries a diff: trailing blanks and carriage
-// returns are part of its changes, so they are never stripped.
+// diffText reports a block that carries a diff anywhere in it: trailing blanks
+// and carriage returns are part of its changes, so they are never stripped. A
+// `git show` or `git log -p` opens with a header that can run past any window.
 func diffText(body string) bool {
-	head := body
-	if len(head) > detectWindow {
-		head = text.CutBytes(head, detectWindow)
-	}
-	return reDiffHead.MatchString(head) || reDiffHunk.MatchString(head)
+	return strings.HasPrefix(body, "diff --git ") || strings.Contains(body, "\ndiff --git ") ||
+		strings.HasPrefix(body, "@@ ") || strings.Contains(body, "\n@@ ")
 }
 
 // normalize removes bytes that were never displayed: colour codes and window

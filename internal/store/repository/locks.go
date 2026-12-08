@@ -14,6 +14,15 @@ import (
 // LockPrefix starts the name of every per-model lock field in a connection's data.
 const LockPrefix = modelLockPrefix
 
+// accountLockModel is the name the dashboard shows for the account-level lock,
+// and the one model id whose lock key is that lock's own.
+const accountLockModel = "__all"
+
+// ReservedModel reports a model id that would address the account-level lock
+// instead of a model's: nothing that takes a client's model string may lock or
+// clear under it.
+func ReservedModel(model string) bool { return model == accountLockModel }
+
 // LockKey is the data field that holds the lock of a model, or the
 // account-level lock for an empty model.
 func LockKey(model string) string {
@@ -112,6 +121,17 @@ func dropEndedLocks(d *document.Doc, at time.Time) error {
 // opened only when it has something to change. The transaction still re-reads
 // under the lock: a failure recorded between the two reads is honoured.
 func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, since time.Time) error {
+	return r.clearLocks(ctx, id, model, false, at, since)
+}
+
+// ClearAllLocks drops every lock of a connection, whatever model it is for and
+// however far off its deadline. A success clears only the locks it has outlived;
+// an operator or a provider that says the limit is gone clears them all.
+func (r *ConnectionsRepo) ClearAllLocks(ctx context.Context, id string, at time.Time) error {
+	return r.clearLocks(ctx, id, "", true, at, time.Time{})
+}
+
+func (r *ConnectionsRepo) clearLocks(ctx context.Context, id, model string, all bool, at, since time.Time) error {
 	c, found, err := r.Get(ctx, id)
 	if err != nil {
 		return err
@@ -121,7 +141,7 @@ func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, 
 	}
 	if d := c.Doc(); !c.Corrupt && !failedSince(d, since) {
 		status, _ := d.GetString("testStatus")
-		if drop, _ := locksToClear(d, model, at); len(drop) == 0 && status != "unavailable" {
+		if drop, _ := locksToClear(d, model, all, at); len(drop) == 0 && status != "unavailable" {
 			return nil
 		}
 	}
@@ -134,7 +154,7 @@ func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, 
 			return nil
 		}
 		status, _ := d.GetString("testStatus")
-		drop, active := locksToClear(d, model, at)
+		drop, active := locksToClear(d, model, all, at)
 		if len(drop) == 0 && status != "unavailable" {
 			return nil
 		}
@@ -156,16 +176,10 @@ func (r *ConnectionsRepo) ClearLocks(ctx context.Context, id, model string, at, 
 	})
 }
 
-// ClearAllModels asks ClearLocks to drop every lock of a connection, whatever
-// model it is for and however far off its deadline. A success clears only the
-// locks it has outlived; an operator or a provider that says the limit is gone
-// clears them all.
-const ClearAllModels = "*"
-
 // locksToClear is what a success would drop on one row, and whether a lock in
 // the future keeps the account unavailable. The read-ahead and the write share
 // it, so the two cannot disagree on whether there is anything to do.
-func locksToClear(d document.Doc, model string, at time.Time) (drop []string, active bool) {
+func locksToClear(d document.Doc, model string, all bool, at time.Time) (drop []string, active bool) {
 	for _, k := range d.Keys() {
 		if !strings.HasPrefix(k, modelLockPrefix) || d.IsNull(k) {
 			continue
@@ -175,7 +189,7 @@ func locksToClear(d document.Doc, model string, at time.Time) (drop []string, ac
 		switch {
 		case model != "" && (k == LockKey(model) || k == accountLockKey):
 			drop = append(drop, k)
-		case model == ClearAllModels:
+		case all:
 			// An explicit clear, not a success: every lock goes, however far off
 			// its deadline.
 			drop = append(drop, k)

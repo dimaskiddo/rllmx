@@ -565,6 +565,24 @@ func TestACommandCodeModelKeepsItsReasoningWindowAndImageInput(t *testing.T) {
 	}
 }
 
+// A global row or family rule written for a model's own vendor answered first
+// and handed the lane a window, a thinking format and media input it does not take.
+func TestACommandCodeModelWithAFamilyRowStillGetsTheLaneDefaults(t *testing.T) {
+	c := caps(t)
+	for _, model := range []string{"claude-fable-5-2", "google/gemini-4-carbon"} {
+		got := c.For("commandcode", model)
+		if got.ThinkingFormat != "commandcode" || got.ContextWindow != 1000000 || got.MaxOutput != 200000 {
+			t.Errorf("%s: %+v", model, got)
+		}
+		if got.PDF || got.AudioInput || got.VideoInput {
+			t.Errorf("%s: the lane accepts only text and images: %+v", model, got)
+		}
+	}
+	if got := c.For("google", "gemini-4-carbon"); got.ThinkingFormat != "gemini-level" {
+		t.Errorf("another provider lost the family rule: %+v", got)
+	}
+}
+
 func TestAComboSeatUnderTheProvidersAliasGetsTheSameCapabilities(t *testing.T) {
 	c := caps(t)
 	// "kr" is Kiro's operator-facing alias; capability rows are keyed by its id.
