@@ -299,14 +299,7 @@ func withUserID(body []byte, d *Disguise) []byte {
 	existing := gjson.GetBytes(body, "metadata.user_id").String()
 	session := SessionOf(existing)
 	if !text.IsUUID(session) {
-		session = cleanSession(d.Session)
-	}
-	if !text.IsUUID(session) {
-		seed := session
-		if seed == "" || strings.ContainsFunc(seed, func(r rune) bool { return r < 0x20 }) {
-			seed = dialect.NewID()
-		}
-		session = deriveUUID("claude-session:" + seed)
+		session = SessionUUID(cleanSession(d.Session))
 	}
 	device := sha256.Sum256([]byte("claude-device:" + d.Conn))
 	account := d.Account
@@ -365,6 +358,20 @@ func cleanSession(s string) string {
 		s = strings.TrimSpace(s[7:])
 	}
 	return s
+}
+
+// SessionUUID is the session a Claude request presents: the value itself when it
+// is a uuid, else one derived from it, so a header never carries a client string
+// that the real tool could not have sent.
+func SessionUUID(s string) string {
+	if text.IsUUID(s) {
+		return s
+	}
+	seed := s
+	if seed == "" || strings.ContainsFunc(seed, func(r rune) bool { return r < 0x20 }) {
+		seed = dialect.NewID()
+	}
+	return deriveUUID("claude-session:" + seed)
 }
 
 // deriveUUID is a v4-shaped id derived from a seed.

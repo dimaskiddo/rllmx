@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -26,11 +27,52 @@ func (p *Pipeline) Videos(ctx context.Context, in Input, action string) Output {
 	default:
 		return p.reject(in, failureOutput(http.StatusBadRequest, "The request names no video action"))
 	}
+	if msg := videoHeaders(in); msg != "" {
+		return p.reject(in, failureOutput(http.StatusBadRequest, msg))
+	}
 	name, body, out, ok := p.videoTarget(in)
 	if !ok {
 		return p.reject(in, out)
 	}
 	return p.run(ctx, upstream.KindVideo, in, parsed{model: name, body: body, action: action})
+}
+
+// videoHeaders checks the two request headers a video create forwards, so a
+// provider never receives a value the client could not have meant: a body type
+// it cannot read, or a key that would be dropped or mangled on the way.
+func videoHeaders(in Input) string {
+	const unsupported = "The request body type is not supported"
+	if ct := strings.TrimSpace(in.ContentType); ct != "" {
+		mt, params, err := mime.ParseMediaType(ct)
+		switch {
+		case err != nil:
+			return unsupported
+		case mt == "multipart/form-data":
+			if params["boundary"] == "" {
+				return unsupported
+			}
+		case mt != "application/json" && !strings.HasSuffix(mt, "+json"):
+			return unsupported
+		}
+	}
+	if key := in.IdempotencyKey; key != "" {
+		if len(key) > maxIdempotencyKey || !visibleASCII(key) {
+			return "The Idempotency-Key header is not usable"
+		}
+	}
+	return ""
+}
+
+// maxIdempotencyKey is the longest key a provider is asked to keep.
+const maxIdempotencyKey = 255
+
+func visibleASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] < 0x21 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // videoTarget is the routing name and the body to forward.

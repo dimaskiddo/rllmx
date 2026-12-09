@@ -35,8 +35,30 @@ const (
 	betaCacheEvict        = "prompt-caching-evict-2026-05-12"
 	betaCacheDiagnosis    = "cache-diagnosis-2026-04-07"
 	betaFastMode          = "fast-mode-2026-02-01"
+	betaTiming            = "timing-2026-09-09"
+	betaThinkingResume    = "thinking-resumption-2026-07-17"
+	betaAFK               = "afk-mode-2026-01-31"
 	betaClaudeCode        = "claude-code-20250219"
 )
+
+// knownBeta reports a flag this router understands: one the table above builds
+// from, or one the provider's data names. A client that is not Claude Code may
+// ask for these and nothing else.
+func knownBeta(b *upstream.Beta, f string) bool {
+	if b != nil && slices.Contains(b.Base, f) {
+		return true
+	}
+	switch f {
+	case betaOAuth, betaContext1M, betaRedactThinking, betaMidSystem, betaMidOutputConfig,
+		betaPerTurnControl, betaMidToolChanges, betaInlineTools, betaClearAt, betaDangerousToolUse,
+		betaAdvisorTool, betaAdvancedToolUse, betaEffort, betaServerFallback, betaFallbackCredit,
+		betaStructuredOutputs, betaThinkingDisplay, betaThinkingBinding, betaExtendedCache,
+		betaCacheEvict, betaCacheDiagnosis, betaFastMode, betaTiming, betaThinkingResume,
+		betaAFK, betaClaudeCode:
+		return true
+	}
+	return false
+}
 
 // betaInput is what the beta list of one Claude request depends on besides the
 // model and the body.
@@ -56,8 +78,8 @@ type betaInput struct {
 // asked for, so the list matches the tool's current wire shape instead of a
 // fixed superset. A confirmed native client starts from its own list, minus the
 // redaction flag when it asks for summarized thinking, and the flags the model
-// and the body call for are added to it. Order is kept and
-// nothing repeats; a flag the table does not know is forwarded.
+// and the body call for are added to it. Order is kept and nothing repeats; a
+// client flag the table does not know passes only from a confirmed native one.
 func betaList(b *upstream.Beta, model string, body []byte, in betaInput) string {
 	if b == nil {
 		return strings.Join(dedupe(in.Client), ",")
@@ -129,6 +151,12 @@ func betaList(b *upstream.Beta, model string, body []byte, in betaInput) string 
 	when(betaCacheDiagnosis, gjson.GetBytes(body, "diagnostics").Exists())
 	for _, f := range in.Client {
 		if in.Native && f == betaRedactThinking && (display == "summarized" || display == "updates") {
+			continue
+		}
+		// A client that is not Claude Code may ask only for a flag this router
+		// knows; anything else would put a shape the real tool never sends on a
+		// request disguised as it.
+		if !in.Native && !knownBeta(b, f) {
 			continue
 		}
 		add(f)

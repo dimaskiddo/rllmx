@@ -368,3 +368,62 @@ func TestASlowSuccessDoesNotClearAFailureThatLandedMeanwhile(t *testing.T) {
 		t.Fatal("an older success cleared a failure that was recorded after it began")
 	}
 }
+
+// A body type the provider cannot read, or one whose multipart boundary is
+// gone, is refused before anything is sent.
+func TestAVideoCreateWithAnUnusableBodyTypeIsRefused(t *testing.T) {
+	for _, ct := range []string{"text/plain", "multipart/form-data", "application/json; charset="} {
+		var calls atomic.Int32
+		p, _, _ := videoRig(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			_, _ = w.Write([]byte(`{"request_id":"r1"}`))
+		}, "KEY")
+		in := videoCreate("xai/grok-imagine-video")
+		in.ContentType = ct
+		out := p.Videos(context.Background(), in, media.VideoGenerations)
+		if out.Status != http.StatusBadRequest {
+			t.Fatalf("%q: %d %s", ct, out.Status, out.Body)
+		}
+		if calls.Load() != 0 {
+			t.Fatalf("%q reached the provider", ct)
+		}
+	}
+}
+
+// A key a provider would drop, cut or mangle is refused, because a retried job
+// without its key is billed twice.
+func TestAVideoCreateWithAnUnusableIdempotencyKeyIsRefused(t *testing.T) {
+	for _, key := range []string{"two words", strings.Repeat("k", 256), "kéy"} {
+		var calls atomic.Int32
+		p, _, _ := videoRig(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			_, _ = w.Write([]byte(`{"request_id":"r1"}`))
+		}, "KEY")
+		in := videoCreate("xai/grok-imagine-video")
+		in.IdempotencyKey = key
+		out := p.Videos(context.Background(), in, media.VideoGenerations)
+		if out.Status != http.StatusBadRequest {
+			t.Fatalf("%q: %d %s", key, out.Status, out.Body)
+		}
+		if calls.Load() != 0 {
+			t.Fatalf("%q reached the provider", key)
+		}
+	}
+}
+
+// A usable pair is forwarded as the client sent it.
+func TestAVideoCreateForwardsAUsableBodyTypeAndKey(t *testing.T) {
+	var gotType, gotKey string
+	p, _, _ := videoRig(t, func(w http.ResponseWriter, r *http.Request) {
+		gotType, gotKey = r.Header.Get("Content-Type"), r.Header.Get("Idempotency-Key")
+		_, _ = w.Write([]byte(`{"request_id":"r1"}`))
+	}, "KEY")
+	in := videoCreate("xai/grok-imagine-video")
+	in.ContentType, in.IdempotencyKey = "application/json; charset=utf-8", "job-42"
+	if out := p.Videos(context.Background(), in, media.VideoGenerations); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if gotType != in.ContentType || gotKey != in.IdempotencyKey {
+		t.Fatalf("%q %q", gotType, gotKey)
+	}
+}

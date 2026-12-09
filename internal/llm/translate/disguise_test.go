@@ -386,6 +386,20 @@ func TestSessionOf(t *testing.T) {
 	}
 }
 
+func TestSessionUUIDKeepsAUUIDAndDerivesAnythingElse(t *testing.T) {
+	const id = "3f2b8c1e-9a4d-4c7e-8b1a-2d5e6f7a8b9c"
+	if got := SessionUUID(id); got != id {
+		t.Fatalf("a uuid was replaced: %q", got)
+	}
+	first, second := SessionUUID("conv-1"), SessionUUID("conv-1")
+	if !text.IsUUID(first) || first != second {
+		t.Fatalf("a conversation id became %q then %q", first, second)
+	}
+	if got := SessionUUID(""); !text.IsUUID(got) {
+		t.Fatalf("an empty id became %q", got)
+	}
+}
+
 func FuzzCloak(f *testing.F) {
 	for _, s := range []string{cloakBody, `{}`, `{"tools":[]}`, `{"tools":[{"name":"a"}]}`, `{"system":1}`, `{"messages":[{"content":[{"type":"tool_use"}]}]}`, `[]`, ``} {
 		f.Add(s)

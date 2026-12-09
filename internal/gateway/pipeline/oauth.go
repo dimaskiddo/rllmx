@@ -203,15 +203,16 @@ func (c *call) session(conn repository.Connection) string {
 // sessionHeader is the value of a login's session header. A keyed header sends a
 // hash bound to the account, so a client cannot choose what an upstream sees; a
 // plain one sends the id the user id carries, which is how Claude Code itself
-// agrees with its body.
+// agrees with its body, and always as a uuid, because that is the only shape the
+// real tool sends.
 func sessionHeader(h *upstream.SessionHeader, session, connID string, store *conversation.Store, body []byte) string {
 	if h.Keyed {
 		return store.Bound(session, connID)
 	}
-	if id := translate.SessionOf(gjson.GetBytes(body, "metadata.user_id").String()); id != "" {
+	if id := translate.SessionOf(gjson.GetBytes(body, "metadata.user_id").String()); text.IsUUID(id) {
 		return id
 	}
-	return strings.TrimPrefix(session, "claude:")
+	return translate.SessionUUID(strings.TrimPrefix(session, "claude:"))
 }
 
 // ready renews the token first when it is due. Only a dead account stops the

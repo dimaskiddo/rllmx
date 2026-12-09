@@ -129,6 +129,18 @@ func TestTheBetaListFollowsTheModelTheBodyAndTheCredential(t *testing.T) {
 	}
 }
 
+func TestANonNativeClientKeepsOnlyTheBetaFlagsThisRouterKnows(t *testing.T) {
+	b := &upstream.Beta{Base: []string{betaClaudeCode}}
+	client := []string{betaTiming, "zz-unknown"}
+	got := betaList(b, "claude-haiku-5-5", []byte(`{}`), betaInput{OAuth: true, Client: client})
+	if !strings.Contains(got, betaTiming) || strings.Contains(got, "zz-unknown") {
+		t.Fatalf("%q", got)
+	}
+	if native := betaList(b, "claude-haiku-5-5", []byte(`{}`), betaInput{OAuth: true, Native: true, Client: client}); !strings.Contains(native, "zz-unknown") {
+		t.Fatalf("a native client keeps its own list: %q", native)
+	}
+}
+
 func TestAConfirmedNativeClientKeepsItsOwnBetaListMinusRedactionWhenItAsksForSummaries(t *testing.T) {
 	b := &upstream.Beta{Base: []string{betaClaudeCode}}
 	client := []string{betaClaudeCode, betaRedactThinking, "mine"}
@@ -259,7 +271,7 @@ func (r *rig) do2(body string) (Output, *httptest.ResponseRecorder) {
 func TestTheHeadersOfAClaudeLogin(t *testing.T) {
 	r := newRig(t, tests.Reply{ContentType: "application/json", Body: claudeMsg})
 	r.token("sub", "a@x.test", oauthToken, "")
-	client := http.Header{"User-Agent": {"my-sdk/1"}, "Anthropic-Beta": {"client-flag, other"}, "Authorization": {"Bearer router-key"}, "X-Api-Key": {"nope"}}
+	client := http.Header{"User-Agent": {"my-sdk/1"}, "Anthropic-Beta": {betaTiming + ", other"}, "Authorization": {"Bearer router-key"}, "X-Api-Key": {"nope"}}
 	if out, _ := r.subCall(PickHeaders(client), subBody); out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
@@ -273,10 +285,13 @@ func TestTheHeadersOfAClaudeLogin(t *testing.T) {
 		}
 	}
 	beta := strings.Split(call.Header.Get("Anthropic-Beta"), ",")
-	for _, f := range []string{"base-a", "redact-y", betaOAuth, betaExtendedCache, "client-flag", "other"} {
+	for _, f := range []string{"base-a", "redact-y", betaOAuth, betaExtendedCache, betaTiming} {
 		if !slices.Contains(beta, f) {
 			t.Errorf("beta %v lacks %s", beta, f)
 		}
+	}
+	if slices.Contains(beta, "other") {
+		t.Errorf("a flag the table does not know was forwarded: %v", beta)
 	}
 	if call.Header.Get("Accept") != "" && call.Header.Get("Accept") == "text/event-stream" {
 		t.Error("the tool's Accept was replaced")

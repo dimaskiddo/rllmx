@@ -90,6 +90,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 322 | grok-web (Chrome-TLS) and gemini-web, muse-web (browser DOM) stay deferred. **Recorded** | A TLS-fingerprint or browser client is a spawned process or an impersonation path (`design doc 22`) |
 | 323 | tokenrouter and venice are served through the OpenAI embeddings and images adapters, and GitHub's Copilot embeddings are served with the login's identity headers. The reference lists the configs and answers "does not support" for the first two, and has no data path for the third. **Built** | A provider whose data lists a service answers it |
 | 324 | A media refusal of 401 or 403 reaches the client as 502, and the stored row keeps the `auth` or `access_denied` class, as chat does. The reference passes the provider's status on. **Built** | A client keeps a good key when the router's own credential is the one refused |
+| 505 | A video create's `Content-Type` must be JSON or `multipart/form-data` with a boundary, and its `Idempotency-Key` at most 255 visible ASCII bytes; anything else is a 400 before a call is made. The reference forwards both unchecked. **Built** | The two client values a video create forwards should be ones the provider can read: a key it would drop or cut turns a retried job into a second billable one |
 
 ---
 
@@ -100,6 +101,7 @@ One row per lesson; the decision is what the code does because of it.
 | Finding | Decision |
 |---|---|
 | Media is a second request path, not a second pipeline. | `gateway/media` reuses the selector, reporter, refresher, minter and usage writer, and adds one read, one adapter call and one row. |
+| A video create forwarded the client's `Content-Type` and `Idempotency-Key` as sent, so a provider could get a type it cannot parse or a key it would drop. | `videoHeaders` checks both before routing (D505); a usable pair is still forwarded verbatim. |
 | A local daemon's failure is not the account's. | A no-auth service runs without a connection, and its connection is never reported or locked. |
 | The vendors' own documented request shapes must be sent. | Stability's multipart body, fal's `image_size` object and Runway's pixel ratio replace the reference's; divergence 293-296. |
 | Speech adapters must bound memory, and only a stream is not a file. | Every speech adapter reads its whole answer under the 64 MiB cap; only Gemini Live streams. |
