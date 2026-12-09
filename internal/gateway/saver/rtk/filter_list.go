@@ -14,32 +14,49 @@ var reGrepRow = regexp.MustCompile(`^((?:[A-Za-z]:)?[^:]+):(\d+):(.*)$`)
 
 // grepOutput lists each file once with its matches under it, in the order the
 // files first appeared. Every match stays with its line number and its content
-// as written, indentation included. Any row that is not a match, such as a
-// context line, a separator or an error message, means the block is not plain
-// grep output and it comes back as it was.
+// as written, indentation included. A block of compiler or linter diagnostics
+// also fits: a leading "# package" header and the trailer that totals them are
+// kept as written. Any other row that is not a match, such as a context line,
+// a separator or an error message, comes back as the block was.
 func grepOutput(in string) string {
 	type match struct{ line, body string }
 	var order []string
 	byFile := map[string][]match{}
+	var lead, trail []string
 	total := 0
 	for line := range strings.SplitSeq(strings.TrimRight(in, "\n"), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		m := reGrepRow.FindStringSubmatch(line)
-		if m == nil {
-			return in
+		if m := reGrepRow.FindStringSubmatch(line); m != nil {
+			if len(trail) > 0 {
+				return in
+			}
+			if _, seen := byFile[m[1]]; !seen {
+				order = append(order, m[1])
+			}
+			byFile[m[1]] = append(byFile[m[1]], match{m[2], m[3]})
+			total++
+			continue
 		}
-		if _, seen := byFile[m[1]]; !seen {
-			order = append(order, m[1])
+		if total == 0 && rePkgHeader.MatchString(line) {
+			lead = append(lead, line)
+			continue
 		}
-		byFile[m[1]] = append(byFile[m[1]], match{m[2], m[3]})
-		total++
+		if total > 0 && reDiagSummary.MatchString(strings.TrimSpace(line)) {
+			trail = append(trail, line)
+			continue
+		}
+		return in
 	}
 	if total == 0 {
 		return in
 	}
 	var b strings.Builder
+	for _, l := range lead {
+		b.WriteString(l)
+		b.WriteString("\n")
+	}
 	fmt.Fprintf(&b, "%d matches in %d files\n", total, len(order))
 	for _, f := range order {
 		matches := byFile[f]
@@ -47,6 +64,54 @@ func grepOutput(in string) string {
 		for _, m := range matches {
 			fmt.Fprintf(&b, "%s:%s\n", m.line, m.body)
 		}
+	}
+	for _, l := range trail {
+		b.WriteString(l)
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// tscOutput groups a compiler run's errors and warnings by file, in the order
+// the files first appeared, with the message untouched. The trailer that
+// totals them is kept; any other line means the block is not plain compiler
+// output and it comes back as it was.
+func tscOutput(in string) string {
+	type row struct{ line, col, body string }
+	var order []string
+	byFile := map[string][]row{}
+	var trail []string
+	for line := range strings.SplitSeq(strings.TrimRight(in, "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if m := reTscRow.FindStringSubmatch(line); m != nil {
+			if _, seen := byFile[m[1]]; !seen {
+				order = append(order, m[1])
+			}
+			byFile[m[1]] = append(byFile[m[1]], row{m[2], m[3], m[4] + " " + m[5] + ": " + m[6]})
+			continue
+		}
+		if len(order) > 0 && reDiagSummary.MatchString(strings.TrimSpace(line)) {
+			trail = append(trail, line)
+			continue
+		}
+		return in
+	}
+	if len(order) == 0 {
+		return in
+	}
+	var b strings.Builder
+	for _, f := range order {
+		rows := byFile[f]
+		fmt.Fprintf(&b, "%s (%d)\n", f, len(rows))
+		for _, r := range rows {
+			fmt.Fprintf(&b, "  %s:%s: %s\n", r.line, r.col, r.body)
+		}
+	}
+	for _, l := range trail {
+		b.WriteString(l)
+		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

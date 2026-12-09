@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/tidwall/gjson"
 
@@ -56,7 +57,7 @@ func (r smartRouter) chooseSystemOne(ctx context.Context, dest destination, stat
 	}
 	switch dest.entry.Executor {
 	case upstream.ExecutorOpenCode, upstream.ExecutorOpenCodeGo, upstream.ExecutorOpenCodeZen:
-		extra.Set("x-opencode-session", opencode.SessionID("systemone\x00"+r.call.in.RequestID))
+		extra.Set("x-opencode-session", opencode.NewSessionID(time.Now()))
 	}
 	// The call is the plain POST the data names: a provider's own executor
 	// would rewrite it as a chat request to its chat lane.

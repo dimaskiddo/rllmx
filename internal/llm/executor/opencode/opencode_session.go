@@ -1,7 +1,9 @@
 package opencode
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"strconv"
 	"sync"
 	"time"
@@ -9,7 +11,8 @@ import (
 
 // The opencode session id's shape: "ses_", twelve hex of a descending time
 // field, then fourteen base-62 characters. The upstream decodes the field and
-// refuses a session whose counter is not small, so it must keep the real shape.
+// refuses a session whose time is not close to now or whose counter is not
+// small, so the id must keep the real shape.
 const (
 	opencodeBase62     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	opencodeTimeBits   = 1 << 36
@@ -17,34 +20,28 @@ const (
 	opencodeRandomPart = 14
 )
 
-// SessionID is the session id a call outside the chat lanes carries, derived
-// from a seed the caller owns.
-func SessionID(seed string) string { return opencodeSessionID("opencode\x00" + seed) }
+// NewSessionID is the session id a call outside the chat lanes carries, minted
+// from the clock for the same reason the lanes mint theirs.
+func NewSessionID(now time.Time) string { return mintSession(now) }
 
-// opencodeSessionID derives a session id from the keyed conversation. The time
-// field comes from the digest rather than the clock, so one conversation keeps
-// one id across restarts; the counter is the one the client itself sends.
-func opencodeSessionID(seed string) string {
-	sum := sha256.Sum256([]byte(seed))
-	return opencodeSessionFromDigest(sum[:])
-}
-
-// opencodeSessionFromDigest builds the id the way the reference does: five
-// digest bytes masked to the time field, the counter pinned to one, and the
-// following bytes taken into the base-62 alphabet.
-func opencodeSessionFromDigest(d []byte) string {
-	time := beUint40(d[:5]) & (opencodeTimeBits - 1)
-	field := descendTime(time, 1)
-	var b []byte
-	b = append(b, "ses_"...)
-	b = append(b, field...)
-	for i := 6; i < 20 && i < len(d); i++ {
-		b = append(b, opencodeBase62[int(d[i])%62])
-	}
-	for len(b) < len("ses_")+opencodeTimeHex+opencodeRandomPart {
-		b = append(b, '0')
+// mintSession builds an id the way the reference does: the time the call was
+// made, the counter pinned to one, and fourteen random base-62 characters.
+func mintSession(now time.Time) string {
+	b := append([]byte("ses_"), descendTime(uint64(now.UnixMilli()), 1)...)
+	var r [opencodeRandomPart]byte
+	_, _ = rand.Read(r[:])
+	for _, v := range r {
+		b = append(b, opencodeBase62[int(v)%62])
 	}
 	return string(b)
+}
+
+// goSessionID is the Go lane's own id shape: the reference derives it from the
+// scoped conversation instead of the clock, so the lane keeps one id per
+// conversation across turns and restarts.
+func goSessionID(key string) string {
+	sum := sha256.Sum256([]byte("opencode-go\x00" + key))
+	return "ses_" + hex.EncodeToString(sum[:16])
 }
 
 // descendTime is the time field: the low 48 bits of the complement of
@@ -57,14 +54,6 @@ func descendTime(time uint64, counter uint64) string {
 		h = "0" + h
 	}
 	return h
-}
-
-func beUint40(b []byte) uint64 {
-	var v uint64
-	for _, c := range b {
-		v = v<<8 | uint64(c)
-	}
-	return v
 }
 
 // opencodeRequestID is the request id a free-lane call carries: the same shape
@@ -87,64 +76,59 @@ func hexDigit(v byte) string {
 	return string([]byte{digits[v>>4], digits[v&0xf]})
 }
 
-// sessionGens remembers a conversation's session generation after the upstream
-// rejected an id. The map is bounded and entries expire, so a long run cannot
-// grow it: one conversation keeps one id until the lane refuses it.
-type sessionGens struct {
+// sessionMemo holds one clock-minted id per conversation. The upstream reads
+// the id's time field as when the session began, so the id is minted once and
+// reused for the conversation instead of every call; a refused id is forgotten
+// so the next turn asks for a fresh one.
+type sessionMemo struct {
 	mu      sync.Mutex
-	entries map[string]sessionGen
+	entries map[string]memoEntry
 }
 
-type sessionGen struct {
-	gen uint32
-	at  time.Time
+type memoEntry struct {
+	id string
+	at time.Time
 }
 
 const (
-	genSeedsMax = 4096
-	genTTL      = 24 * time.Hour
+	sessionSeedsMax = 4096
+	sessionTTL      = 2 * time.Hour
 )
 
-func (s *sessionGens) get(seed string, now time.Time) uint32 {
+func (s *sessionMemo) get(seed string, now time.Time) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e, ok := s.entries[seed]
-	if !ok || now.Sub(e.at) > genTTL {
-		return 0
+	if e, ok := s.entries[seed]; ok && now.Sub(e.at) <= sessionTTL {
+		e.at = now
+		s.entries[seed] = e
+		return e.id
 	}
-	return e.gen
-}
-
-func (s *sessionGens) bump(seed string, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.entries == nil {
-		s.entries = make(map[string]sessionGen, 16)
+		s.entries = make(map[string]memoEntry, 16)
 	}
-	if len(s.entries) >= genSeedsMax {
+	if len(s.entries) >= sessionSeedsMax {
 		s.expire(now)
 	}
-	s.entries[seed] = sessionGen{gen: s.entries[seed].gen + 1, at: now}
+	id := mintSession(now)
+	s.entries[seed] = memoEntry{id: id, at: now}
+	return id
+}
+
+func (s *sessionMemo) forget(seed string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.entries, seed)
 }
 
 // expire drops entries past their life; a map still full afterwards is cleared
-// rather than grown, which only costs a conversation its earlier generation.
-func (s *sessionGens) expire(now time.Time) {
+// rather than grown, which only costs a conversation its earlier id.
+func (s *sessionMemo) expire(now time.Time) {
 	for k, e := range s.entries {
-		if now.Sub(e.at) > genTTL {
+		if now.Sub(e.at) > sessionTTL {
 			delete(s.entries, k)
 		}
 	}
-	if len(s.entries) >= genSeedsMax {
-		s.entries = make(map[string]sessionGen, 16)
+	if len(s.entries) >= sessionSeedsMax {
+		s.entries = make(map[string]memoEntry, 16)
 	}
-}
-
-// seedWithGen mixes the generation into the seed, so a bumped conversation
-// derives a different id.
-func seedWithGen(seed string, gen uint32) string {
-	if gen == 0 {
-		return seed
-	}
-	return seed + "\x00gen:" + strconv.FormatUint(uint64(gen), 10)
 }

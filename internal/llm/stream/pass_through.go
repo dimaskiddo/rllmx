@@ -38,7 +38,7 @@ func (r *runner) passthrough(ctx context.Context) {
 			if !r.releaseHeld() {
 				return
 			}
-			r.endPassthrough()
+			r.endPassthrough(n)
 			return
 		}
 		if err != nil {
@@ -91,7 +91,7 @@ func (r *runner) passthrough(ctx context.Context) {
 // without a finish is a cut answer, so the client is told instead of being
 // handed an ending the upstream never sent. OpenAI streams end with one
 // [DONE]; Gemini and Ollama have no end marker.
-func (r *runner) endPassthrough() {
+func (r *runner) endPassthrough(n *normalizer) {
 	switch r.j.UpstreamFormat {
 	case translate.FormatResponses:
 		if !r.ended {
@@ -102,6 +102,18 @@ func (r *runner) endPassthrough() {
 		if r.cut(r.streamed) {
 			r.fail(ErrTruncated, ReasonText(ErrTruncated))
 			return
+		}
+		if r.streamed == 0 && r.finish == "" {
+			// Nothing reached the client and the upstream chose nothing: an
+			// empty answer, so a combo may still answer it with its next
+			// member.
+			return
+		}
+		if r.finish == "" {
+			// A strict client rejects a stream that closes without a finish,
+			// so the one the upstream left out is supplied here.
+			r.finish = translate.FinishWithCalls(r.finish, n.calls())
+			r.send([]translate.Frame{n.finishFrame(r.finish)})
 		}
 		r.send([]translate.Frame{{Done: true}})
 	default:
@@ -142,11 +154,38 @@ func responsesFinish(data []byte) string {
 	return ""
 }
 
-// normalizer repairs Chat Completions chunks for strict clients.
+// normalizer repairs Chat Completions chunks for strict clients. It also keeps
+// what the close frame needs, since the upstream may never name an ending.
 type normalizer struct {
-	id   string
-	seen map[int64]bool
-	ids  map[int64]string
+	id    string
+	model string
+	tools bool
+	seen  map[int64]bool
+	ids   map[int64]string
+}
+
+// calls reports whether the answer streamed a tool call, so a finish the
+// upstream left out can name the right reason.
+func (n *normalizer) calls() int {
+	if n.tools {
+		return 1
+	}
+	return 0
+}
+
+// finishFrame is the closing chunk an OpenAI stream gets when the upstream
+// ended it without naming a reason.
+func (n *normalizer) finishFrame(reason string) translate.Frame {
+	id := n.id
+	if id == "" {
+		id = translate.StrictStreamID("")
+	}
+	o := translate.Obj{
+		"id": id, "object": "chat.completion.chunk",
+		"created": time.Now().Unix(), "model": n.model,
+		"choices": []any{translate.Obj{"index": 0, "delta": translate.Obj{}, "finish_reason": reason}},
+	}
+	return translate.Frame{Data: translate.FrameData(o)}
 }
 
 // fix returns a repaired chunk and false when the line is not one worth
@@ -157,11 +196,17 @@ func (n *normalizer) fix(data []byte) ([]byte, bool) {
 	}
 	out := data
 	if gjson.GetBytes(out, "choices").Exists() {
-		if translate.WeakStreamID(gjson.GetBytes(out, "id").String()) {
+		id := gjson.GetBytes(out, "id").String()
+		if translate.WeakStreamID(id) {
 			if n.id == "" {
 				n.id = translate.StrictStreamID("")
 			}
 			out, _ = sjson.SetBytes(out, "id", n.id)
+		} else if n.id == "" {
+			n.id = id
+		}
+		if n.model == "" {
+			n.model = gjson.GetBytes(out, "model").String()
 		}
 		if !gjson.GetBytes(out, "object").Exists() {
 			out, _ = sjson.SetBytes(out, "object", "chat.completion.chunk")
@@ -175,8 +220,12 @@ func (n *normalizer) fix(data []byte) ([]byte, bool) {
 		out, _ = sjson.DeleteBytes(out, choicePath(i, "content_filter_results"))
 		tcPath := choicePath(i, "delta.tool_calls")
 		tc := gjson.GetBytes(out, tcPath)
-		if tc.IsArray() && len(tc.Array()) == 0 {
-			out, _ = sjson.DeleteBytes(out, tcPath)
+		if tc.IsArray() {
+			if len(tc.Array()) == 0 {
+				out, _ = sjson.DeleteBytes(out, tcPath)
+			} else {
+				n.tools = true
+			}
 		}
 		out = n.toolIDs(out, i)
 	}

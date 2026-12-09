@@ -17,6 +17,8 @@ const (
 	rawCap          = 10 << 20 // a larger block is passed through untouched
 	minCompress     = 500      // bytes; tiny results are not worth the rewrite
 	detectWindow    = 1024     // how much of the head the detector reads
+	tailWindow      = 1024     // how much of the tail it reads, where a run sums up
+	repeatMinLen    = 8        // a shorter line is never counted as a repeat
 	logMaxCommits   = 50       // commits shown; the rest are counted
 	logBodyLines    = 3        // body lines kept after a commit's subject
 	listPerDir      = 10
@@ -41,6 +43,10 @@ var filters = []filter{
 	{"git-log", gitLog},
 	{"git-diff", gitDiff},
 	{"git-status", gitStatus},
+	{"cargo-test", cargoTest},
+	{"js-test", jsTest},
+	{"maven-test", mavenTest},
+	{"tsc", tscOutput},
 	{"pytest", pytestOutput},
 	{"go-test", goTestOutput},
 	{"build-output", buildOutput},
@@ -62,6 +68,7 @@ func detect(body string) *filter {
 	if len(head) > detectWindow {
 		head = text.CutBytes(head, detectWindow)
 	}
+	tail := tailOf(body, tailWindow)
 	switch {
 	case reCommitHeader.MatchString(head):
 		return byName("git-log")
@@ -69,6 +76,14 @@ func detect(body string) *filter {
 		return byName("git-diff")
 	case reStatusLine.MatchString(head):
 		return byName("git-status")
+	case reCargoResult.MatchString(tail), reCargoRun.MatchString(head) && reCargoRow.MatchString(head):
+		return byName("cargo-test")
+	case reMavenTotals.MatchString(tail):
+		return byName("maven-test")
+	case reJSSummary.MatchString(tail), reJestSummary.MatchString(tail), reJestRow.MatchString(head):
+		return byName("js-test")
+	case reTscRow.MatchString(head):
+		return byName("tsc")
 	case rePytestHead.MatchString(head):
 		return byName("pytest")
 	case isGoTestJSON(head):
@@ -140,6 +155,9 @@ func Compress(text, tool string) (string, string) {
 	base := text
 	if tool != "" && !diffText(text) {
 		base = normalize(text)
+		if collapsed := collapseRepeats(base); len(collapsed) < len(base) {
+			base = collapsed
+		}
 	}
 	out, name := base, ""
 	if f := detect(base); f != nil && !heldFilters[f.name] {

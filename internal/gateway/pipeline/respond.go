@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -388,29 +389,56 @@ func (l *lazyClient) Raw(b []byte) error {
 // request with no failover left.
 func (l *lazyClient) Open() error { return l.start() }
 
-// restoreEvent undoes the disguise on a passthrough stream: the one event that
-// names a tool, the start of a tool_use block, gets the client's name back. It
-// is nil when the attempt renamed nothing, so an undisguised stream is forwarded
-// byte for byte.
+// restoreEvent undoes the disguise on a passthrough stream: the event that
+// names a tool gets the client's name back. It is nil when the attempt renamed
+// nothing, so an undisguised stream is forwarded byte for byte.
 func (c *call) restoreEvent() func(event string, data []byte) []byte {
-	if c.tctx.ToolName == nil || c.dest.format != translate.FormatClaude {
+	if c.tctx.ToolName == nil {
 		return nil
 	}
-	return func(_ string, data []byte) []byte {
-		if gjson.GetBytes(data, "type").String() != "content_block_start" || gjson.GetBytes(data, "content_block.type").String() != "tool_use" {
-			return data
+	switch c.dest.format {
+	case translate.FormatClaude:
+		return func(_ string, data []byte) []byte {
+			if gjson.GetBytes(data, "type").String() != "content_block_start" || gjson.GetBytes(data, "content_block.type").String() != "tool_use" {
+				return data
+			}
+			name := gjson.GetBytes(data, "content_block.name").String()
+			back := c.tctx.RestoreTool(name)
+			if back == name {
+				return data
+			}
+			out, err := sjson.SetBytes(data, "content_block.name", back)
+			if err != nil {
+				return data
+			}
+			return out
 		}
-		name := gjson.GetBytes(data, "content_block.name").String()
-		back := c.tctx.RestoreTool(name)
-		if back == name {
-			return data
+	case translate.FormatOpenAI:
+		return func(_ string, data []byte) []byte {
+			choices := gjson.GetBytes(data, "choices").Array()
+			if len(choices) == 0 {
+				return data
+			}
+			out := data
+			for i := range choices {
+				base := "choices." + strconv.Itoa(i) + ".delta.tool_calls"
+				for j, tc := range gjson.GetBytes(data, base).Array() {
+					name := tc.Get("function.name").String()
+					back := c.tctx.RestoreTool(name)
+					if back == name {
+						continue
+					}
+					set, err := sjson.SetBytes(out, base+"."+strconv.Itoa(j)+".function.name", back)
+					if err != nil {
+						continue
+					}
+					out = set
+				}
+			}
+			return out
 		}
-		out, err := sjson.SetBytes(data, "content_block.name", back)
-		if err != nil {
-			return data
-		}
-		return out
 	}
+	return nil
 }
 
 // compactJSON is true for a context-compaction call to Codex that was answered

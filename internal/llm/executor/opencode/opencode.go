@@ -50,8 +50,8 @@ type OpenCodeFree struct {
 	Now func() time.Time
 	// Sleep is the overload wait's timer source; nil sleeps for real.
 	Sleep func(time.Duration) <-chan time.Time
-	// gens keeps a conversation's session generation after a rejection.
-	gens sessionGens
+	// sessions keeps a conversation's id, minted once from the clock.
+	sessions sessionMemo
 }
 
 const (
@@ -78,7 +78,7 @@ func (o *OpenCodeFree) Execute(ctx context.Context, req executor.Request) (execu
 	}
 	req.Body = openCodeWithoutRenames(req.Body)
 	seed := openCodeSeed(req)
-	session := opencodeSessionID(seedWithGen(seed, o.gens.get(seed, o.now())))
+	session := o.sessions.get(seed, o.now())
 	d := o.Default
 	if o.Client != nil {
 		copied := *o.Default
@@ -96,7 +96,7 @@ func (o *OpenCodeFree) Execute(ctx context.Context, req executor.Request) (execu
 		"x-session-affinity":    session,
 		"x-session-id":          session,
 		"x-opencode-project":    lane.project,
-		"Accept":                "*/*",
+		"Accept":                openCodeAccept(req.Stream),
 	}}
 	if strings.HasSuffix(req.URL, "/messages") {
 		req.Auth.Headers["anthropic-version"] = openCodeMessagesVer
@@ -118,7 +118,7 @@ func (o *OpenCodeFree) send(ctx context.Context, d executor.Executor, req execut
 			body, overloaded := peekBody(resp.Body, openCodeBodyPeek)
 			resp.Body = body
 			if !overloaded {
-				o.gens.bump(seed, o.now())
+				o.sessions.forget(seed)
 				return resp, nil
 			}
 			if try >= openCodeOverloadTries {
@@ -129,7 +129,7 @@ func (o *OpenCodeFree) send(ctx context.Context, d executor.Executor, req execut
 				return executor.Response{}, err
 			}
 		case http.StatusForbidden:
-			o.gens.bump(seed, o.now())
+			o.sessions.forget(seed)
 			return resp, nil
 		default:
 			return resp, nil
@@ -190,13 +190,22 @@ func (o *OpenCodeFree) lane() openCodeLane {
 	return l
 }
 
-// openCodeSeed is the conversation the session id belongs to. It is the keyed
-// session the pipeline derived, so one conversation keeps one id.
+// openCodeSeed is the conversation the session id belongs to: the bound session
+// the pipeline derived, or the model when a caller sent none.
 func openCodeSeed(req executor.Request) string {
 	if req.Session != "" {
 		return "opencode\x00" + req.Session
 	}
 	return "opencode\x00" + req.Model
+}
+
+// openCodeAccept is what the lane asks for: a stream wants the event stream,
+// and a call that is not streaming takes anything.
+func openCodeAccept(stream bool) string {
+	if stream {
+		return "text/event-stream"
+	}
+	return "*/*"
 }
 
 // openCodeEntryBase is the address the provider's own data names, which the

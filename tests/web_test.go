@@ -3372,6 +3372,14 @@ func TestTheAboutPageOffersAnUpdateCheck(t *testing.T) {
 			t.Errorf("about.html lacks %s", want)
 		}
 	}
+	if !strings.Contains(page, "github.com/rtk-ai/rtk") {
+		t.Error("the credits omit the RTK reference")
+	}
+	for _, locale := range []string{"en", "id"} {
+		if !strings.Contains(loadTranslations(t, locale)["about.creditsBody"], "rtk-ai") {
+			t.Errorf("%s.json credits omit the rtk-ai contributors", locale)
+		}
+	}
 	js := readWeb(t, "static/js/pages/about.js")
 	if !strings.Contains(js, `Alpine.data("aboutPage"`) || !strings.Contains(js, `api("/api/about/update")`) {
 		t.Error("the About page never asks the router to check for updates")

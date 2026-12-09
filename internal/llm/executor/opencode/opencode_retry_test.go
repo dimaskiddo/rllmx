@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -120,27 +119,5 @@ func TestTheOverloadRampIsCappedWithJitter(t *testing.T) {
 		if got := openCodeOverloadWait(try); got < lo || got > lo+openCodeOverloadJitter {
 			t.Errorf("try %d: %v", try, got)
 		}
-	}
-}
-
-func TestASessionGenerationIsBoundedAndExpires(t *testing.T) {
-	now := time.Unix(0, 0)
-	var g sessionGens
-	if g.get("a", now) != 0 {
-		t.Fatal("an unseen seed has a generation")
-	}
-	g.bump("a", now)
-	g.bump("a", now)
-	if g.get("a", now) != 2 {
-		t.Fatalf("%d", g.get("a", now))
-	}
-	if g.get("a", now.Add(genTTL+time.Minute)) != 0 {
-		t.Fatal("an expired generation was kept")
-	}
-	for i := 0; i <= genSeedsMax; i++ {
-		g.bump(strings.Repeat("x", 8)+string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676)), now)
-	}
-	if len(g.entries) > genSeedsMax {
-		t.Fatalf("the map grew to %d", len(g.entries))
 	}
 }

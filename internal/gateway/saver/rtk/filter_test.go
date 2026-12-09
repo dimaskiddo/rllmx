@@ -71,6 +71,78 @@ const buildFixture = "npm warn deprecated foo@1.0.0: use bar\nadded 2 packages\n
 
 const buildWant = "npm warn deprecated foo@1.0.0: use bar\nadded 2 packages"
 
+const cargoFixture = `running 3 tests
+test a ... ok
+test b ... ok
+test c ... FAILED
+failures:
+    c
+test result: FAILED. 2 passed; 1 failed; 0 ignored
+`
+
+const cargoWant = `running 3 tests
+... 2 passing tests dropped
+test c ... FAILED
+failures:
+    c
+test result: FAILED. 2 passed; 1 failed; 0 ignored`
+
+const jsFixture = ` ✓ a.test.ts (2 tests)
+ ✓ b.test.ts (1 test)
+ ❯ c.test.ts (3 tests | 1 failed)
+ × does a thing
+ Test Files  2 passed (2)
+      Tests  1 failed | 5 passed (6)
+`
+
+const jsWant = `... 2 passing tests dropped
+ ❯ c.test.ts (3 tests | 1 failed)
+ × does a thing
+ Test Files  2 passed (2)
+      Tests  1 failed | 5 passed (6)`
+
+const mavenFixture = `[INFO] Running com.x.A
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.1 s - in com.x.A
+[INFO] Running com.x.B
+[INFO] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.2 s - in com.x.B
+[ERROR] com.x.B.b -- Time elapsed: 0.2 s <<< FAILURE!
+[INFO] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0
+[INFO] BUILD FAILURE
+`
+
+const mavenWant = `... 3 passing Maven rows dropped
+[INFO] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.2 s - in com.x.B
+[ERROR] com.x.B.b -- Time elapsed: 0.2 s <<< FAILURE!
+[INFO] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0
+[INFO] BUILD FAILURE`
+
+const tscFixture = `src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.
+src/b.ts(9,1): warning TS6133: 'x' is declared but its value is never read.
+src/a.ts(7,2): error TS1005: ';' expected.
+Found 2 errors in 2 files.
+`
+
+const tscWant = `src/a.ts (2)
+  3:5: error TS2322: Type 'string' is not assignable to type 'number'.
+  7:2: error TS1005: ';' expected.
+src/b.ts (1)
+  9:1: warning TS6133: 'x' is declared but its value is never read.
+Found 2 errors in 2 files.`
+
+const diagFixture = `# example.com/x
+./main.go:10:2: undefined: foo
+./main.go:12:4: too many arguments in call to bar
+2 errors generated.
+`
+
+const diagWant = `# example.com/x
+2 matches in 1 files
+
+./main.go (2)
+10:2: undefined: foo
+12:4: too many arguments in call to bar
+2 errors generated.`
+
 func TestEachFilterKeepsTheShapeOfItsTool(t *testing.T) {
 	for name, c := range map[string]struct{ in, want string }{
 		"git-diff":     {diffFixture, diffWant},
@@ -82,6 +154,10 @@ func TestEachFilterKeepsTheShapeOfItsTool(t *testing.T) {
 		"tree":         {treeFixture, treeWant},
 		"search-list":  {searchFixture, searchWant},
 		"build-output": {buildFixture, buildWant},
+		"cargo-test":   {cargoFixture, cargoWant},
+		"js-test":      {jsFixture, jsWant},
+		"maven-test":   {mavenFixture, mavenWant},
+		"tsc":          {tscFixture, tscWant},
 	} {
 		f := byName(name)
 		if f == nil {
@@ -99,6 +175,11 @@ func TestTheDetectorPicksTheMostSpecificShape(t *testing.T) {
 		"commit 1234567890abcdef1234567890abcdef12345678\nAuthor: A <a@b.c>\n": "git-log",
 		statusFixture:                     "git-status",
 		buildFixture:                      "build-output",
+		cargoFixture:                      "cargo-test",
+		jsFixture:                         "js-test",
+		mavenFixture:                      "maven-test",
+		tscFixture:                        "tsc",
+		diagFixture:                       "grep",
 		grepFixture:                       "grep",
 		findFixture:                       "find",
 		treeFixture:                       "tree",
@@ -198,6 +279,11 @@ func FuzzCompressKeepsTheContract(f *testing.F) {
 	f.Add(statusFixture)
 	f.Add(grepFixture)
 	f.Add(findFixture)
+	f.Add(diagFixture)
+	f.Add(cargoFixture)
+	f.Add(jsFixture)
+	f.Add(mavenFixture)
+	f.Add(tscFixture)
 	f.Add(strings.Repeat("x", 600))
 	f.Fuzz(func(t *testing.T, in string) {
 		out, name := Compress(in, "")

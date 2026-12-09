@@ -3,7 +3,7 @@
   "about.checkAdmin": "Only an administrator can check for updates.",
   "about.checking": "Checking…",
   "about.commit": "Commit",
-  "about.creditsBody": "Router-LLM is a Go rewrite of 9Router by decolua and its extended fork by thunderkex. Both are MIT-licensed behavior references: their behavior was studied, and no source was copied.",
+  "about.creditsBody": "Router-LLM is a Go rewrite of 9Router by decolua and its extended fork by thunderkex, both MIT-licensed. The token saver's tool-output filters follow RTK by the rtk-ai contributors (Apache-2.0). All three are behavior references: their behavior was studied, and no source was copied.",
   "about.creditsTitle": "Credits",
   "about.intro": "Router-LLM (rllmx) is an LLM gateway in Go: a single endpoint speaks the OpenAI, Anthropic, Gemini, Responses and Ollama client APIs and routes to many upstream providers.",
   "about.latest": "Latest release",

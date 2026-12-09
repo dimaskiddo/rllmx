@@ -234,8 +234,15 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 		`"transport":{"baseUrl":"` + up.URL + `/inference/v1/chat/completions","format":"openai"},` +
 		`"systemoneConfig":{"baseUrl":"` + up.URL + `/zen/v1/systemone","headers":{"x-opencode-client":"desktop"}},` +
 		`"models":[{"id":"jev"}]}`
+	ocg := `{"id":"ocg","category":"apikey","executor":"opencode-go","display":{"name":"OG"},` +
+		`"transport":{"baseUrl":"` + up.URL + `/inference/go/openai/v1/chat/completions","format":"openai"},` +
+		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"g1"}]}`
+	ocz := `{"id":"ocz","category":"apikey","executor":"opencode-zen","display":{"name":"OZ"},` +
+		`"transport":{"baseUrl":"` + up.URL + `/inference/zen/openai/v1/chat/completions","format":"openai"},` +
+		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"z1"}]}`
 	reg, err := upstream.Load(fstest.MapFS{
 		"data/oc.json": {Data: []byte(oc)}, "data/ocn.json": {Data: []byte(ocn)},
+		"data/ocg.json": {Data: []byte(ocg)}, "data/ocz.json": {Data: []byte(ocz)},
 		"data/zed.json": {Data: []byte(zex)}, "data/kir.json": {Data: []byte(kir)}, "data/cmd.json": {Data: []byte(cmd)},
 		"data/cur.json": {Data: []byte(cur)},
 		"data/kim.json": {Data: []byte(kim)}, "data/mus.json": {Data: []byte(mus)}, "data/kc.json": {Data: []byte(kc)}, "data/lane.json": {Data: []byte(lane)}, "data/qwn.json": {Data: []byte(qwn)},

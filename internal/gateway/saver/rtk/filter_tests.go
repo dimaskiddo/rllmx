@@ -1,0 +1,70 @@
+package rtk
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// The passing rows each runner prints once per test, which a passing run makes
+// most of the output. Everything else is kept as it came.
+var (
+	reCargoPass = regexp.MustCompile(`^test \S+ \.\.\. ok$`)
+	reJSPass    = regexp.MustCompile(`^(?:\s*[✓√] .*|PASS \S.*)$`)
+	reMavenPass = regexp.MustCompile(`^(?:\[INFO\] Running \S+|\[INFO\] Tests run: \d+, Failures: 0, Errors: 0, .* - in \S+)$`)
+)
+
+// collapsePassing replaces each run of passing rows with one count, in place of
+// the run. A block with none comes back as it was.
+func collapsePassing(in string, pass *regexp.Regexp, label string) string {
+	lines := strings.Split(in, "\n")
+	out := make([]string, 0, len(lines))
+	run := 0
+	flush := func() {
+		if run > 0 {
+			out = append(out, fmt.Sprintf("... %d %s dropped", run, label))
+			run = 0
+		}
+	}
+	for _, line := range lines {
+		if pass.MatchString(line) {
+			run++
+			continue
+		}
+		flush()
+		out = append(out, line)
+	}
+	flush()
+	if len(out) == len(lines) {
+		return in
+	}
+	return strings.TrimRight(strings.Join(out, "\n"), "\n")
+}
+
+// cargoTest counts what passed and keeps the rest: every failure line, the
+// failures section, a test's own output, every test result line, and the
+// progress noise collapsed as a build log does.
+func cargoTest(in string) string {
+	if !reCargoResult.MatchString(in) && !reCargoRow.MatchString(in) {
+		return in
+	}
+	return buildOutput(collapsePassing(in, reCargoPass, "passing tests"))
+}
+
+// jsTest counts the passing rows of a vitest or jest text report and keeps the
+// failures, the failed-test section and both summaries.
+func jsTest(in string) string {
+	if !reJSSummary.MatchString(in) && !reJestSummary.MatchString(in) && !reJestRow.MatchString(in) {
+		return in
+	}
+	return collapsePassing(in, reJSPass, "passing tests")
+}
+
+// mavenTest drops the per-class start and the passing class summaries, and
+// keeps the failing class, its output, the totals and the reactor summary.
+func mavenTest(in string) string {
+	if !reMavenTotals.MatchString(in) {
+		return in
+	}
+	return collapsePassing(in, reMavenPass, "passing Maven rows")
+}

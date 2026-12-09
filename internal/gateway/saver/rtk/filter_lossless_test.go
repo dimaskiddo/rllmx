@@ -372,6 +372,98 @@ func TestAFilterThatSavesNothingKeepsTheNormalisation(t *testing.T) {
 	}
 }
 
+func TestDiagnosticsKeepEveryRowAndTheirSummary(t *testing.T) {
+	if got := grepOutput(diagFixture); got != diagWant {
+		t.Fatalf("\n got %q\nwant %q", got, diagWant)
+	}
+	// A trailer with no rows is no diagnostic block at all.
+	only := "Found 3 errors in 2 files.\n"
+	if got := grepOutput(only); got != only {
+		t.Fatalf("a trailer alone was rewritten: %q", got)
+	}
+}
+
+func TestGrepStillRefusesAStrayLineInTheMiddle(t *testing.T) {
+	for name, in := range map[string]string{
+		"a prose line between rows":  "a.go:1:x\nwhat is this\na.go:2:y\n",
+		"a row after the summary":    "a.go:1:x\n2 errors generated.\na.go:2:y\n",
+		"a header after a row":       "a.go:1:x\n# example.com/x\n",
+		"a summary that is no match": "a.go:1:x\nFinished successfully\n",
+	} {
+		if got := grepOutput(in); got != in {
+			t.Errorf("%s: the block was rewritten: %q", name, got)
+		}
+	}
+}
+
+func TestTscGroupsErrorsByFileWithTheirFullMessage(t *testing.T) {
+	if got := tscOutput(tscFixture); got != tscWant {
+		t.Fatalf("\n got %q\nwant %q", got, tscWant)
+	}
+	// A code frame or any other prose means the block is not plain compiler
+	// output and it comes back whole.
+	in := "src/a.ts(3,5): error TS2322: x\n    ~~~\n"
+	if got := tscOutput(in); got != in {
+		t.Fatalf("a code frame was rewritten: %q", got)
+	}
+}
+
+func TestRepeatedLinesCollapseOnlyInRunsOfThreeOrMore(t *testing.T) {
+	long := "the same long line of output"
+	in := long + "\n" + long + "\n" + long + "\nkept\nshort\nshort\nshort\n\n\n\nend"
+	want := long + " [x3]\nkept\nshort\nshort\nshort\n\n\n\nend"
+	if got := collapseRepeats(in); got != want {
+		t.Fatalf("\n got %q\nwant %q", got, want)
+	}
+	// A run of two stays as it was, and short or blank lines are never counted.
+	two := long + "\n" + long
+	if got := collapseRepeats(two); got != two {
+		t.Fatalf("a run of two was counted: %q", got)
+	}
+}
+
+func TestNewProgressKindsBecomeOneCount(t *testing.T) {
+	for name, c := range map[string]struct{ in, want string }{
+		"cargo check":   {"   Checking foo v1\n   Checking bar v1\nBUILD SUCCESSFUL", "Checked 2 packages\nBUILD SUCCESSFUL"},
+		"pnpm":          {"Progress: resolved 1\nProgress: resolved 2\nadded 3 packages", "Resolved 2 pnpm rows\nadded 3 packages"},
+		"make":          {"make[1]: Entering directory '/a'\nmake[1]: Leaving directory '/a'", "Entered 2 make directories"},
+		"terraform":     {"a.x: Refreshing state... [id=1]\nb.y: Refreshing state... [id=2]\nPlan: 1 to add", "Refreshed 2 resources\nPlan: 1 to add"},
+		"brew":          {"==> Downloading https://a\n==> Pouring a.bottle\nDone", "Downloaded 2 brew items\nDone"},
+		"composer":      {"  - Installing a/b (1.0)\n  - Downloading c/d (2.0)\nDone", "Installed 2 composer packages\nDone"},
+		"bundler usage": {"Using rake 13.0\nUsing rails 7.0\nDone", "Resolved 2 gem lines\nDone"},
+	} {
+		if got := buildOutput(c.in); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
+		}
+	}
+	// A single progress line is kept as it is: a count of one is longer than
+	// the line.
+	one := "   Checking foo v1"
+	if got := buildOutput(one); got != one {
+		t.Fatalf("a single progress line was rewritten: %q", got)
+	}
+}
+
+// A runner's summary comes last, after a build preamble the head alone would
+// classify as a build log.
+func TestARunnerSummaryAtTheEndFindsItsFilter(t *testing.T) {
+	var b strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&b, "   Compiling crate%d v0.1.%d\n", i, i)
+	}
+	b.WriteString("running 4 tests\ntest a ... ok\ntest b ... ok\ntest c ... ok\ntest d ... FAILED\n")
+	b.WriteString("failures:\n    d\n\nthread 'd' panicked at 'boom'\ntest result: FAILED. 3 passed; 1 failed\n")
+	out, name := Compress(b.String(), "bash")
+	if name != "cargo-test" {
+		t.Fatalf("hit %q", name)
+	}
+	for _, want := range []string{"... 3 passing tests dropped", "test d ... FAILED", "panicked at 'boom'", "test result: FAILED. 3 passed; 1 failed"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func FuzzGoTestOutput(f *testing.F) {
 	f.Add(goJSONFail)
 	f.Add("")

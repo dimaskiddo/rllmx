@@ -3,7 +3,7 @@
   "about.checkAdmin": "Hanya administrator yang dapat memeriksa pembaruan.",
   "about.checking": "Memeriksa…",
   "about.commit": "Commit",
-  "about.creditsBody": "Router-LLM adalah penulisan ulang 9Router dalam Go, dibuat oleh decolua beserta fork lanjutannya oleh thunderkex. Keduanya menjadi acuan perilaku berlisensi MIT: perilakunya dipelajari, tidak ada kode sumber yang disalin.",
+  "about.creditsBody": "Router-LLM adalah penulisan ulang 9Router dalam Go, dibuat oleh decolua beserta fork lanjutannya oleh thunderkex, keduanya berlisensi MIT. Filter hasil alat pada penghemat token mengikuti RTK dari kontributor rtk-ai (Apache-2.0). Ketiganya menjadi acuan perilaku: perilakunya dipelajari, tidak ada kode sumber yang disalin.",
   "about.creditsTitle": "Kredit",
   "about.intro": "Router-LLM (rllmx) adalah gateway LLM dalam Go: satu endpoint tunggal berbicara dengan API klien OpenAI, Anthropic, Gemini, Responses dan Ollama, lalu merutekan ke banyak penyedia hulu.",
   "about.latest": "Rilis terbaru",

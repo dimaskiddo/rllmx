@@ -497,11 +497,51 @@ func TestACutReasoningPassthroughStreamIsNotFinished(t *testing.T) {
 	}
 }
 
-func TestAnEmptyPassthroughStreamIsNotCut(t *testing.T) {
+func TestAnEmptyPassthroughStreamIsAnEmptyAnswer(t *testing.T) {
 	c := &fakeClient{}
 	res := Run(context.Background(), job(sseBody("data: [DONE]\n\n"), "openai", "openai", c))
-	if res.Err != nil || c.dones() != 1 {
+	if res.Err != nil || res.Wrote || c.dones() != 0 {
+		t.Fatalf("%+v dones %d", res, c.dones())
+	}
+}
+
+func TestAPassthroughStreamThatEndsWithoutAFinishGetsOne(t *testing.T) {
+	c := &fakeClient{}
+	body := sseBody("data: {\"id\":\"chatcmpl-abc12345\",\"model\":\"gpt-x\",\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\ndata: [DONE]\n\n")
+	res := Run(context.Background(), job(body, "openai", "openai", c))
+	if res.Err != nil || res.Finish != "stop" || c.dones() != 1 {
+		t.Fatalf("%+v dones %d", res, c.dones())
+	}
+	out := c.text()
+	if !strings.Contains(out, `"finish_reason":"stop"`) {
+		t.Fatalf("the client got no finish: %s", out)
+	}
+	if !strings.Contains(out, `"id":"chatcmpl-abc12345"`) || !strings.Contains(out, `"model":"gpt-x"`) {
+		t.Fatalf("the finish does not carry the stream's own id and model: %s", out)
+	}
+}
+
+func TestAPassthroughToolCallWithoutAFinishEndsAsToolCalls(t *testing.T) {
+	c := &fakeClient{}
+	body := sseBody("data: {\"id\":\"chatcmpl-abc12345\",\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n")
+	res := Run(context.Background(), job(body, "openai", "openai", c))
+	if res.Err != nil || res.Finish != "tool_calls" {
 		t.Fatalf("%+v", res)
+	}
+	if !strings.Contains(c.text(), `"finish_reason":"tool_calls"`) {
+		t.Fatalf("the client got no tool-call finish: %s", c.text())
+	}
+}
+
+func TestAnUpstreamFinishIsNeverRepeated(t *testing.T) {
+	c := &fakeClient{}
+	body := sseBody("data: {\"id\":\"chatcmpl-abc12345\",\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n")
+	res := Run(context.Background(), job(body, "openai", "openai", c))
+	if res.Err != nil || res.Finish != "length" || c.dones() != 1 {
+		t.Fatalf("%+v dones %d", res, c.dones())
+	}
+	if got := strings.Count(c.text(), "finish_reason"); got != 1 {
+		t.Fatalf("%d finishes for one answer: %s", got, c.text())
 	}
 }
 

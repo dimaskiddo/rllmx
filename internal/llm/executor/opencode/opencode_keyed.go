@@ -22,6 +22,11 @@ type OpenCodeKeyed struct {
 	// Zen marks the Zen lane: its own user agent, its own client name, the stub
 	// tools its free ids expect, and the free identity for a `-free` id.
 	Zen bool
+	// Now is the clock a Zen session and request id are minted from; nil is
+	// time.Now.
+	Now func() time.Time
+	// sessions keeps a Zen conversation's id, minted once from the clock.
+	sessions sessionMemo
 }
 
 // Execute sends one call.
@@ -39,7 +44,11 @@ func (o *OpenCodeKeyed) Execute(ctx context.Context, req executor.Request) (exec
 	if o.Zen {
 		req.Body = openCodeZenBody(req.Body, model)
 	}
-	session := opencodeSessionID("opencode-" + map[bool]string{true: "zen", false: "go"}[o.Zen] + "\x00" + openCodeSeed(req))
+	seed := openCodeSeed(req)
+	session := goSessionID(seed)
+	if o.Zen {
+		session = o.sessions.get("opencode-zen\x00"+seed, o.now())
+	}
 	headers := map[string]string{
 		"x-opencode-client":  map[bool]string{true: "desktop", false: "cli"}[o.Zen],
 		"x-opencode-project": openCodeProject,
@@ -56,7 +65,7 @@ func (o *OpenCodeKeyed) Execute(ctx context.Context, req executor.Request) (exec
 		// real key is refused where this pair succeeds.
 		auth.Scheme = ""
 		auth.Headers["Authorization"] = openCodePublicKey
-		auth.Headers["x-opencode-request"] = opencodeRequestID(o.now())
+		auth.Headers["x-opencode-request"] = opencodeRequestID(o.now().UnixMilli())
 	}
 	req.Auth = auth
 	return o.Default.Execute(ctx, req)
@@ -69,7 +78,12 @@ func (o *OpenCodeKeyed) agent() string {
 	return ""
 }
 
-func (o *OpenCodeKeyed) now() int64 { return time.Now().UnixMilli() }
+func (o *OpenCodeKeyed) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
+}
 
 // openCodeFreeModel reports an id on the free tier: the reference names them by
 // the suffix, and the gateway serves them under the free identity.

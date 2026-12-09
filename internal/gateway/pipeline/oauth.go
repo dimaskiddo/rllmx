@@ -97,13 +97,24 @@ type sent struct {
 	cloaked bool
 }
 
+// sessionExecutor reports an executor whose request carries the conversation
+// id the pipeline binds to the account.
+func sessionExecutor(name string) bool {
+	switch name {
+	case upstream.ExecutorCodex, upstream.ExecutorGrokCLI,
+		upstream.ExecutorOpenCode, upstream.ExecutorOpenCodeGo, upstream.ExecutorOpenCodeZen:
+		return true
+	}
+	return false
+}
+
 // prepare builds the request for a connection. An API key leaves exactly as the
 // destination says. A login's token is sent as a bearer with the headers its
 // provider's data names, and when the provider asks for it a request from
 // another client is disguised as the tool's own.
 func (c *call) prepare(ctx context.Context, conn repository.Connection) sent {
 	out := sent{url: c.url(), body: c.body, auth: c.dest.auth}
-	if c.dest.entry.Executor == upstream.ExecutorCodex || c.dest.entry.Executor == upstream.ExecutorGrokCLI {
+	if sessionExecutor(c.dest.entry.Executor) {
 		out.session = c.p.d.Sessions.Bound(c.session(conn), conn.ID)
 	}
 	if !c.signedIn(conn) {

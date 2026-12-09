@@ -5,6 +5,30 @@ import (
 	"strings"
 )
 
+// collapseRepeats turns three or more identical adjacent lines into one with a
+// count, the way the reference's proxy does. A short line is never counted, so
+// a run of separators or blank lines stays as it is.
+func collapseRepeats(in string) string {
+	lines := strings.Split(in, "\n")
+	out := make([]string, 0, len(lines))
+	for i := 0; i < len(lines); {
+		line := lines[i]
+		j := i + 1
+		if len(strings.TrimSpace(line)) >= repeatMinLen {
+			for j < len(lines) && lines[j] == line {
+				j++
+			}
+		}
+		if j-i >= 3 {
+			out = append(out, fmt.Sprintf("%s [x%d]", line, j-i))
+		} else {
+			out = append(out, lines[i:j]...)
+		}
+		i = j
+	}
+	return strings.Join(out, "\n")
+}
+
 // readNumbered keeps the head and tail of a line-numbered file dump, the shape
 // a file-reading tool returns, with the middle counted.
 func readNumbered(in string) string {
