@@ -307,6 +307,7 @@ func newAuthenticator(app *App, cfg *settings.Config, db func() *repository.Stor
 		return saml.Settings{EntryPoint: entryPoint, Cert: cert, IDPEntityID: idpEntity}.Usable()
 	}
 	a.Limiter.Shared = app.Cache()
+	a.Accounts.Shared = app.Cache()
 	a.SSOAdmin = sso.ParseAdmins(cfg.Auth.SSOAdmin).IsAdmin
 	a.ClientAddr = trust.ClientAddr
 	a.SessionTTL = cfg.Auth.SessionTTL

@@ -111,6 +111,7 @@ func TestTheClaimRules(t *testing.T) {
 		}, ErrNoAudience},
 		{"another destination", func(m *minted) { m.destination = "https://evil.example.com/acs" }, ErrDestination},
 		{"another request", func(m *minted) { m.inResponseTo = "req-other" }, ErrInResponseTo},
+		{"no request named", func(m *minted) { m.inResponseTo = "" }, ErrInResponseTo},
 		{"expired", func(m *minted) {
 			m.notBefore = time.Now().Add(-2 * time.Hour)
 			m.notAfter = time.Now().Add(-time.Hour)

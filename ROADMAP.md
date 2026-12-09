@@ -67,7 +67,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Login and callback page; dashboard shell, router, theme and locale switch (English and Indonesian), and a sidebar that is a drawer on a phone and a remembered rail on a desktop | built |
 | Endpoint and API keys page (base URL, key guard, keys, access list, budgets with their spend, response cache); a key is shown masked and revealed on request; the session lifetime is `AUTH_SESSION_TTL` | built |
 | Dashboard roles: an admin (`AUTH_ADMIN_USERNAME`, default `admin`), and standard users who see only their assigned keys and those keys' usage; the Users page and key owner select; SSO roles (`AUTH_SSO_ADMIN`, `AUTH_MAX_USERS`) | built |
-| Dashboard pages: combos with auto-suggest, vision/audio adapters, usage with charts and a live topology, quota, console log, settings and single sign-on, pricing, skills Studio, auto plan, token savers | built |
+| Dashboard pages: combos with auto-suggest, vision/audio adapters, usage with charts, a live topology and a custom date range of up to 90 days, quota, console log, settings and single sign-on, pricing, skills Studio, auto plan, token savers | built |
 | About page: version and commit, an on-demand release check, a verified self-update (`rllmx upgrade` or the admin action), credits to 9Router, 9Router-Extended and RTK, and the MIT license | built |
 | Provider pages (list, detail, every login flow, custom endpoints, models, aliases, header overrides); provider and model catalog sync with 9router 0.5.128 | built |
 | Usage and quota pages: period-bounded, newest-first keyset log, breakdown by API key, provider names in the chart and topology | built |

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -622,5 +624,168 @@ func TestAHandlerWithoutADecoyHashDoesNotStart(t *testing.T) {
 	a := auth.NewAuthenticator(nil, nil, failingHash{}, "", func() []byte { return nil }, true, false)
 	if h, err := NewAuth(a, server.NewTrust(nil)); err == nil || h != nil {
 		t.Fatalf("NewAuth = %v, %v", h, err)
+	}
+}
+
+// storeAdminPassword gives the admin a stored hash, so a check runs through the
+// hasher rather than against the install's initial password.
+func storeAdminPassword(t *testing.T, r *authRig, password string) {
+	t.Helper()
+	hash, err := r.auth.Pass.Hash(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.auth.Store.DB().Settings().SetPasswordHash(context.Background(), hash); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A burst of wrong guesses is counted before any is compared, so only the free
+// attempts reach the hash however many arrive at once.
+func TestParallelWrongPasswordsReachTheHashOnlyAsOftenAsTheBudgetAllows(t *testing.T) {
+	r := newAuthRig(t)
+	var n atomic.Int32
+	r.auth.Pass = auth.NewPasswords(countingHash{checks: &n}, "")
+	storeAdminPassword(t, r, "a-real-admin-passphrase")
+
+	const tries = 30
+	var wg sync.WaitGroup
+	var locked atomic.Int32
+	for range tries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := r.call(http.MethodPost, "/api/auth/login", `{"username":"admin","password":"wrong"}`, nil)
+			if rec.Code == http.StatusTooManyRequests {
+				locked.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := n.Load(); got != auth.FreeAttempts {
+		t.Fatalf("%d of %d parallel guesses were compared, want %d", got, tries, auth.FreeAttempts)
+	}
+	if got := locked.Load(); got < tries-auth.FreeAttempts+1 {
+		t.Fatalf("%d of %d guesses were refused with 429", got, tries)
+	}
+}
+
+func TestParallelPasswordChangesReachTheHashOnlyAsOftenAsTheBudgetAllows(t *testing.T) {
+	r := newAuthRig(t)
+	storeAdminPassword(t, r, "a-real-admin-passphrase")
+	hdr := cookieHeader(r.call(http.MethodPost, "/api/auth/login", `{"username":"admin","password":"a-real-admin-passphrase"}`, nil))
+	if hdr == nil {
+		t.Fatal("no session cookie")
+	}
+	var n atomic.Int32
+	r.auth.Pass = auth.NewPasswords(countingHash{checks: &n}, "")
+
+	var wg sync.WaitGroup
+	for range 30 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.call(http.MethodPost, "/api/auth/change-password",
+				`{"currentPassword":"wrong","newPassword":"a-much-better-passphrase"}`, hdr)
+		}()
+	}
+	wg.Wait()
+	if got := n.Load(); got != auth.FreeAttempts {
+		t.Fatalf("%d of 30 parallel changes were compared, want %d", got, auth.FreeAttempts)
+	}
+}
+
+// remoteFrom is a caller at the n-th address of a documentation range.
+func remoteFrom(n int) string { return "203.0.113." + strconv.Itoa(n) + ":5000" }
+
+func TestGuessesSpreadOverManyAddressesStillLockTheAccount(t *testing.T) {
+	r := newAuthRig(t)
+	addRigUser(t, r, "u1", "Dimas")
+	try := func(peer, name string) int {
+		rec := r.callAs(http.MethodPost, "/api/auth/login", `{"username":"`+name+`","password":"wrong"}`, nil, peer, remoteHost)
+		return rec.Code
+	}
+
+	for i := range auth.AccountAttempts - 1 {
+		name := "dimas"
+		if i%2 == 1 {
+			name = " DIMAS "
+		}
+		if code := try(remoteFrom(10+i/4), name); code != http.StatusUnauthorized {
+			t.Fatalf("guess %d answered %d, want 401", i+1, code)
+		}
+	}
+	if code := try(remoteFrom(40), "dimas"); code != http.StatusTooManyRequests {
+		t.Fatalf("the guess that spent the budget answered %d, want 429", code)
+	}
+	if code := try(remoteFrom(41), "Dimas"); code != http.StatusTooManyRequests {
+		t.Fatalf("a fresh address reached the locked account: %d", code)
+	}
+	right := r.callAs(http.MethodPost, "/api/auth/login", `{"username":"dimas","password":"user-pass-1"}`, nil, remoteFrom(42), remoteHost)
+	if right.Code != http.StatusTooManyRequests {
+		t.Fatalf("the right password got through the account lock: %d", right.Code)
+	}
+	if rec := r.call(http.MethodPost, "/api/auth/login", `{"username":"dimas","password":"user-pass-1"}`, nil); rec.Code != http.StatusOK {
+		t.Fatalf("a caller on this machine was held by the account lock: %d", rec.Code)
+	}
+}
+
+func TestAnUnknownNameIsLockedLikeAKnownOne(t *testing.T) {
+	r := newAuthRig(t)
+	for i := range auth.AccountAttempts {
+		rec := r.callAs(http.MethodPost, "/api/auth/login", `{"username":"nobody","password":"wrong"}`, nil, remoteFrom(10+i/4), remoteHost)
+		if want := http.StatusUnauthorized; i < auth.AccountAttempts-1 && rec.Code != want {
+			t.Fatalf("guess %d answered %d, want %d", i+1, rec.Code, want)
+		}
+	}
+	rec := r.callAs(http.MethodPost, "/api/auth/login", `{"username":"nobody","password":"wrong"}`, nil, remoteFrom(60), remoteHost)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("an unknown name was not locked: %d", rec.Code)
+	}
+}
+
+func TestTheAdminNameLocksFromManyAddressesToo(t *testing.T) {
+	r := newAuthRig(t)
+	storeAdminPassword(t, r, "a-real-admin-passphrase")
+	for i := range auth.AccountAttempts {
+		r.callAs(http.MethodPost, "/api/auth/login", `{"username":"admin","password":"wrong"}`, nil, remoteFrom(10+i/4), remoteHost)
+	}
+	rec := r.callAs(http.MethodPost, "/api/auth/login", `{"username":"admin","password":"a-real-admin-passphrase"}`, nil, remoteFrom(70), remoteHost)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("the admin account was not locked: %d", rec.Code)
+	}
+}
+
+func TestARefusedDefaultPasswordCountsAgainstNoOne(t *testing.T) {
+	r := newAuthRig(t)
+	for i := range 30 {
+		rec := r.callAs(http.MethodPost, "/api/auth/login", `{"username":"admin","password":"123456"}`, nil, remoteFrom(10), remoteHost)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("try %d answered %d: the refusal was counted", i+1, rec.Code)
+		}
+	}
+}
+
+func TestALogoutBodyThatIsNotJSONEndsNothing(t *testing.T) {
+	r := newAuthRig(t)
+	hdr := cookieHeader(r.call(http.MethodPost, "/api/auth/login", `{"username":"admin","password":"123456"}`, nil))
+	other := cookieHeader(r.call(http.MethodPost, "/api/auth/login", `{"username":"admin","password":"123456"}`, nil))
+
+	if rec := r.call(http.MethodPost, "/api/auth/logout", `everywhere=true`, hdr); rec.Code != http.StatusBadRequest {
+		t.Fatalf("a body that is not JSON answered %d, want 400", rec.Code)
+	}
+	if rec := r.call(http.MethodGet, "/api/auth/status", "", other); !strings.Contains(rec.Body.String(), `"authenticated":true`) {
+		t.Fatal("a refused logout still ended sessions")
+	}
+	rec := r.call(http.MethodPost, "/api/auth/logout", "", hdr)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a logout with no body answered %d, want 200", rec.Code)
+	}
+	cleared := false
+	for _, c := range rec.Result().Cookies() {
+		cleared = cleared || (c.Name == auth.CookieName && c.MaxAge < 0)
+	}
+	if !cleared {
+		t.Fatal("a logout with no body left the cookie")
 	}
 }

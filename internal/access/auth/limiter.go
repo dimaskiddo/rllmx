@@ -15,6 +15,9 @@ import (
 const (
 	// FreeAttempts is how many failures a key may have before the first lock.
 	FreeAttempts = 5
+	// AccountAttempts is how many failures one account name may have, from any
+	// mix of addresses, before it locks.
+	AccountAttempts = 20
 	// quietAfter is how long without a failure resets the whole history.
 	quietAfter = time.Hour
 	// maxEntries caps the in-process store. Past it the eldest entry goes, which
@@ -41,6 +44,9 @@ type Limiter struct {
 	// Shared is the cache the lock is copied to. Nil, or a cache that reaches
 	// only this process's memory, leaves the limiter in-process.
 	Shared *cache.Cache
+	// Free is how many failures a key may have before the first lock; zero means
+	// FreeAttempts.
+	Free int
 
 	mu      sync.Mutex
 	entries map[string]*attempts
@@ -114,10 +120,42 @@ func (l *Limiter) Fail(key string, now time.Time) (left int, locked time.Duratio
 	return left, locked
 }
 
+// Attempt is the check and the count in one step, taken before a password is
+// compared: guesses sent in parallel each take a slot of the budget, so none of
+// them sees the count of the others as still unspent. It returns the remaining
+// lock, counting nothing, when the key is locked; otherwise it counts the try,
+// which may start the next lock, and returns zero.
+func (l *Limiter) Attempt(key string, now time.Time) time.Duration {
+	if wait := l.sharedLocked(key, now); wait > 0 {
+		return wait
+	}
+	l.mu.Lock()
+	if e := l.live(key, now); e != nil && e.lockUntil.After(now) {
+		wait := e.lockUntil.Sub(now)
+		l.mu.Unlock()
+		return wait
+	}
+	_, locked := l.count(key, now)
+	l.mu.Unlock()
+	if locked > 0 {
+		l.shareLock(key, now.Add(locked), now)
+	}
+	return 0
+}
+
 func (l *Limiter) failLocal(key string, now time.Time) (left int, locked time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.count(key, now)
+}
 
+// count adds one failure to a key and starts the next lock when its free
+// attempts are spent. The caller holds mu.
+func (l *Limiter) count(key string, now time.Time) (left int, locked time.Duration) {
+	free := FreeAttempts
+	if l.Free > 0 {
+		free = l.Free
+	}
 	e := l.live(key, now)
 	if e == nil {
 		e = &attempts{}
@@ -128,13 +166,13 @@ func (l *Limiter) failLocal(key string, now time.Time) (left int, locked time.Du
 	}
 	e.fails++
 	e.lastFail = now
-	if e.fails >= FreeAttempts {
+	if e.fails >= free {
 		e.lockUntil = now.Add(lockSteps[min(e.level, len(lockSteps)-1)])
 		e.level++
 		e.fails = 0
 		return 0, lockSteps[min(e.level-1, len(lockSteps)-1)]
 	}
-	return FreeAttempts - e.fails, 0
+	return free - e.fails, 0
 }
 
 // Succeed clears the history for a key: a correct password wipes both the

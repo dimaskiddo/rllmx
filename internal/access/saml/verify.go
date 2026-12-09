@@ -108,6 +108,11 @@ func VerifyBytes(raw []byte, exp Expect) (Assertion, error) {
 	if r := strings.TrimSpace(confirm.Data.Recipient); r != "" && !sameURL(r, exp.Destination) {
 		return Assertion{}, ErrRecipient
 	}
+	// A response that answers no request is one the provider started itself, which
+	// this server never asks for: one of the two must name our request.
+	if confirm.Data.InResponseTo == "" && response.InResponseTo == "" {
+		return Assertion{}, ErrInResponseTo
+	}
 	if confirm.Data.InResponseTo != "" && confirm.Data.InResponseTo != exp.RequestID {
 		return Assertion{}, ErrInResponseTo
 	}

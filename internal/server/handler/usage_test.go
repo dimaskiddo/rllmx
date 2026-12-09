@@ -27,43 +27,49 @@ import (
 
 // usageFake is the analytics store as the handler reads it.
 type usageFake struct {
-	sums        []analytics.Sum
-	buckets     []analytics.Bucket
-	seen        map[analytics.Dims]time.Time
-	recent      []analytics.Request
-	providers   []string
-	err         error
-	lastFrom    time.Time
-	lastHours   bool
+	sums      []analytics.Sum
+	buckets   []analytics.Bucket
+	seen      map[analytics.Dims]time.Time
+	recent    []analytics.Request
+	providers []string
+	err       error
+	lastFrom  time.Time
+	lastTo    time.Time
+	lastHours bool
+	// seenAsked counts the reads of the two-day last-seen window.
+	seenAsked   int
 	lastKeys    []string
 	unknownCost int64
 	// lastRecent is the start the logs reader asked for, and lastServed the key
 	// list the recent list asked for.
-	lastRecent time.Time
-	lastServed []string
+	lastRecent   time.Time
+	lastRecentTo time.Time
+	lastServed   []string
+	lastUnknown  [2]time.Time
 }
 
-func (f *usageFake) Sums(_ context.Context, from time.Time, hourly bool, keys []string) ([]analytics.Sum, error) {
-	f.lastFrom, f.lastHours, f.lastKeys = from, hourly, keys
+func (f *usageFake) Sums(_ context.Context, from, to time.Time, hourly bool, keys []string) ([]analytics.Sum, error) {
+	f.lastFrom, f.lastTo, f.lastHours, f.lastKeys = from, to, hourly, keys
 	return f.sums, f.err
 }
 
-func (f *usageFake) Buckets(_ context.Context, from time.Time, hourly bool, _ []string) ([]analytics.Bucket, error) {
-	f.lastFrom, f.lastHours = from, hourly
+func (f *usageFake) Buckets(_ context.Context, from, to time.Time, hourly bool, _ []string) ([]analytics.Bucket, error) {
+	f.lastFrom, f.lastTo, f.lastHours = from, to, hourly
 	return f.buckets, f.err
 }
 
 func (f *usageFake) LastSeen(context.Context, time.Time, []string) (map[analytics.Dims]time.Time, error) {
+	f.seenAsked++
 	return f.seen, f.err
 }
 
-func (f *usageFake) Recent(_ context.Context, from time.Time, _ int, _ []string) ([]analytics.Request, error) {
-	f.lastRecent = from
+func (f *usageFake) Recent(_ context.Context, from, to time.Time, _ int, _ []string) ([]analytics.Request, error) {
+	f.lastRecent, f.lastRecentTo = from, to
 	return f.recent, f.err
 }
 
-func (f *usageFake) RecentBefore(_ context.Context, from time.Time, _ int, _ []string, cursor analytics.Cursor) ([]analytics.Request, error) {
-	f.lastRecent = from
+func (f *usageFake) RecentBefore(_ context.Context, from, to time.Time, _ int, _ []string, cursor analytics.Cursor) ([]analytics.Request, error) {
+	f.lastRecent, f.lastRecentTo = from, to
 	var out []analytics.Request
 	for _, r := range f.recent {
 		if r.Time.UnixMilli() < cursor.TS || (r.Time.UnixMilli() == cursor.TS && r.ID < cursor.ID) {
@@ -86,7 +92,8 @@ func (f *usageFake) RecentServed(_ context.Context, limit int, keys []string) ([
 	return out, f.err
 }
 
-func (f *usageFake) UnknownCosts(context.Context, time.Time, []string) (int64, error) {
+func (f *usageFake) UnknownCosts(_ context.Context, from, to time.Time, _ []string) (int64, error) {
+	f.lastUnknown = [2]time.Time{from, to}
 	return f.unknownCost, nil
 }
 
@@ -571,5 +578,130 @@ func TestTheRecentListNamesAFilteredAnswerAndKeepsOkForTheRest(t *testing.T) {
 		if got := usageStatus(tc.r); got != tc.want {
 			t.Errorf("%+v read %q, want %q", tc.r, got, tc.want)
 		}
+	}
+}
+
+// customDay is a local midnight in the rig's zone.
+func (r *usageRig) customDay(y int, m time.Month, d int) time.Time {
+	return time.Date(y, m, d, 0, 0, 0, 0, r.loc)
+}
+
+func TestACustomRangeReadsWholeLocalDaysAndEndsAfterTheLastOne(t *testing.T) {
+	r := newUsageRig(t)
+	if code, _, raw := r.m.call("GET", "/api/usage/stats?period=custom&from=2026-11-05&to=2026-11-08", "", true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if want := r.customDay(2026, 11, 5); !r.f.lastFrom.Equal(want) {
+		t.Fatalf("from %v, want %v", r.f.lastFrom, want)
+	}
+	if want := r.customDay(2026, 11, 9); !r.f.lastTo.Equal(want) {
+		t.Fatalf("to %v, want %v: the last day is included, so the end is the midnight after it", r.f.lastTo, want)
+	}
+	if r.f.lastHours {
+		t.Fatal("a custom range reads the daily rollups")
+	}
+	if !r.f.lastUnknown[1].Equal(r.f.lastTo) || !r.f.lastUnknown[0].Equal(r.f.lastFrom) {
+		t.Fatalf("the unpriced count read %v, not the window", r.f.lastUnknown)
+	}
+}
+
+func TestACustomRangeSkipsTheLastSeenWindowAndAPresetKeepsIt(t *testing.T) {
+	r := newUsageRig(t)
+	r.m.call("GET", "/api/usage/stats?period=custom&from=2026-11-05&to=2026-11-08", "", true)
+	if r.f.seenAsked != 0 {
+		t.Fatal("a past range merged in the last two days' times")
+	}
+	r.m.call("GET", "/api/usage/stats?period=7d", "", true)
+	if r.f.seenAsked != 1 {
+		t.Fatalf("a preset read the last-seen window %d times, want 1", r.f.seenAsked)
+	}
+}
+
+func TestACustomChartHasOnePointPerDayFromTheFirstToTheLast(t *testing.T) {
+	r := newUsageRig(t)
+	r.f.buckets = []analytics.Bucket{
+		{Start: time.Date(2026, 11, 5, 17, 0, 0, 0, time.UTC), Daily: true, Tokens: 3, Requests: 1},
+		{Start: time.Date(2026, 11, 7, 20, 0, 0, 0, time.UTC), Tokens: 7, Requests: 2},
+	}
+	code, _, raw := r.m.call("GET", "/api/usage/chart?period=custom&from=2026-11-05&to=2026-11-08", "", true)
+	if code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	points := gjson.Parse(raw).Array()
+	if len(points) != 4 || points[0].Get("label").String() != "Nov 5" || points[3].Get("label").String() != "Nov 8" {
+		t.Fatalf("custom %s", raw)
+	}
+	// 17:00Z on the 5th is midnight on the 6th at +07:00; 20:00Z on the 7th is
+	// 03:00 on the 8th.
+	if points[0].Get("tokens").Int() != 0 || points[1].Get("tokens").Int() != 3 || points[2].Get("tokens").Int() != 0 || points[3].Get("tokens").Int() != 7 {
+		t.Fatalf("rows landed on the wrong days, empty days not filled: %s", raw)
+	}
+}
+
+func TestACustomRangeOfOneDayIsOneBar(t *testing.T) {
+	r := newUsageRig(t)
+	code, _, raw := r.m.call("GET", "/api/usage/chart?period=custom&from=2026-11-10&to=2026-11-10", "", true)
+	if code != 200 || len(gjson.Parse(raw).Array()) != 1 {
+		t.Fatalf("%d %s", code, raw)
+	}
+}
+
+func TestACustomRangeAcceptsTheLongestSpanAndRefusesOneDayMore(t *testing.T) {
+	r := newUsageRig(t)
+	ok := "/api/usage/stats?period=custom&from=2026-08-20&to=2026-11-17"
+	if code, _, raw := r.m.call("GET", ok, "", true); code != 200 {
+		t.Fatalf("90 days: %d %s", code, raw)
+	}
+	tooLong := "/api/usage/stats?period=custom&from=2026-08-19&to=2026-11-17"
+	if code, out, raw := r.m.call("GET", tooLong, "", true); code != 400 || out["error"] != "Invalid date range" {
+		t.Fatalf("91 days: %d %s", code, raw)
+	}
+}
+
+func TestACustomRangeThatIsMalformedOrBackwardsIsRefusedOnEveryRoute(t *testing.T) {
+	r := newUsageRig(t)
+	for _, q := range []string{
+		"period=custom",
+		"period=custom&from=2026-11-05",
+		"period=custom&to=2026-11-05",
+		"period=custom&from=2026-13-01&to=2026-11-05",
+		"period=custom&from=2026-11-05&to=yesterday",
+		"period=custom&from=11/05/2026&to=11/08/2026",
+		"period=custom&from=2026-11-08&to=2026-11-05",
+		"period=custom&from=2026-11-18&to=2026-11-19",
+	} {
+		for _, route := range []string{"stats", "chart", "logs", "active-providers"} {
+			code, out, raw := r.m.call("GET", "/api/usage/"+route+"?"+q, "", true)
+			if code != 400 || out["error"] != "Invalid date range" {
+				t.Errorf("%s?%s: %d %s", route, q, code, raw)
+			}
+		}
+	}
+}
+
+func TestACustomEndAfterTodayIsClampedToToday(t *testing.T) {
+	r := newUsageRig(t)
+	if code, _, raw := r.m.call("GET", "/api/usage/stats?period=custom&from=2026-11-15&to=2026-11-18", "", true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if want := r.customDay(2026, 11, 18); !r.f.lastTo.Equal(want) {
+		t.Fatalf("to %v, want %v: tomorrow reads as today", r.f.lastTo, want)
+	}
+}
+
+func TestACustomRangeBoundsTheLogAndTheActiveProvidersAcceptIt(t *testing.T) {
+	r := newUsageRig(t)
+	if code, _, raw := r.m.call("GET", "/api/usage/logs?period=custom&from=2026-11-05&to=2026-11-08", "", true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if !r.f.lastRecent.Equal(r.customDay(2026, 11, 5)) || !r.f.lastRecentTo.Equal(r.customDay(2026, 11, 9)) {
+		t.Fatalf("the log read %v to %v", r.f.lastRecent, r.f.lastRecentTo)
+	}
+	if code, _, raw := r.m.call("GET", "/api/usage/logs?period=7d", "", true); code != 200 || !r.f.lastRecentTo.IsZero() {
+		t.Fatalf("a preset log is open-ended: %d %v %s", code, r.f.lastRecentTo, raw)
+	}
+	code, out, raw := r.m.call("GET", "/api/usage/active-providers?period=custom&from=2026-11-05&to=2026-11-08", "", true)
+	if code != 200 || out["period"] != "custom" {
+		t.Fatalf("%d %s", code, raw)
 	}
 }

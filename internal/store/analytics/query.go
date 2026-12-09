@@ -83,16 +83,17 @@ func (s *Store) splitAt(ctx context.Context) (int64, error) {
 	return time.UnixMilli(dayBucket(time.UnixMilli(min[0]))).AddDate(0, 0, 1).UnixMilli(), nil
 }
 
-// span is where each rollup is read from for a window that starts at one
-// moment: the hourly rollups from hourFrom, and, unless the window is hourly
-// only, the daily ones from dayFrom up to split.
+// span is where each rollup is read from for a window: the hourly rollups from
+// hourFrom up to hourTo, and, unless the window is hourly only, the daily ones
+// from dayFrom up to dayTo, which is never past split.
 type span struct {
-	hourFrom, dayFrom, split int64
+	hourFrom, hourTo, dayFrom, dayTo, split int64
 }
 
-// spanOf lays a window out over the two rollups.
-func (s *Store) spanOf(ctx context.Context, from time.Time, hourly bool) (span, error) {
-	var sp span
+// spanOf lays a window out over the two rollups. A zero to leaves the window
+// open at its end; otherwise to is the first moment it no longer holds.
+func (s *Store) spanOf(ctx context.Context, from, to time.Time, hourly bool) (span, error) {
+	sp := span{hourTo: math.MaxInt64}
 	if !hourly {
 		var err error
 		if sp.split, err = s.splitAt(ctx); err != nil {
@@ -101,6 +102,11 @@ func (s *Store) spanOf(ctx context.Context, from time.Time, hourly bool) (span, 
 		if !from.IsZero() {
 			sp.dayFrom = dayBucket(from)
 		}
+	}
+	sp.dayTo = sp.split
+	if !to.IsZero() {
+		sp.hourTo = hourBucket(to)
+		sp.dayTo = min(sp.split, dayBucket(to))
 	}
 	sp.hourFrom = max(start(from), sp.split)
 	return sp, nil
@@ -170,8 +176,8 @@ func keyClause(keys []string) (string, []any, bool) {
 // hour buckets, for a window inside the request retention; otherwise the daily
 // rollups answer the days before the first kept hour and the hourly ones the
 // days from it. keys narrows the answer, nil meaning every key.
-func (s *Store) Sums(ctx context.Context, from time.Time, hourly bool, keys []string) ([]Sum, error) {
-	sp, err := s.spanOf(ctx, from, hourly)
+func (s *Store) Sums(ctx context.Context, from, to time.Time, hourly bool, keys []string) ([]Sum, error) {
+	sp, err := s.spanOf(ctx, from, to, hourly)
 	if err != nil {
 		return nil, err
 	}
@@ -181,15 +187,15 @@ func (s *Store) Sums(ctx context.Context, from time.Time, hourly bool, keys []st
 	}
 	var rows []sumRow
 	query := `SELECT ` + groupCols + `,` + sumAgg + `,MAX("bucket") AS "last" FROM ` + quoted(true) +
-		` WHERE "bucket" >= ?` + clause + ` GROUP BY ` + groupCols
-	if err := s.db.WithContext(ctx).Select(&rows, s.q(query), append([]any{sp.hourFrom}, args...)...); err != nil {
+		` WHERE "bucket" >= ? AND "bucket" < ?` + clause + ` GROUP BY ` + groupCols
+	if err := s.db.WithContext(ctx).Select(&rows, s.q(query), append([]any{sp.hourFrom, sp.hourTo}, args...)...); err != nil {
 		return nil, err
 	}
 	if !hourly {
 		var days []sumRow
 		query := `SELECT ` + groupCols + `,` + sumAgg + `,MAX("bucket") AS "last" FROM ` + quoted(false) +
 			` WHERE "bucket" >= ? AND "bucket" < ?` + clause + ` GROUP BY ` + groupCols
-		if err := s.db.WithContext(ctx).Select(&days, s.q(query), append([]any{sp.dayFrom, sp.split}, args...)...); err != nil {
+		if err := s.db.WithContext(ctx).Select(&days, s.q(query), append([]any{sp.dayFrom, sp.dayTo}, args...)...); err != nil {
 			return nil, err
 		}
 		rows = append(rows, days...)
@@ -225,11 +231,11 @@ func (s *Store) Sums(ctx context.Context, from time.Time, hourly bool, keys []st
 // rollups Sums reads. A daily answer holds day buckets (Daily set) and hour
 // buckets, which the caller folds into its own days. The caller lays out the
 // empty buckets.
-func (s *Store) Buckets(ctx context.Context, from time.Time, hourly bool, keys []string) ([]Bucket, error) {
+func (s *Store) Buckets(ctx context.Context, from, to time.Time, hourly bool, keys []string) ([]Bucket, error) {
 	const cols = `"bucket",COALESCE(SUM("requests"),0) AS "requests",` +
 		`COALESCE(SUM("promptTokens"),0)+COALESCE(SUM("completionTokens"),0) AS "tokens",` +
 		`COALESCE(SUM("cost"),0) AS "cost"`
-	sp, err := s.spanOf(ctx, from, hourly)
+	sp, err := s.spanOf(ctx, from, to, hourly)
 	if err != nil {
 		return nil, err
 	}
@@ -254,14 +260,14 @@ func (s *Store) Buckets(ctx context.Context, from time.Time, hourly bool, keys [
 		}
 		return out, nil
 	}
-	hours, err := read(table(true), false, sp.hourFrom, math.MaxInt64)
+	hours, err := read(table(true), false, sp.hourFrom, sp.hourTo)
 	if err != nil {
 		return nil, err
 	}
 	if hourly {
 		return hours, nil
 	}
-	days, err := read(table(false), true, sp.dayFrom, sp.split)
+	days, err := read(table(false), true, sp.dayFrom, sp.dayTo)
 	if err != nil {
 		return nil, err
 	}
@@ -291,11 +297,12 @@ func (s *Store) LastSeen(ctx context.Context, since time.Time, keys []string) (m
 	return out, nil
 }
 
-// Recent returns the newest request rows at or after from, at most limit. A
-// zero from keeps every row the store holds. Newest is by time, not by id: an
-// import gives old history higher ids than the live rows around it.
-func (s *Store) Recent(ctx context.Context, from time.Time, limit int, keys []string) ([]Request, error) {
-	return s.recent(ctx, from, limit, "", keys, nil)
+// Recent returns the newest request rows at or after from and before to, at
+// most limit. A zero from keeps every row the store holds, and a zero to reads
+// up to now. Newest is by time, not by id: an import gives old history higher
+// ids than the live rows around it.
+func (s *Store) Recent(ctx context.Context, from, to time.Time, limit int, keys []string) ([]Request, error) {
+	return s.recent(ctx, from, to, limit, "", keys, nil)
 }
 
 // Cursor is a keyset position in the request log: the time and id of the last
@@ -308,18 +315,18 @@ type Cursor struct {
 // RecentBefore reads the page after cursor in the newest-by-time order. The
 // time and id pair is compared together, so rows sharing a timestamp are read
 // once each and never skipped.
-func (s *Store) RecentBefore(ctx context.Context, from time.Time, limit int, keys []string, cursor Cursor) ([]Request, error) {
-	return s.recent(ctx, from, limit, "", keys, &cursor)
+func (s *Store) RecentBefore(ctx context.Context, from, to time.Time, limit int, keys []string, cursor Cursor) ([]Request, error) {
+	return s.recent(ctx, from, to, limit, "", keys, &cursor)
 }
 
 // RecentServed returns the newest rows that used tokens, at most limit, for a
 // list that would otherwise read many rows to keep a few.
 func (s *Store) RecentServed(ctx context.Context, limit int, keys []string) ([]Request, error) {
-	return s.recent(ctx, time.Time{}, limit, `"promptTokens" + "completionTokens" > 0`, keys, nil)
+	return s.recent(ctx, time.Time{}, time.Time{}, limit, `"promptTokens" + "completionTokens" > 0`, keys, nil)
 }
 
 // recent runs the one query both readers share; cond is a constant condition.
-func (s *Store) recent(ctx context.Context, from time.Time, limit int, cond string, keys []string, before *Cursor) ([]Request, error) {
+func (s *Store) recent(ctx context.Context, from, to time.Time, limit int, cond string, keys []string, before *Cursor) ([]Request, error) {
 	if limit <= 0 || limit > maxRecent {
 		limit = maxRecent
 	}
@@ -332,6 +339,10 @@ func (s *Store) recent(ctx context.Context, from time.Time, limit int, cond stri
 	if !from.IsZero() {
 		conds = append(conds, `"ts" >= ?`)
 		bound = append(bound, from.UnixMilli())
+	}
+	if !to.IsZero() {
+		conds = append(conds, `"ts" < ?`)
+		bound = append(bound, to.UnixMilli())
 	}
 	if cond != "" {
 		conds = append(conds, cond)
@@ -383,7 +394,7 @@ func (s *Store) recent(ctx context.Context, from time.Time, limit int, cond stri
 
 // UnknownCosts counts the rows in the window whose model carried no rate, so a
 // zero in the cost column can be read as free or as unknown.
-func (s *Store) UnknownCosts(ctx context.Context, from time.Time, keys []string) (int64, error) {
+func (s *Store) UnknownCosts(ctx context.Context, from, to time.Time, keys []string) (int64, error) {
 	clause, args, usable := keyClause(keys)
 	if !usable {
 		return 0, nil
@@ -393,6 +404,10 @@ func (s *Store) UnknownCosts(ctx context.Context, from time.Time, keys []string)
 	if !from.IsZero() {
 		conds = append([]string{`"ts" >= ?`}, conds...)
 		bound = append(bound, from.UnixMilli())
+	}
+	if !to.IsZero() {
+		conds = append(conds, `"ts" < ?`)
+		bound = append(bound, to.UnixMilli())
 	}
 	if clause != "" {
 		conds = append(conds, strings.TrimPrefix(clause, " AND "))

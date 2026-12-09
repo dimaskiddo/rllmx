@@ -27,6 +27,8 @@ const (
 	usageLogRows    = 200
 	usageLastSeen   = 48 * time.Hour
 	usageDayLayout  = "2006-01-02"
+	// usageCustomDays is the longest range a custom period may span, in days.
+	usageCustomDays = 90
 )
 
 var (
@@ -38,13 +40,13 @@ var (
 // UsageReader is the part of the analytics store the usage pages read. keys
 // narrows an answer to a standard user's keys; nil means every key.
 type UsageReader interface {
-	Sums(ctx context.Context, from time.Time, hourly bool, keys []string) ([]analytics.Sum, error)
-	Buckets(ctx context.Context, from time.Time, hourly bool, keys []string) ([]analytics.Bucket, error)
+	Sums(ctx context.Context, from, to time.Time, hourly bool, keys []string) ([]analytics.Sum, error)
+	Buckets(ctx context.Context, from, to time.Time, hourly bool, keys []string) ([]analytics.Bucket, error)
 	LastSeen(ctx context.Context, since time.Time, keys []string) (map[analytics.Dims]time.Time, error)
-	Recent(ctx context.Context, from time.Time, limit int, keys []string) ([]analytics.Request, error)
-	RecentBefore(ctx context.Context, from time.Time, limit int, keys []string, cursor analytics.Cursor) ([]analytics.Request, error)
+	Recent(ctx context.Context, from, to time.Time, limit int, keys []string) ([]analytics.Request, error)
+	RecentBefore(ctx context.Context, from, to time.Time, limit int, keys []string, cursor analytics.Cursor) ([]analytics.Request, error)
 	RecentServed(ctx context.Context, limit int, keys []string) ([]analytics.Request, error)
-	UnknownCosts(ctx context.Context, from time.Time, keys []string) (int64, error)
+	UnknownCosts(ctx context.Context, from, to time.Time, keys []string) (int64, error)
 	Providers(ctx context.Context, keys []string) ([]string, error)
 }
 
@@ -169,10 +171,12 @@ type usageChartPoint struct {
 }
 
 // usageWindow is one period resolved to the moment it starts and the rollup it
-// reads.
+// reads. to is the first moment it no longer holds; zero leaves it open, which
+// is every preset.
 type usageWindow struct {
 	key   string
 	from  time.Time
+	to    time.Time
 	hours bool
 }
 
@@ -210,6 +214,55 @@ func (h *Usage) window(period string) (usageWindow, bool) {
 	return usageWindow{}, false
 }
 
+// customWindow resolves a start and an end day, each as YYYY-MM-DD in the
+// reporting zone and both included. An end after today reads as today, because
+// a browser in a zone ahead of the server's can pick a day the server has not
+// reached.
+func (h *Usage) customWindow(fromRaw, toRaw string) (usageWindow, bool) {
+	from, err := time.ParseInLocation(usageDayLayout, strings.TrimSpace(fromRaw), h.loc())
+	if err != nil {
+		return usageWindow{}, false
+	}
+	last, err := time.ParseInLocation(usageDayLayout, strings.TrimSpace(toRaw), h.loc())
+	if err != nil {
+		return usageWindow{}, false
+	}
+	today := h.midnight()
+	last = minTime(last, today)
+	if from.After(last) || last.After(from.AddDate(0, 0, usageCustomDays-1)) {
+		return usageWindow{}, false
+	}
+	return usageWindow{key: "custom", from: from, to: last.AddDate(0, 0, 1)}, true
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// requested resolves the period a request names, or fallback when it names
+// none. A refusal carries the message to answer with.
+func (h *Usage) requested(c *gin.Context, fallback string) (usageWindow, string, bool) {
+	period := strings.TrimSpace(c.Query("period"))
+	if period == "" {
+		period = fallback
+	}
+	if period == "custom" {
+		w, ok := h.customWindow(c.Query("from"), c.Query("to"))
+		if !ok {
+			return usageWindow{}, "Invalid date range", false
+		}
+		return w, "", true
+	}
+	w, ok := h.window(period)
+	if !ok {
+		return usageWindow{}, "Invalid period", false
+	}
+	return w, "", true
+}
+
 func (h *Usage) reader() UsageReader {
 	if h.Analytics == nil {
 		return nil
@@ -238,14 +291,6 @@ func (h *Usage) scope(c *gin.Context) ([]string, bool) {
 	return keys, true
 }
 
-// requestedPeriod reads the period, defaulting to fallback.
-func requestedPeriod(c *gin.Context, fallback string) string {
-	if p := strings.TrimSpace(c.Query("period")); p != "" {
-		return p
-	}
-	return fallback
-}
-
 func (h *Usage) failed(c *gin.Context, route string, msg string, err error) {
 	// A client that navigated away or reloaded abandons its poll; that is not a
 	// fault of ours and a page that polls would fill the log with it.
@@ -257,22 +302,23 @@ func (h *Usage) failed(c *gin.Context, route string, msg string, err error) {
 
 // Stats answers GET /api/usage/stats over the requested period.
 func (h *Usage) Stats(c *gin.Context) {
-	h.stats(c, requestedPeriod(c, "7d"), "Failed to fetch usage stats")
+	w, msg, ok := h.requested(c, "7d")
+	if !ok {
+		flat(c, http.StatusBadRequest, msg)
+		return
+	}
+	h.stats(c, w, "Failed to fetch usage stats")
 }
 
 // History answers GET /api/usage/history with the all-time totals.
 func (h *Usage) History(c *gin.Context) {
-	h.stats(c, "all", "Failed to fetch usage stats")
+	w, _ := h.window("all")
+	h.stats(c, w, "Failed to fetch usage stats")
 }
 
-func (h *Usage) stats(c *gin.Context, period, msg string) {
+func (h *Usage) stats(c *gin.Context, w usageWindow, msg string) {
 	keys, ok := h.scope(c)
 	if !ok {
-		return
-	}
-	w, ok := h.window(period)
-	if !ok {
-		flat(c, http.StatusBadRequest, "Invalid period")
 		return
 	}
 	out, err := h.build(c.Request.Context(), w, keys)
@@ -289,9 +335,9 @@ func (h *Usage) Chart(c *gin.Context) {
 	if !ok {
 		return
 	}
-	w, ok := h.window(requestedPeriod(c, "7d"))
+	w, msg, ok := h.requested(c, "7d")
 	if !ok {
-		flat(c, http.StatusBadRequest, "Invalid period")
+		flat(c, http.StatusBadRequest, msg)
 		return
 	}
 	out, err := h.chart(c.Request.Context(), w, keys)
@@ -313,9 +359,9 @@ func (h *Usage) Logs(c *gin.Context) {
 	if !ok {
 		return
 	}
-	w, ok := h.window(requestedPeriod(c, "7d"))
+	w, msg, ok := h.requested(c, "7d")
 	if !ok {
-		flat(c, http.StatusBadRequest, "Invalid period")
+		flat(c, http.StatusBadRequest, msg)
 		return
 	}
 	rc := c.Request.Context()
@@ -331,9 +377,9 @@ func (h *Usage) Logs(c *gin.Context) {
 	var rows []analytics.Request
 	var err error
 	if before != nil {
-		rows, err = st.RecentBefore(rc, w.from, usageLogRows, keys, *before)
+		rows, err = st.RecentBefore(rc, w.from, w.to, usageLogRows, keys, *before)
 	} else {
-		rows, err = st.Recent(rc, w.from, usageLogRows, keys)
+		rows, err = st.Recent(rc, w.from, w.to, usageLogRows, keys)
 	}
 	if err != nil {
 		h.failed(c, "logs", "Failed to fetch logs", err)
@@ -385,10 +431,13 @@ func (h *Usage) Providers(c *gin.Context) {
 // ActiveProviders answers GET /api/usage/active-providers: how many providers
 // have a request running now. The period is validated and echoed, not read.
 func (h *Usage) ActiveProviders(c *gin.Context) {
-	period := requestedPeriod(c, "today")
-	if _, ok := h.window(period); !ok {
-		flat(c, http.StatusBadRequest, "Invalid period")
+	if _, msg, ok := h.requested(c, "today"); !ok {
+		flat(c, http.StatusBadRequest, msg)
 		return
+	}
+	period := strings.TrimSpace(c.Query("period"))
+	if period == "" {
+		period = "today"
 	}
 	seen := map[string]bool{}
 	for _, a := range h.Inflight.Active() {
@@ -402,15 +451,19 @@ func (h *Usage) build(ctx context.Context, w usageWindow, keys []string) (usageS
 	if st == nil {
 		return usageStats{}, errUsageStore
 	}
-	sums, err := st.Sums(ctx, w.from, w.hours, keys)
+	sums, err := st.Sums(ctx, w.from, w.to, w.hours, keys)
 	if err != nil {
 		return usageStats{}, err
 	}
-	seen, err := st.LastSeen(ctx, h.now().Add(-usageLastSeen), keys)
-	if err != nil {
-		return usageStats{}, err
+	// A range that ended in the past holds no request the last two days saw, so
+	// a "last used" time from them would sit outside it.
+	var seen map[analytics.Dims]time.Time
+	if w.to.IsZero() {
+		if seen, err = st.LastSeen(ctx, h.now().Add(-usageLastSeen), keys); err != nil {
+			return usageStats{}, err
+		}
 	}
-	unknown, err := st.UnknownCosts(ctx, w.from, keys)
+	unknown, err := st.UnknownCosts(ctx, w.from, w.to, keys)
 	if err != nil {
 		return usageStats{}, err
 	}
@@ -574,7 +627,7 @@ func (h *Usage) chart(ctx context.Context, w usageWindow, keys []string) ([]usag
 	if st == nil {
 		return nil, errUsageStore
 	}
-	buckets, err := st.Buckets(ctx, w.from, w.hours, keys)
+	buckets, err := st.Buckets(ctx, w.from, w.to, w.hours, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -610,7 +663,11 @@ func (h *Usage) chart(ctx context.Context, w usageWindow, keys []string) ([]usag
 	}
 
 	var labels []string
-	if n, ok := usageDays[w.key]; ok {
+	if w.key == "custom" {
+		for d := w.from; d.Before(w.to); d = d.AddDate(0, 0, 1) {
+			labels = append(labels, d.Format(usageDayLayout))
+		}
+	} else if n, ok := usageDays[w.key]; ok {
 		mid := h.midnight()
 		for i := n - 1; i >= 0; i-- {
 			labels = append(labels, mid.AddDate(0, 0, -i).Format(usageDayLayout))

@@ -46,6 +46,9 @@ type Authenticator struct {
 	Keys    *Keys
 	Pass    Passwords
 	Limiter *Limiter
+	// Accounts counts failures per account name across every address, so guesses
+	// spread over many addresses still meet a lock. Nil turns it off.
+	Accounts *Limiter
 	// Secret returns the session secret. It is a getter because the file the
 	// secret lives in is created by the data runner, which starts after every
 	// provider registered; an empty result denies every session.
@@ -77,10 +80,19 @@ type Authenticator struct {
 // NewAuthenticator builds the authenticator. hasher is the bcrypt
 // hasher, whose cost comes from config/hashing.go.
 func NewAuthenticator(store *Store, keys *Keys, hasher Hasher, initial string, secret func() []byte, trustLoopback, forceTLS bool) *Authenticator {
+	accounts := NewLimiter()
+	accounts.Free = AccountAttempts
 	return &Authenticator{
 		Store: store, Keys: keys, Pass: NewPasswords(hasher, initial),
-		Limiter: NewLimiter(), Secret: secret, TrustLoopback: trustLoopback, ForceTLS: forceTLS, Now: time.Now,
+		Limiter: NewLimiter(), Accounts: accounts, Secret: secret, TrustLoopback: trustLoopback, ForceTLS: forceTLS, Now: time.Now,
 	}
+}
+
+// AccountKey names an account in the account limiter. The name is lower-cased
+// because sign-in matches it without regard to case, and a name that is no user
+// is counted the same, so a lock never says which names exist.
+func AccountKey(name string) string {
+	return "acct:" + strings.ToLower(strings.TrimSpace(name))
 }
 
 // SessionInfo names the signed-in caller and their role. The `pv` claim must

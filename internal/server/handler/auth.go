@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"runtime"
@@ -116,10 +117,51 @@ func (h *Auth) Login(c *gin.Context) {
 
 	name := strings.TrimSpace(body.Username)
 	if strings.EqualFold(name, h.Auth.Admin()) {
-		h.loginAdmin(c, r, body.Password, key)
+		h.loginAdmin(c, r, name, body.Password, key)
 		return
 	}
 	h.loginUser(c, r, name, body.Password, key)
+}
+
+// attempt counts one password try before it is compared: against the caller's
+// address, and for a remote caller against the account name too, so guesses
+// spread over many addresses meet a lock as well. A caller on this machine is
+// never held by the account count, which keeps the owner a way in. It answers
+// 429 and reports false when either is locked.
+func (h *Auth) attempt(c *gin.Context, r *http.Request, ipKey, name string) bool {
+	now := h.Now()
+	wait := h.Auth.Limiter.Attempt(ipKey, now)
+	if wait == 0 && h.Auth.Accounts != nil && !server.IsLocalRequest(r, h.Auth.TrustLoopback) {
+		wait = h.Auth.Accounts.Attempt(auth.AccountKey(name), now)
+	}
+	if wait > 0 {
+		tooMany(c, wait)
+		return false
+	}
+	return true
+}
+
+// refused answers a wrong password: 429 when this try started a lock, 401
+// otherwise. The try was already counted by attempt.
+func (h *Auth) refused(c *gin.Context, r *http.Request, ipKey, name string) {
+	now := h.Now()
+	wait := h.Auth.Limiter.Locked(ipKey, now)
+	if h.Auth.Accounts != nil && !server.IsLocalRequest(r, h.Auth.TrustLoopback) {
+		wait = max(wait, h.Auth.Accounts.Locked(auth.AccountKey(name), now))
+	}
+	if wait > 0 {
+		tooMany(c, wait)
+		return
+	}
+	c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid password"})
+}
+
+// cleared wipes the failure history a correct password earns.
+func (h *Auth) cleared(ipKey, name string) {
+	h.Auth.Limiter.Succeed(ipKey)
+	if h.Auth.Accounts != nil {
+		h.Auth.Accounts.Succeed(auth.AccountKey(name))
+	}
 }
 
 // challenge checks the sign-in page's answer before any password is compared.
@@ -163,7 +205,7 @@ func clientIP(addr string) string {
 }
 
 // loginAdmin checks the operator's password and issues the admin session.
-func (h *Auth) loginAdmin(c *gin.Context, r *http.Request, password, key string) {
+func (h *Auth) loginAdmin(c *gin.Context, r *http.Request, name, password, key string) {
 	local := server.IsLocalRequest(r, h.Auth.TrustLoopback)
 	st := h.Auth.Store.Get(r.Context())
 	if !local && st.Password == "" && h.Auth.Pass.WellKnown(st.Password) {
@@ -176,22 +218,20 @@ func (h *Auth) loginAdmin(c *gin.Context, r *http.Request, password, key string)
 		return
 	}
 
+	if !h.attempt(c, r, key, name) {
+		return
+	}
 	ok, busy := h.compare(r, password)
 	if busy {
 		flat(c, statusLocked, "The server is busy; try again")
 		return
 	}
 	if !ok {
-		h.Auth.Limiter.Fail(key, h.Now())
-		if wait := h.Auth.Limiter.Locked(key, h.Now()); wait > 0 {
-			tooMany(c, wait)
-			return
-		}
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid password"})
+		h.refused(c, r, key, name)
 		return
 	}
 
-	h.Auth.Limiter.Succeed(key)
+	h.cleared(key, name)
 	cookie, issued := h.Auth.Issue(r.Context(), auth.MethodPassword, "", "", h.Trust.SecureRequest(r))
 	if !issued {
 		flat(c, http.StatusInternalServerError, "Could not start a session")
@@ -204,14 +244,10 @@ func (h *Auth) loginAdmin(c *gin.Context, r *http.Request, password, key string)
 // loginUser checks a standard user's password. An unknown name is counted like
 // a wrong password, so names cannot be probed faster than secrets.
 func (h *Auth) loginUser(c *gin.Context, r *http.Request, name, password, limitKey string) {
-	invalid := func() {
-		h.Auth.Limiter.Fail(limitKey, h.Now())
-		if wait := h.Auth.Limiter.Locked(limitKey, h.Now()); wait > 0 {
-			tooMany(c, wait)
-			return
-		}
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid password"})
+	if !h.attempt(c, r, limitKey, name) {
+		return
 	}
+	invalid := func() { h.refused(c, r, limitKey, name) }
 	if h.Auth.Users == nil {
 		invalid()
 		return
@@ -232,7 +268,7 @@ func (h *Auth) loginUser(c *gin.Context, r *http.Request, name, password, limitK
 		invalid()
 		return
 	}
-	h.Auth.Limiter.Succeed(limitKey)
+	h.cleared(limitKey, name)
 	cookie, issued := h.Auth.IssueUser(r.Context(), u, auth.MethodPassword, h.Trust.SecureRequest(r))
 	if !issued {
 		flat(c, http.StatusInternalServerError, "Could not start a session")
@@ -249,7 +285,12 @@ func (h *Auth) Logout(c *gin.Context) {
 	var body struct {
 		Everywhere bool `json:"everywhere"`
 	}
-	_ = bindJSON(c, &body)
+	// A bare logout sends no body; a body that is not JSON may be a mistyped
+	// `everywhere`, which must not pass for a plain logout.
+	if err := bindJSON(c, &body); err != nil && !errors.Is(err, io.EOF) {
+		flat(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
 	if !server.Check(c, &body, logoutRules, nil) {
 		return
 	}
@@ -361,13 +402,16 @@ func (h *Auth) ChangePassword(c *gin.Context) {
 	// session already proved who the caller is, so this first set needs no
 	// current password. Every later change goes through the usual check.
 	if !provisioned {
+		if wait := h.Auth.Limiter.Attempt(key, h.Now()); wait > 0 {
+			tooMany(c, wait)
+			return
+		}
 		ok, busy := h.compareStored(stored, body.CurrentPassword)
 		if busy {
 			flat(c, statusLocked, "The server is busy; try again")
 			return
 		}
 		if !ok {
-			h.Auth.Limiter.Fail(key, h.Now())
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid password"})
 			return
 		}

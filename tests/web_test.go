@@ -2031,10 +2031,33 @@ func TestTheUsagePageAsksOnlyForWhatTheRoleAllows(t *testing.T) {
 		}
 	}
 	body := readWeb(t, "static/pages/usage.html")
-	for _, value := range []string{"today", "24h", "7d", "30d", "60d", "all"} {
+	for _, value := range []string{"today", "24h", "7d", "30d", "60d", "all", "custom"} {
 		if !strings.Contains(body, `value="`+value+`"`) {
 			t.Errorf("the period select lacks %q", value)
 		}
+	}
+}
+
+// A custom range is two day pickers, shown for that period alone, and every
+// read of the page carries the same query so the totals, the chart, the live
+// count and the log cannot disagree about the range.
+func TestTheCustomRangePickersAreShownForTheCustomPeriodAndFeedEveryRead(t *testing.T) {
+	body := readWeb(t, "static/pages/usage.html")
+	if got := strings.Count(body, `type="date"`); got != 2 {
+		t.Errorf("the page has %d date inputs, want 2", got)
+	}
+	if !strings.Contains(body, `x-show="period === 'custom'"`) {
+		t.Error("the pickers are not shown for the custom period alone")
+	}
+	js := readWeb(t, "static/js/pages/usage.js")
+	if got := strings.Count(js, "this.periodQuery()"); got != 3 {
+		t.Errorf("%d reads use periodQuery, want 3 (the totals and chart together, active providers, logs)", got)
+	}
+	if strings.Contains(js, `"?period=" + encodeURIComponent`) || strings.Contains(js, `logs?period=" + encodeURIComponent`) {
+		t.Error("a read still builds its own period query")
+	}
+	if !strings.Contains(js, "maxCustomDays = 90") {
+		t.Error("the page's custom span does not match the server's 90 days")
 	}
 }
 

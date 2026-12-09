@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -98,6 +99,75 @@ func TestLimiterLocksAfterFiveFreeAttempts(t *testing.T) {
 	}
 	if got := l.Locked("k", now.Add(locked+time.Second)); got != 0 {
 		t.Fatalf("still locked %v after the step passed", got)
+	}
+}
+
+func TestAnAttemptIsCountedBeforeItIsJudged(t *testing.T) {
+	l := NewLimiter()
+	now := time.Now()
+	for i := 1; i < FreeAttempts; i++ {
+		if wait := l.Attempt("k", now); wait != 0 {
+			t.Fatalf("attempt %d refused for %v", i, wait)
+		}
+	}
+	if wait := l.Attempt("k", now); wait != 0 {
+		t.Fatalf("the fifth attempt is still compared, refused for %v", wait)
+	}
+	if wait := l.Attempt("k", now); wait != lockSteps[0] {
+		t.Fatalf("the sixth attempt waited %v, want %v", wait, lockSteps[0])
+	}
+}
+
+func TestALockedKeyIsNotCountedAgain(t *testing.T) {
+	l := NewLimiter()
+	now := time.Now()
+	for range FreeAttempts {
+		l.Attempt("k", now)
+	}
+	for range 10 {
+		l.Attempt("k", now.Add(time.Second))
+	}
+	after := now.Add(lockSteps[0] + time.Second)
+	if wait := l.Attempt("k", after); wait != 0 {
+		t.Fatalf("attempts made while locked pushed the lock on: %v", wait)
+	}
+	if e := l.entries["k"]; e.level != 1 {
+		t.Fatalf("level = %d, a locked key must not escalate", e.level)
+	}
+}
+
+func TestAnAttemptBudgetCanBeWiderThanTheDefault(t *testing.T) {
+	l := NewLimiter()
+	l.Free = 20
+	now := time.Now()
+	for i := 1; i <= 20; i++ {
+		if wait := l.Attempt("name", now); wait != 0 {
+			t.Fatalf("attempt %d refused for %v", i, wait)
+		}
+	}
+	if wait := l.Attempt("name", now); wait == 0 {
+		t.Fatal("the 21st attempt was allowed")
+	}
+}
+
+func TestParallelAttemptsCannotShareOneSlot(t *testing.T) {
+	l := NewLimiter()
+	now := time.Now()
+	const tries = 64
+	var wg sync.WaitGroup
+	allowed := make(chan struct{}, tries)
+	for range tries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if l.Attempt("k", now) == 0 {
+				allowed <- struct{}{}
+			}
+		}()
+	}
+	wg.Wait()
+	if n := len(allowed); n != FreeAttempts {
+		t.Fatalf("%d of %d parallel attempts were let through, want %d", n, tries, FreeAttempts)
 	}
 }
 

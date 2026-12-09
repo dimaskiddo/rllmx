@@ -971,6 +971,27 @@ h2 + .form-label {
   flex: 0 0 12rem;
 }
 
+/* The period select and, for a custom range, its two day pickers sit as one
+   group at the end of the toolbar. */
+.rl-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.rl-range {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.rl-range .form-control {
+  flex: 0 0 auto;
+  width: auto;
+}
+
 .rl-section {
   margin-block-start: 1.5rem;
 }

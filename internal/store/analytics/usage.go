@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"context"
-	"math"
 	"time"
 
 	"github.com/dimaskiddo/rllmx/internal/store/dialect"
@@ -25,16 +24,16 @@ type Totals struct {
 // refused or failed request is in "errors" and is taken back out: a request the
 // provider never served does not spend the caller's next one.
 func (s *Store) KeyTotals(ctx context.Context, keyID string, since time.Time) (Totals, error) {
-	sp, err := s.spanOf(ctx, since, false)
+	sp, err := s.spanOf(ctx, since, time.Time{}, false)
 	if err != nil {
 		return Totals{}, err
 	}
 	id := dialect.StripNUL(keyID)
-	hours, err := s.keyTotalsIn(ctx, "rollupHourly", id, sp.hourFrom, math.MaxInt64)
+	hours, err := s.keyTotalsIn(ctx, "rollupHourly", id, sp.hourFrom, sp.hourTo)
 	if err != nil {
 		return Totals{}, err
 	}
-	days, err := s.keyTotalsIn(ctx, "rollupDaily", id, sp.dayFrom, sp.split)
+	days, err := s.keyTotalsIn(ctx, "rollupDaily", id, sp.dayFrom, sp.dayTo)
 	if err != nil {
 		return Totals{}, err
 	}

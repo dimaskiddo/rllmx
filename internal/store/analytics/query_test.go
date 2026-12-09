@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestTheDailyRollupsAnswerAWindowWhoseHoursWerePruned(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	all, err := s.Sums(ctx, dayA, false, nil)
+	all, err := s.Sums(ctx, dayA, time.Time{}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestTheDailyRollupsAnswerAWindowWhoseHoursWerePruned(t *testing.T) {
 		t.Fatalf("dims %v", all)
 	}
 
-	hours, err := s.Sums(ctx, dayB, true, nil)
+	hours, err := s.Sums(ctx, dayB, time.Time{}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestTheDailyRollupsAnswerAWindowWhoseHoursWerePruned(t *testing.T) {
 func TestTheWindowStartExcludesWhatCameBefore(t *testing.T) {
 	s := newStore(t)
 	dayA, dayB, _ := usageRows(t, s)
-	sums, err := s.Sums(context.Background(), dayB, false, nil)
+	sums, err := s.Sums(context.Background(), dayB, time.Time{}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,10 +103,10 @@ func TestTheWindowStartExcludesWhatCameBefore(t *testing.T) {
 	if got[Dims{Provider: "p1", Model: "m1", ConnectionID: "c-p1", APIKeyID: "k-p1", Endpoint: "/v1/chat/completions"}].Requests != 1 {
 		t.Fatalf("the earlier day leaked in: %v", sums)
 	}
-	if sumsAll, err := s.Sums(context.Background(), dayA, false, nil); err != nil || len(sumsAll) != 2 {
+	if sumsAll, err := s.Sums(context.Background(), dayA, time.Time{}, false, nil); err != nil || len(sumsAll) != 2 {
 		t.Fatalf("all: %v %v", sumsAll, err)
 	}
-	if sums, err := s.Sums(context.Background(), time.Time{}, false, nil); err != nil || len(sums) != 2 {
+	if sums, err := s.Sums(context.Background(), time.Time{}, time.Time{}, false, nil); err != nil || len(sums) != 2 {
 		t.Fatalf("zero from: %v %v", sums, err)
 	}
 }
@@ -117,7 +118,7 @@ func TestBucketsGroupByHourOrByDay(t *testing.T) {
 
 	// The oldest day comes from the daily rollup, the days after it from the
 	// hourly ones, which the caller folds into its own days.
-	mixed, err := s.Buckets(ctx, dayA, false, nil)
+	mixed, err := s.Buckets(ctx, dayA, time.Time{}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestBucketsGroupByHourOrByDay(t *testing.T) {
 		t.Fatalf("the second hour %+v", mixed[2])
 	}
 
-	hours, err := s.Buckets(ctx, dayB, true, nil)
+	hours, err := s.Buckets(ctx, dayB, time.Time{}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestAWindowIsLaidOutOverTheTwoRollups(t *testing.T) {
 	ctx := context.Background()
 	from := dayA.Add(5*time.Hour + 30*time.Minute)
 
-	hourly, err := s.spanOf(ctx, from, true)
+	hourly, err := s.spanOf(ctx, from, time.Time{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestAWindowIsLaidOutOverTheTwoRollups(t *testing.T) {
 		t.Fatalf("an hourly window reads hours from its own start: %+v", hourly)
 	}
 
-	mixed, err := s.spanOf(ctx, from, false)
+	mixed, err := s.spanOf(ctx, from, time.Time{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +172,7 @@ func TestAWindowIsLaidOutOverTheTwoRollups(t *testing.T) {
 		t.Fatalf("a daily window splits at the first kept day: %+v", mixed)
 	}
 
-	all, err := s.spanOf(ctx, time.Time{}, false)
+	all, err := s.spanOf(ctx, time.Time{}, time.Time{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestLastSeenGivesTheNewestRequestTime(t *testing.T) {
 func TestRecentIsNewestFirstAndCapped(t *testing.T) {
 	s := newStore(t)
 	_, dayB, _ := usageRows(t, s)
-	rows, err := s.Recent(context.Background(), time.Time{}, 2, nil)
+	rows, err := s.Recent(context.Background(), time.Time{}, time.Time{}, 2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,14 +227,14 @@ func TestRecentKeepsTheWindowAndReadsTheNewestTimeFirst(t *testing.T) {
 	// The older row is written last on purpose: an import of old history.
 	put(t, s, mk(t0, "live"), mk(t0.AddDate(0, 0, -30), "imported"))
 
-	all, err := s.Recent(ctx, time.Time{}, 10, nil)
+	all, err := s.Recent(ctx, time.Time{}, time.Time{}, 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(all) != 2 || all[0].Model != "live" || all[1].Model != "imported" {
 		t.Fatalf("rows %+v", all)
 	}
-	week, err := s.Recent(ctx, t0.AddDate(0, 0, -7), 10, nil)
+	week, err := s.Recent(ctx, t0.AddDate(0, 0, -7), time.Time{}, 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,18 +310,18 @@ func TestAKeyScopeNarrowsEveryUsageRead(t *testing.T) {
 	dayA, _, _ := usageRows(t, s)
 	ctx := context.Background()
 
-	one, err := s.Sums(ctx, dayA, false, []string{"k-p2"})
+	one, err := s.Sums(ctx, dayA, time.Time{}, false, []string{"k-p2"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(one) != 1 || one[0].APIKeyID != "k-p2" || one[0].Requests != 1 {
 		t.Fatalf("sums %+v", one)
 	}
-	if none, err := s.Sums(ctx, dayA, false, []string{}); err != nil || len(none) != 0 {
+	if none, err := s.Sums(ctx, dayA, time.Time{}, false, []string{}); err != nil || len(none) != 0 {
 		t.Fatalf("an empty scope answered %+v %v", none, err)
 	}
 
-	rows, err := s.Recent(ctx, time.Time{}, 10, []string{"k-p2"})
+	rows, err := s.Recent(ctx, time.Time{}, time.Time{}, 10, []string{"k-p2"})
 	if err != nil || len(rows) != 1 || rows[0].Model != "m2" {
 		t.Fatalf("recent %+v %v", rows, err)
 	}
@@ -339,7 +340,7 @@ func TestAKeyScopeNarrowsEveryUsageRead(t *testing.T) {
 		}
 	}
 
-	buckets, err := s.Buckets(ctx, dayA, false, []string{"k-p2"})
+	buckets, err := s.Buckets(ctx, dayA, time.Time{}, false, []string{"k-p2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,16 +389,16 @@ func TestRecentBeforeReadsThePageAfterACursor(t *testing.T) {
 	s := newStore(t)
 	usageRows(t, s)
 	ctx := context.Background()
-	all, err := s.Recent(ctx, time.Time{}, 10, nil)
+	all, err := s.Recent(ctx, time.Time{}, time.Time{}, 10, nil)
 	if err != nil || len(all) != 3 {
 		t.Fatalf("%v %d", err, len(all))
 	}
-	page, err := s.Recent(ctx, time.Time{}, 2, nil)
+	page, err := s.Recent(ctx, time.Time{}, time.Time{}, 2, nil)
 	if err != nil || len(page) != 2 {
 		t.Fatalf("%v %d", err, len(page))
 	}
 	last := page[1]
-	next, err := s.RecentBefore(ctx, time.Time{}, 10, nil, Cursor{TS: last.Time.UnixMilli(), ID: last.ID})
+	next, err := s.RecentBefore(ctx, time.Time{}, time.Time{}, 10, nil, Cursor{TS: last.Time.UnixMilli(), ID: last.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,8 +415,117 @@ func TestAnUnpricedRowIsCountedAsUnknown(t *testing.T) {
 		Record{Time: at, RequestID: "priced", Provider: "p", Model: "m", Cost: 0.5, CostKnown: true},
 		Record{Time: at.Add(time.Minute), RequestID: "free", Provider: "p", Model: "f", Cost: 0},
 	)
-	got, err := s.UnknownCosts(context.Background(), time.Time{}, nil)
+	got, err := s.UnknownCosts(context.Background(), time.Time{}, time.Time{}, nil)
 	if err != nil || got != 1 {
 		t.Fatalf("unknown %d %v", got, err)
+	}
+}
+
+// The end of a window is the first moment it no longer holds: a row at that
+// moment, or after it, is outside.
+func TestTheWindowEndExcludesWhatCameAfter(t *testing.T) {
+	s := newStore(t)
+	dayA, dayB, _ := usageRows(t, s)
+	ctx := context.Background()
+	p1 := Dims{Provider: "p1", Model: "m1", ConnectionID: "c-p1", APIKeyID: "k-p1", Endpoint: "/v1/chat/completions"}
+
+	days, err := s.Sums(ctx, dayA, dayB, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byKey(days)
+	if len(got) != 1 || got[p1].Requests != 1 || got[p1].Prompt != 10 {
+		t.Fatalf("a window ending where day B starts holds day A alone: %+v", days)
+	}
+
+	// Hours inside the kept range: the row at 02:00 is the end's own hour.
+	hours, err := s.Sums(ctx, dayB, dayB.Add(2*time.Hour), true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = byKey(hours)
+	if len(got) != 1 || got[p1].Requests != 1 {
+		t.Fatalf("the hour a window ends in leaked in: %+v", hours)
+	}
+
+	whole, err := s.Sums(ctx, dayA, dayB.Add(24*time.Hour), false, nil)
+	if err != nil || len(byKey(whole)) != 2 {
+		t.Fatalf("an end after every row changes nothing: %v %v", whole, err)
+	}
+}
+
+func TestTheWindowEndBoundsTheChartBuckets(t *testing.T) {
+	s := newStore(t)
+	dayA, dayB, _ := usageRows(t, s)
+	ctx := context.Background()
+
+	mixed, err := s.Buckets(ctx, dayA, dayB, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mixed) != 1 || mixed[0].Start != dayA || !mixed[0].Daily {
+		t.Fatalf("a window ending at day B holds the day A bucket alone: %+v", mixed)
+	}
+	hours, err := s.Buckets(ctx, dayB, dayB.Add(2*time.Hour), true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hours) != 1 || hours[0].Start != dayB.Add(time.Hour) {
+		t.Fatalf("hours %+v", hours)
+	}
+}
+
+func TestTheWindowEndBoundsTheLogAndTheUnpricedCount(t *testing.T) {
+	s := newStore(t)
+	dayA, dayB, _ := usageRows(t, s)
+	ctx := context.Background()
+
+	rows, err := s.Recent(ctx, dayA, dayB, 10, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Time != dayA.Add(time.Hour) {
+		t.Fatalf("rows %+v", rows)
+	}
+	// The cursor is a second end: the page after it never reads past the window.
+	page, err := s.RecentBefore(ctx, dayA, dayB.Add(2*time.Hour), 10, nil, Cursor{TS: dayB.Add(90 * time.Minute).UnixMilli(), ID: 1 << 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].Time != dayB.Add(time.Hour) {
+		t.Fatalf("page %+v", page)
+	}
+
+	unpriced, err := s.UnknownCosts(ctx, dayA, dayB, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	every, err := s.UnknownCosts(ctx, dayA, time.Time{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unpriced >= every || every != 3 {
+		t.Fatalf("unpriced %d inside the window, %d in all: the end did not bound the count", unpriced, every)
+	}
+}
+
+func TestAnEndBoundsEachRollupRange(t *testing.T) {
+	s := newStore(t)
+	dayA, dayB, _ := usageRows(t, s)
+	ctx := context.Background()
+
+	open, err := s.spanOf(ctx, dayA, time.Time{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if open.hourTo != math.MaxInt64 || open.dayTo != open.split {
+		t.Fatalf("an open window ends nowhere: %+v", open)
+	}
+	closed, err := s.spanOf(ctx, dayA, dayB.Add(5*time.Hour), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closed.hourTo != hourBucket(dayB.Add(5*time.Hour)) || closed.dayTo != min(closed.split, dayBucket(dayB.Add(5*time.Hour))) {
+		t.Fatalf("a closed window ends at its own moment: %+v", closed)
 	}
 }

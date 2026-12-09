@@ -8,16 +8,24 @@
       <button type="button" x-bind:aria-pressed="tab === 'overview' ? 'true' : 'false'" x-on:click="setTab('overview')" x-t="usage.overview"></button>
       <button type="button" x-bind:aria-pressed="tab === 'logs' ? 'true' : 'false'" x-on:click="setTab('logs')" x-t="usage.logsTab"></button>
     </div>
-    <select class="form-select form-select-sm ms-auto" x-bind:aria-label="label('usage.period')" x-bind:value="period" x-on:change="setPeriod($event)">
-      <option value="today" x-t="usage.today"></option>
-      <option value="24h" x-t="usage.last24h"></option>
-      <option value="7d" x-t="usage.last7d"></option>
-      <option value="30d" x-t="usage.last30d"></option>
-      <option value="60d" x-t="usage.last60d"></option>
-      <option value="all" x-t="usage.all"></option>
-    </select>
+    <div class="rl-period ms-auto">
+      <span class="rl-range" x-show="period === 'custom'">
+        <input type="date" class="form-control form-control-sm" x-bind:aria-label="label('usage.from')" x-bind:value="from" x-bind:max="today" x-on:change="setFrom($event)">
+        <input type="date" class="form-control form-control-sm" x-bind:aria-label="label('usage.to')" x-bind:value="to" x-bind:max="today" x-on:change="setTo($event)">
+      </span>
+      <select class="form-select form-select-sm" x-bind:aria-label="label('usage.period')" x-bind:value="period" x-on:change="setPeriod($event)">
+        <option value="today" x-t="usage.today"></option>
+        <option value="24h" x-t="usage.last24h"></option>
+        <option value="7d" x-t="usage.last7d"></option>
+        <option value="30d" x-t="usage.last30d"></option>
+        <option value="60d" x-t="usage.last60d"></option>
+        <option value="all" x-t="usage.all"></option>
+        <option value="custom" x-t="usage.custom"></option>
+      </select>
+    </div>
   </div>
 
+  <p class="rl-error" x-show="rangeError" x-text="rangeError"></p>
   <p class="rl-error" x-show="error" x-text="error"></p>
   <p class="text-secondary" x-show="loading" x-t="common.loading"></p>
 

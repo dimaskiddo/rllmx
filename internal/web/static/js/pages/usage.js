@@ -5,7 +5,36 @@ import { t } from "/static/js/ui/i18n.js";
 import { usageChartMethods } from "./usage-charts.js";
 import { formatMethods } from "/static/js/ui/format.js";
 
-const periods = ["today", "24h", "7d", "30d", "60d", "all"];
+const periods = ["today", "24h", "7d", "30d", "60d", "all", "custom"];
+
+// maxCustomDays is the longest custom range the server accepts.
+const maxCustomDays = 90;
+const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
+
+// dayKey is a date as the picker and the API write it, in the browser's zone.
+function dayKey(date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return date.getFullYear() + "-" + month + "-" + day;
+}
+
+// daysBetween counts the days from one key to another, both included.
+function daysBetween(from, to) {
+  const start = Date.parse(from + "T00:00:00Z");
+  const end = Date.parse(to + "T00:00:00Z");
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+// rangeProblem names what is wrong with a custom range, or returns "".
+function rangeProblem(from, to, today) {
+  if (!dayPattern.test(from) || !dayPattern.test(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) {
+    return t("usage.rangeInvalid");
+  }
+  if (from > to || from > today || daysBetween(from, to) > maxCustomDays) {
+    return t("usage.rangeInvalid");
+  }
+  return "";
+}
 
 // Every stored failure class gets a word: the reader acts on the reason, not
 // the code. A class this map does not know keeps its code.
@@ -95,6 +124,10 @@ window.Alpine.data("usagePage", () => Object.assign({
   role: "user",
   tab: "overview",
   period: "today",
+  from: "",
+  to: "",
+  today: dayKey(new Date()),
+  rangeError: "",
   stats: emptyStats(),
   points: [],
   metric: "tokens",
@@ -130,6 +163,16 @@ window.Alpine.data("usagePage", () => Object.assign({
     if (periods.indexOf(query.get("period")) >= 0) {
       this.period = query.get("period");
     }
+    if (this.period === "custom") {
+      const from = query.get("from") || "";
+      const to = query.get("to") || "";
+      if (rangeProblem(from, to, this.today) === "") {
+        this.from = from;
+        this.to = to;
+      } else {
+        this.period = "today";
+      }
+    }
     if (query.get("tab") === "logs") {
       this.tab = "logs";
     }
@@ -161,7 +204,7 @@ window.Alpine.data("usagePage", () => Object.assign({
     this.error = "";
     try {
       this.role = (await session()).role;
-      const prefix = "?period=" + encodeURIComponent(this.period);
+      const prefix = "?" + this.periodQuery();
       const stats = await api("/api/usage/stats" + prefix);
       const points = await api("/api/usage/chart" + prefix);
       if (seq !== this.loadSeq) {
@@ -185,8 +228,49 @@ window.Alpine.data("usagePage", () => Object.assign({
     }
   },
 
+  // periodQuery is the query every read of the page carries: the period, and
+  // for a custom range its two days.
+  periodQuery() {
+    const query = new URLSearchParams({ period: this.period });
+    if (this.period === "custom") {
+      query.set("from", this.from);
+      query.set("to", this.to);
+    }
+    return query.toString();
+  },
+
   setPeriod(event) {
     this.period = event.target.value;
+    this.rangeError = "";
+    if (this.period === "custom" && this.from === "") {
+      const start = new Date();
+      start.setDate(start.getDate() - 6);
+      this.from = dayKey(start);
+      this.to = this.today;
+    }
+    this.reload();
+  },
+
+  setFrom(event) {
+    this.from = event.target.value;
+    this.applyRange();
+  },
+
+  setTo(event) {
+    this.to = event.target.value;
+    this.applyRange();
+  },
+
+  // applyRange reads a picked range only when it is one the server will accept,
+  // so a half-typed date never costs a request.
+  applyRange() {
+    this.rangeError = rangeProblem(this.from, this.to, this.today);
+    if (this.rangeError === "") {
+      this.reload();
+    }
+  },
+
+  reload() {
     this.syncURL();
     this.load().then(() => {
       if (this.gone) {
@@ -213,6 +297,10 @@ window.Alpine.data("usagePage", () => Object.assign({
 
   syncURL() {
     const query = new URLSearchParams({ period: this.period, tab: this.tab });
+    if (this.period === "custom") {
+      query.set("from", this.from);
+      query.set("to", this.to);
+    }
     history.replaceState({}, "", "/dashboard/usage?" + query.toString());
   },
 
@@ -430,7 +518,7 @@ window.Alpine.data("usagePage", () => Object.assign({
       return;
     }
     try {
-      const answer = await api("/api/usage/active-providers?period=" + encodeURIComponent(this.period));
+      const answer = await api("/api/usage/active-providers?" + this.periodQuery());
       this.activeCount = answer.activeProviders || 0;
     } catch (err) {
       // A live count is a nicety; the totals above are the page.
@@ -460,7 +548,7 @@ window.Alpine.data("usagePage", () => Object.assign({
   // loadLogs reads the newest page, or the page after cursor and puts it above
   // what is already shown. The cursor is the header a full page carries.
   async loadLogs(before) {
-    let path = "/api/usage/logs?period=" + encodeURIComponent(this.period);
+    let path = "/api/usage/logs?" + this.periodQuery();
     if (before) {
       path += "&before=" + encodeURIComponent(before);
     }
