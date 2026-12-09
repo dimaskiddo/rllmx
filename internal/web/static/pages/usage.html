@@ -9,9 +9,15 @@
       <button type="button" x-bind:aria-pressed="tab === 'logs' ? 'true' : 'false'" x-on:click="setTab('logs')" x-t="usage.logsTab"></button>
     </div>
     <div class="rl-period ms-auto">
-      <span class="rl-range" x-show="period === 'custom'">
-        <input type="date" class="form-control form-control-sm" x-bind:aria-label="label('usage.from')" x-bind:value="from" x-bind:max="today" x-on:change="setFrom($event)">
-        <input type="date" class="form-control form-control-sm" x-bind:aria-label="label('usage.to')" x-bind:value="to" x-bind:max="today" x-on:change="setTo($event)">
+      <span class="rl-dates" x-show="period === 'custom'">
+        <label x-bind:title="label('usage.from')">
+          <span class="text-secondary" x-t="usage.from"></span>
+          <input type="date" class="form-control form-control-sm" x-bind:value="from" x-bind:max="today" x-on:change="setFrom($event)">
+        </label>
+        <label x-bind:title="label('usage.to')">
+          <span class="text-secondary" x-t="usage.to"></span>
+          <input type="date" class="form-control form-control-sm" x-bind:value="to" x-bind:max="today" x-on:change="setTo($event)">
+        </label>
       </span>
       <select class="form-select form-select-sm" x-bind:aria-label="label('usage.period')" x-bind:value="period" x-on:change="setPeriod($event)">
         <option value="today" x-t="usage.today"></option>

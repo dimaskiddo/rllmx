@@ -981,13 +981,22 @@ h2 + .form-label {
   gap: 0.5rem;
 }
 
-.rl-range {
+.rl-dates {
   display: inline-flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
 }
 
-.rl-range .form-control {
+.rl-dates label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.rl-dates .form-control {
   flex: 0 0 auto;
   width: auto;
 }
