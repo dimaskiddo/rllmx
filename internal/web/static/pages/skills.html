@@ -77,7 +77,7 @@
           <template x-for="subgroup in card.subgroups" x-bind:key="subgroup.key">
             <div class="rl-skill-group">
               <p class="rl-skill-group-title" x-show="subgroup.title !== ''"><span x-text="subgroup.title"></span><span class="rl-skill-count" x-text="subgroup.rows.length"></span></p>
-              <ul class="rl-list">
+              <ul class="rl-list rl-skill-list">
                 <template x-for="skill in subgroup.rows" x-bind:key="skill.id">
                   <li class="rl-list-row">
                     <div class="rl-list-main">
@@ -88,7 +88,7 @@
                       </div>
                       <p class="rl-hint" x-text="skill.description"></p>
                   <p class="rl-warning" x-show="skill.id === 'rea-allow'"><span class="rl-icon" x-icon="triangle-exclamation-point"></span><span x-t="skills.reaHint"></span></p>
-                      <div x-show="skill.enabled === true">
+                      <div class="rl-skill-settings" x-show="skill.enabled === true">
                         <template x-for="field in skill.config_schema || []" x-bind:key="field.key">
                           <div>
                             <template x-if="field.type === 'toggle'">
@@ -152,7 +152,7 @@
   </div>
 
 
-  <dialog class="rl-dialog" x-ref="studio" aria-labelledby="skills-studio-title">
+  <dialog class="rl-dialog rl-dialog-lg" x-ref="studio" aria-labelledby="skills-studio-title">
     <button type="button" class="btn btn-sm btn-ghost rl-dialog-close" x-tip="common.close" x-on:click="$el.closest('dialog').close()"><span class="rl-icon" x-icon="x"></span><span class="visually-hidden" x-t="common.close"></span></button>
     <form method="dialog" x-on:submit.prevent="saveStudio()">
       <h2 id="skills-studio-title" x-t="skills.studioTitle"></h2>
@@ -191,15 +191,36 @@
           <h3 class="rl-card-title" x-t="skills.studioRules"></h3>
           <p class="text-secondary" x-show="studio && studio.rules.length === 0" x-t="skills.studioNoRules"></p>
           <template x-for="(rule, index) in studioRules()" x-bind:key="index">
-            <div class="rl-inline">
-              <input class="form-control form-control-sm" type="text" x-bind:placeholder="label('skills.ruleModel')" x-bind:aria-label="label('skills.ruleModel')" x-bind:value="rule.modelRegex" x-on:input="setRule(index, 'modelRegex', $event)">
-              <input class="form-control form-control-sm" type="text" x-bind:placeholder="label('skills.ruleMessage')" x-bind:aria-label="label('skills.ruleMessage')" x-bind:value="rule.messageRegex" x-on:input="setRule(index, 'messageRegex', $event)">
-              <input class="form-control form-control-sm" type="text" x-bind:placeholder="label('skills.ruleInject')" x-bind:aria-label="label('skills.ruleInject')" x-bind:value="rule.injectPrompt" x-on:input="setRule(index, 'injectPrompt', $event)">
-              <input class="form-control form-control-sm" type="text" x-bind:placeholder="label('skills.ruleReroute')" x-bind:aria-label="label('skills.ruleReroute')" x-bind:value="rule.rerouteModel" x-on:input="setRule(index, 'rerouteModel', $event)">
-              <button type="button" class="btn btn-sm btn-ghost-danger" x-on:click="removeRule(index)" x-tip="common.remove"><span class="rl-icon" x-icon="x"></span><span class="visually-hidden" x-t="common.remove"></span></button>
-            </div>
+            <fieldset class="rl-rule">
+              <legend class="rl-rule-title">
+                <span x-text="label('skills.ruleN') + ' ' + (index + 1)"></span>
+                <button type="button" class="btn btn-sm btn-ghost-danger" x-on:click="removeRule(index)" x-tip="common.remove"><span class="rl-icon" x-icon="x"></span><span class="visually-hidden" x-t="common.remove"></span></button>
+              </legend>
+              <p class="rl-hint" x-t="skills.ruleWhenHint"></p>
+              <div class="rl-fields">
+                <div>
+                  <label class="form-label" x-bind:for="'rule-' + index + '-model'" x-t="skills.ruleModel"></label>
+                  <input class="form-control" type="text" x-bind:id="'rule-' + index + '-model'" x-bind:placeholder="label('skills.ruleModelHint')" x-bind:value="rule.modelRegex" x-on:input="setRule(index, 'modelRegex', $event)">
+                </div>
+                <div>
+                  <label class="form-label" x-bind:for="'rule-' + index + '-message'" x-t="skills.ruleMessage"></label>
+                  <input class="form-control" type="text" x-bind:id="'rule-' + index + '-message'" x-bind:placeholder="label('skills.ruleMessageHint')" x-bind:value="rule.messageRegex" x-on:input="setRule(index, 'messageRegex', $event)">
+                </div>
+              </div>
+              <p class="rl-hint" x-t="skills.ruleThenHint"></p>
+              <div class="rl-fields">
+                <div x-show="ruleHook() === 'pre-route'">
+                  <label class="form-label" x-bind:for="'rule-' + index + '-reroute'" x-t="skills.ruleReroute"></label>
+                  <input class="form-control" type="text" x-bind:id="'rule-' + index + '-reroute'" x-bind:value="rule.rerouteModel" x-on:input="setRule(index, 'rerouteModel', $event)">
+                </div>
+                <div x-show="ruleHook() === 'pre-request'">
+                  <label class="form-label" x-bind:for="'rule-' + index + '-inject'" x-t="skills.ruleInject"></label>
+                  <input class="form-control" type="text" x-bind:id="'rule-' + index + '-inject'" x-bind:value="rule.injectPrompt" x-on:input="setRule(index, 'injectPrompt', $event)">
+                </div>
+              </div>
+            </fieldset>
           </template>
-          <button type="button" class="btn btn-sm" x-on:click="addRule()"><span class="rl-icon" x-icon="plus"></span><span x-t="skills.addRule"></span></button>
+          <button type="button" class="btn btn-sm rl-block-start" x-on:click="addRule()"><span class="rl-icon" x-icon="plus"></span><span x-t="skills.addRule"></span></button>
         </div>
 
         <p class="rl-error" x-show="studio && studio.error" x-text="studio ? studio.error : ''"></p>

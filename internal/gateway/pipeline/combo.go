@@ -346,6 +346,7 @@ func (c *call) comboMember(ctx context.Context, m routing.Member, shape func(*tr
 func (c *call) comboContext(ctx context.Context, dest destination, t routing.Target) {
 	caps := c.p.d.Caps.For(dest.provider, dest.model)
 	c.tctx.Provider, c.tctx.Model, c.tctx.Caps, c.tctx.Entry = dest.provider, dest.model, caps, dest.entry
+	c.tctx.Official = c.officialBase(dest)
 	c.tctx.BudgetOf = c.p.d.Caps.Budget
 	c.tctx.Levels = c.servedLevels(dest)
 	c.tctx.Placeholders = c.p.d.Caps.Placeholders()

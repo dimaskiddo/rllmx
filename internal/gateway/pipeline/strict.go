@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
@@ -49,12 +50,18 @@ func (c *call) checkLosses(ctx context.Context, d destination) (Output, bool) {
 }
 
 // droppedNote is the route line's account of what was left out, naming kinds
-// and never content.
+// and never content. A Claude destination keeps only a thinking block Anthropic
+// signed, so reasoning that crossed from another wire is always left out and no
+// client can act on it; naming it on every turn is noise.
 func (c *call) droppedNote() string {
-	if len(c.dropped) == 0 {
+	losses := c.dropped
+	if c.dest.format == translate.FormatClaude {
+		losses = slices.DeleteFunc(slices.Clone(losses), func(l translate.Loss) bool { return l == translate.LossReasoning })
+	}
+	if len(losses) == 0 {
 		return ""
 	}
-	return " · DROPPED " + lossNames(c.dropped)
+	return " · DROPPED " + lossNames(losses)
 }
 
 // lossNames lists the kinds of content a destination left out, by kind only.

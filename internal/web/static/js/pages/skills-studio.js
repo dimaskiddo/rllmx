@@ -124,6 +124,7 @@ export const studioMethods = {
       body.triggers = terms(s.triggers);
       body.keywords = terms(s.keywords);
     } else if (s.rules.length > 0) {
+      const preRoute = s.hook === "pre-route";
       body.rules = {
         rules: s.rules.map((rule) => ({
           stage: s.hook,
@@ -131,10 +132,9 @@ export const studioMethods = {
             modelRegex: rule.modelRegex.trim(),
             messageRegex: rule.messageRegex.trim(),
           },
-          then: {
-            injectPrompt: rule.injectPrompt,
-            rerouteModel: rule.rerouteModel.trim(),
-          },
+          // The server refuses the other hook's action, so only the one this hook
+          // accepts is written.
+          then: preRoute ? { rerouteModel: rule.rerouteModel.trim() } : { injectPrompt: rule.injectPrompt },
         })),
       };
     }
@@ -147,6 +147,17 @@ export const studioMethods = {
     if (s.name.trim() === "") {
       s.error = t("skills.studioNeedsName");
       return;
+    }
+    if (s.hook !== "system-prompt") {
+      if (s.rules.some((rule) => rule.modelRegex.trim() === "" && rule.messageRegex.trim() === "")) {
+        s.error = t("skills.ruleNeedsWhen");
+        return;
+      }
+      const action = s.hook === "pre-route" ? "rerouteModel" : "injectPrompt";
+      if (s.rules.some((rule) => rule[action].trim() === "")) {
+        s.error = t("skills.ruleNeedsAction");
+        return;
+      }
     }
     s.busy = true;
     try {

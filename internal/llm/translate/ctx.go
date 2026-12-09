@@ -33,6 +33,9 @@ type Ctx struct {
 	Levels []string
 	// Entry is the registry entry of the provider; may be zero for a node.
 	Entry upstream.Entry
+	// Official reports that the destination is the provider's own API, which
+	// verifies a thinking signature; a gateway that only speaks its wire does not.
+	Official bool
 	// Thinking is the request's thinking decision after the name suffix, the
 	// client's own fields and the model's defaults were weighed.
 	Thinking Thinking

@@ -139,6 +139,10 @@ type claudeWriter struct {
 	text      int
 	tools     []*claudeCall
 	byIndex   map[int]*claudeCall
+	// reasoning is false when the answer was translated from another wire: its
+	// reasoning carries no signature Anthropic signed, so a block built from it
+	// could never be replayed and would name a model the client did not choose.
+	reasoning bool
 }
 
 type claudeCall struct {
@@ -149,7 +153,7 @@ type claudeCall struct {
 
 // NewStreamWriter returns the writer for Messages API streams.
 func (ClaudeCodec) NewStreamWriter(c *translate.Ctx) translate.StreamWriter {
-	return &claudeWriter{thinking: -1, text: -1, byIndex: map[int]*claudeCall{}}
+	return &claudeWriter{thinking: -1, text: -1, byIndex: map[int]*claudeCall{}, reasoning: c.TargetFormat == translate.FormatClaude}
 }
 
 func (w *claudeWriter) Held() bool { return w.g.Held() }
@@ -209,7 +213,7 @@ func (w *claudeWriter) Write(c translate.Chunk) []translate.Frame {
 	if hasOutput {
 		out = w.begin(c, out)
 	}
-	if c.Reasoning != "" || c.Signature != "" {
+	if w.reasoning && (c.Reasoning != "" || c.Signature != "") {
 		out = w.stop(&w.text, out)
 		if w.thinking < 0 {
 			w.thinking = w.next

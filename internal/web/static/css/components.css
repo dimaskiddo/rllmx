@@ -686,8 +686,8 @@ h2 + .form-label {
    bucket runs straight on into its first row. The first div in a card body is
    the block itself only when it opens the card. */
 .rl-skill-group {
-  margin-block-start: 1.25rem;
-  padding-block-start: 1rem;
+  margin-block-start: 1.75rem;
+  padding-block-start: 1.25rem;
   border-block-start: 1px solid var(--tblr-border-color);
 }
 
@@ -701,7 +701,7 @@ h2 + .form-label {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  margin: 0 0 0.25rem;
+  margin: 0 0 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -713,6 +713,45 @@ h2 + .form-label {
   font-weight: 400;
   letter-spacing: 0;
   opacity: 0.8;
+}
+
+/* A skill row carries its settings under it, so each row needs more air than
+   the shared list gives before the next one starts. */
+.rl-skill-list .rl-list-row {
+  padding-block: 1.25rem;
+}
+
+.rl-skill-list .rl-list-row:first-of-type {
+  padding-block-start: 0;
+}
+
+.rl-skill-settings {
+  display: grid;
+  gap: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+
+/* One rule is a block of its own: its patterns and its action, titled, so the
+   end of one rule never reads as the start of the next. */
+.rl-rule {
+  min-width: 0;
+  margin-block-start: 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.rl-rule-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.rl-rule .rl-fields {
+  margin-block-start: 0.5rem;
 }
 
 /* A slider reads its value and its ends out, so the number is visible while it

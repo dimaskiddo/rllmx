@@ -282,6 +282,82 @@ func TestASignedThinkingBlockIsKept(t *testing.T) {
 	}
 }
 
+// Anthropic rejects a thinking signature it did not issue, so a block carrying a
+// foreign one is left out before the body reaches its own API. A gateway that
+// only speaks the wire keeps what the client handed it.
+func TestAForeignThinkingSignatureNeverReachesAnthropicsAPI(t *testing.T) {
+	req := &translate.Request{Model: "m", Messages: []translate.Message{
+		{Role: translate.RoleUser, Content: translate.TextPart("q")},
+		{Role: translate.RoleAssistant, Reasoning: "hmm", ReasoningSignature: "sig123", Content: translate.TextPart("a")},
+		{Role: translate.RoleUser, Content: translate.TextPart("more")},
+	}}
+	official := cctx()
+	official.Official = true
+	out, err := ClaudeCodec{}.WriteRequest(req, official)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), `"type":"thinking"`) {
+		t.Errorf("a foreign signature reached Anthropic: %s", out)
+	}
+
+	req.Messages[1].ReasoningSignature = b64([]byte{0x12, 0x01})
+	if out, _ = (ClaudeCodec{}).WriteRequest(req, official); !strings.Contains(string(out), req.Messages[1].ReasoningSignature) {
+		t.Errorf("an Anthropic signature was dropped for Anthropic: %s", out)
+	}
+
+	req.Messages[1].ReasoningSignature = "sig123"
+	if out, _ = (ClaudeCodec{}).WriteRequest(req, cctx()); !strings.Contains(string(out), "sig123") {
+		t.Errorf("a gateway's own signature was dropped: %s", out)
+	}
+}
+
+// A thinking block in the client's answer is a block the client will replay, so
+// only the Claude wire can hand one over: another wire's reasoning has no
+// signature Anthropic signed.
+func TestAClaudeAnswerCarriesNoReasoningFromAnotherWire(t *testing.T) {
+	resp := &translate.Response{ID: "msg_1", Message: translate.Message{
+		Reasoning: "hmm", ReasoningSignature: b64([]byte{0x12, 0x01}), Content: translate.TextPart("hi"),
+	}}
+	for name, tc := range map[string]struct {
+		c    *translate.Ctx
+		want bool
+	}{
+		"from a Claude wire": {cctx(), true},
+		"from another wire":  {translate.NewCtx(translate.FormatClaude, translate.FormatOpenAI), false},
+	} {
+		out, err := ClaudeCodec{}.WriteResponse(resp, tc.c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(out), `"type":"thinking"`); got != tc.want {
+			t.Errorf("%s: thinking block present=%v, want %v: %s", name, got, tc.want, out)
+		}
+	}
+}
+
+func TestAClaudeStreamHidesReasoningFromAnotherWire(t *testing.T) {
+	var out strings.Builder
+	w := ClaudeCodec{}.NewStreamWriter(translate.NewCtx(translate.FormatClaude, translate.FormatOpenAI))
+	for _, f := range w.Write(translate.Chunk{ID: "chatcmpl-1", Model: "m", Reasoning: "hmm", Signature: b64([]byte{0x12, 0x01})}) {
+		out.Write(f.Data)
+	}
+	for _, f := range w.Write(translate.Chunk{Text: "hi"}) {
+		out.Write(f.Data)
+	}
+	for _, f := range w.Close() {
+		out.Write(f.Data)
+	}
+	if strings.Contains(out.String(), `"thinking"`) {
+		t.Errorf("another wire's reasoning reached the client: %s", out.String())
+	}
+	for _, want := range []string{"message_start", "text_delta", "message_stop"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the stream lost %q: %s", want, out.String())
+		}
+	}
+}
+
 func TestToolResultImagesGoToTheUserTurnOnTheWayIn(t *testing.T) {
 	body := `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":"shot"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAA"}}]}]}]}`
 	req, err := claudeCodec(t).ReadRequest([]byte(body), cctx())

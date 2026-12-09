@@ -123,6 +123,7 @@ func (c *call) shapeTranslation(ctx context.Context, dest destination, t routing
 	caps := onLane(c.p.d.Caps.For(dest.provider, dest.model), dest.lane)
 	tc := c.tctx
 	tc.TargetFormat, tc.Provider, tc.Model, tc.Caps, tc.Entry = dest.format, dest.provider, dest.model, caps, dest.entry
+	tc.Official = c.officialBase(dest)
 	tc.BudgetOf = c.p.d.Caps.Budget
 	tc.Levels = c.servedLevels(dest)
 	tc.Placeholders = c.p.d.Caps.Placeholders()

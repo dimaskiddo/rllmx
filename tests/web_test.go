@@ -926,6 +926,44 @@ func TestTheSkillsCardStackKeepsItsGap(t *testing.T) {
 	if !strings.Contains(css, ".rl-list-row:has(> .rl-list-actions)") || !strings.Contains(css, "max-width: 75%") {
 		t.Error("a list row runs its content into its actions")
 	}
+	// A skill row carries settings under it, so the skills list alone gives each
+	// row more air and spaces the settings it opens.
+	if !strings.Contains(css, ".rl-skill-list .rl-list-row") || !strings.Contains(css, "padding-block: 1.25rem") {
+		t.Error("a skill row keeps the shared list's tight padding")
+	}
+	if !strings.Contains(css, ".rl-skill-settings {") {
+		t.Error("a skill's settings have no spacing rule of their own")
+	}
+}
+
+// A rule is a titled block with a labelled field for each part, and only the
+// action its hook accepts is offered.
+func TestTheStudioRuleIsALabelledBlock(t *testing.T) {
+	page := readWeb(t, "static/pages/skills.html")
+	for _, want := range []string{
+		`class="rl-rule"`,
+		`x-t="skills.ruleModel"`,
+		`x-t="skills.ruleMessage"`,
+		`x-t="skills.ruleReroute"`,
+		`x-t="skills.ruleInject"`,
+		`x-show="ruleHook() === 'pre-route'"`,
+		`x-show="ruleHook() === 'pre-request'"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Studio's rule block lacks %q", want)
+		}
+	}
+}
+
+// A rule writes only the action its hook accepts, and the dialog says what a
+// rule still needs before the server refuses it.
+func TestTheStudioRuleWritesOnlyItsHooksAction(t *testing.T) {
+	js := readWeb(t, "static/js/pages/skills-studio.js")
+	for _, want := range []string{"preRoute ? { rerouteModel:", "skills.ruleNeedsWhen", "skills.ruleNeedsAction"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("the Studio's rule draft lacks %q", want)
+		}
+	}
 }
 
 // A modal is left by its × as well as its footer: the × closes the same way a
@@ -4142,9 +4180,12 @@ func TestARoutingSelectShowsOnlyForARoutableSkill(t *testing.T) {
 // a hint for the description and no small variants inside the row.
 func TestTheSkillsRowsUseTheTokenSaverSizes(t *testing.T) {
 	page := readWeb(t, "static/pages/skills.html")
-	start := strings.Index(page, `<div x-show="skill.enabled === true">`)
+	start := strings.Index(page, `<div class="rl-skill-settings" x-show="skill.enabled === true">`)
+	if start < 0 {
+		t.Fatal("skills.html has no row fields")
+	}
 	end := strings.Index(page[start:], `class="rl-list-actions"`)
-	if start < 0 || end < 0 {
+	if end < 0 {
 		t.Fatal("skills.html has no row fields")
 	}
 	row := page[start : start+end]

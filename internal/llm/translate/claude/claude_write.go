@@ -60,7 +60,7 @@ func (ClaudeCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte,
 	system, rest := splitSystem(r.Messages)
 	keepMid := keepMidSystem(system, rest, len(r.Tools) > 0, c)
 	msgs := claudeMessages(rest, c, keepMid)
-	msgs = repairClaudeHistory(msgs)
+	msgs = repairClaudeHistory(msgs, c.Official)
 
 	var tools []claudeTool
 	for _, t := range r.Tools {
@@ -553,14 +553,16 @@ func markCaches(system []claudeBlock, tools []claudeTool, msgs []claudeMessage) 
 
 // repairClaudeHistory fixes what Anthropic rejects: turns that merely repeat a
 // role are merged with tool results first, and the conversation must end on a
-// user turn. A thinking block is kept only with a signature, so an unsigned one
-// is dropped. Empty messages go.
-func repairClaudeHistory(msgs []claudeMessage) []claudeMessage {
+// user turn. A thinking block is kept only with a signature, and on Anthropic's
+// own API only with one it could have issued, so a foreign or unsigned one is
+// dropped. Empty messages go.
+func repairClaudeHistory(msgs []claudeMessage, official bool) []claudeMessage {
 	var out []claudeMessage
 	for _, m := range msgs {
 		blocks := m.Content[:0:0]
 		for _, b := range m.Content {
-			if b.Type == "thinking" && (b.Signature == "" || strings.TrimSpace(b.Thinking) == "") {
+			if b.Type == "thinking" && (b.Signature == "" || strings.TrimSpace(b.Thinking) == "" ||
+				(official && !claudeSignature(b.Signature))) {
 				continue
 			}
 			blocks = append(blocks, b)
@@ -618,7 +620,10 @@ func mergeBlocks(a, b []claudeBlock) []claudeBlock {
 // WriteResponse writes the hub answer as a Messages body.
 func (ClaudeCodec) WriteResponse(r *translate.Response, c *translate.Ctx) ([]byte, error) {
 	var blocks []any
-	if r.Message.Reasoning != "" {
+	// A Claude-wire upstream signs its reasoning; another wire's reasoning has no
+	// signature Anthropic signed, so a block built from it would be replayed by
+	// the client and dropped, and it names a model the client did not choose.
+	if r.Message.Reasoning != "" && c.TargetFormat == translate.FormatClaude {
 		blocks = append(blocks, translate.Obj{"type": "thinking", "thinking": r.Message.Reasoning, "signature": r.Message.ReasoningSignature})
 	}
 	for _, p := range r.Message.Content {
