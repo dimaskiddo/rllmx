@@ -41,10 +41,12 @@ WORKDIR /usr/local/${SERVICE_NAME}
 COPY --from=go-builder --chown=1000:1000 /out/storage ./storage
 COPY --from=go-builder --chown=0:0 --chmod=0755 /usr/src/app/main ./rllmx
 COPY --from=go-builder --chown=0:0 --chmod=0644 /usr/src/app/.env.example ./.env
+COPY --from=go-builder --chown=0:0 --chmod=0644 /usr/src/app/LICENSE ./LICENSE
+COPY --from=go-builder --chown=0:0 --chmod=0644 /usr/src/app/README.md ./README.md
 
 USER 1000:1000
 
-EXPOSE 20128 1455
+EXPOSE 20128
 
 VOLUME ["/usr/local/rllmx/storage"]
 
