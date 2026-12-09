@@ -82,6 +82,9 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request) (executor.
 	if !ok {
 		return executor.Response{}, executor.ErrUnreachable
 	}
+	lane := *e
+	lane.Default = e.Default.Lane(req.Entry)
+	e = &lane
 	body := gjson.ParseBytes(req.Body)
 	if !body.IsObject() {
 		return executor.Response{}, executor.ErrBadAccount

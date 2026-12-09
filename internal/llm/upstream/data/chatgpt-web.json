@@ -3,6 +3,7 @@
   "alias": "chatgpt-web",
   "aliases": ["cg"],
   "category": "webCookie",
+  "tlsProfile": "chrome_auto",
   "display": { "name": "ChatGPT Web" },
   "media": {
     "serviceKinds": ["image"],

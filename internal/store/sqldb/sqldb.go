@@ -13,7 +13,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	// The two drivers register themselves with database/sql.
-	_ "github.com/lib/pq"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
 
 	"github.com/dimaskiddo/rllmx/internal/store/dialect"
@@ -23,9 +23,9 @@ import (
 const (
 	// SQLite is the CGO-free SQLite driver; its DSN carries the pragmas.
 	SQLite = "sqlite"
-	// Postgres is lib/pq's database/sql driver. Arguments travel as bound
-	// values in the extended protocol, never inside the statement text.
-	Postgres = "postgres"
+	// Postgres is pgx's database/sql driver. Arguments travel as bound values
+	// in the extended protocol, never inside the statement text.
+	Postgres = "pgx"
 )
 
 // pingTimeout bounds the check Open makes that the database answers.

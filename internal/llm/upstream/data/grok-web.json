@@ -2,6 +2,7 @@
   "id": "grok-web",
   "alias": "gw",
   "category": "webCookie",
+  "tlsProfile": "chrome_auto",
   "display": { "name": "Grok Web" },
   "media": { "serviceKinds": ["image", "video"], "videoConfig": { "executorDriven": true } },
   "models": [

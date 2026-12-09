@@ -88,6 +88,22 @@ func TestOnlyTheGitGateMayImportOsExec(t *testing.T) {
 	}
 }
 
+// A browser ClientHello is shaped by one reviewed package. Anything above it asks
+// for a profile by name and never holds the library, so no stored value or
+// executor can reach a raw handshake. Its tests may, to read what was sent.
+func TestOnlyTheNetworkPackageMayImportTheTLSFingerprintLibrary(t *testing.T) {
+	for name, path := range goFiles(t) {
+		if strings.HasPrefix(name, "internal/platform/network/") {
+			continue
+		}
+		for _, imp := range importsOf(t, path) {
+			if strings.HasPrefix(imp, "github.com/refraction-networking/utls") {
+				t.Errorf("%s imports %s; only internal/platform/network may shape a ClientHello", name, imp)
+			}
+		}
+	}
+}
+
 func TestTheImportScanSeesTheFilesItShouldCover(t *testing.T) {
 	files := goFiles(t)
 	for _, want := range []string{"cmd/rllmx/main.go", "internal/server/guard.go", "internal/config/load.go", "internal/bootstrap/app.go", "internal/server/handler/routes.go"} {

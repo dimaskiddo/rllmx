@@ -431,3 +431,19 @@ func TestTheFreeLaneKeepsX25519WhileTheRestOfferTheHybrid(t *testing.T) {
 		t.Fatalf("the free lane offers %v, want x25519 alone", got)
 	}
 }
+
+func TestBrowserClientsFollowTheFingerprintSwitch(t *testing.T) {
+	if got := browserClients(&settings.Upstream{TLSFingerprint: settings.FingerprintOff}); len(got) != 0 {
+		t.Fatalf("fingerprinting is off and %d browser clients were built", len(got))
+	}
+	on := browserClients(&settings.Upstream{TLSFingerprint: settings.FingerprintAuto, Allow: loopbackList(t)})
+	for _, p := range []network.Profile{network.ProfileChromeAuto, network.ProfileEdgeAuto} {
+		b, ok := on[p]
+		if !ok || b.Client == nil || b.Fresh == nil || b.Client == b.Fresh {
+			t.Errorf("%s: want a pooled client and a distinct replay client, got %+v", p, b)
+		}
+	}
+	if _, ok := on[network.ProfileNone]; ok {
+		t.Fatal("none is the standard handshake and needs no browser client")
+	}
+}

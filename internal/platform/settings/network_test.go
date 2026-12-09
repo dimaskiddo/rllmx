@@ -141,3 +141,30 @@ func TestTheAntigravity429BudgetIsReadAndBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTLSFingerprintIsAutoUnlessSwitchedOff(t *testing.T) {
+	values := func(mode any) Env {
+		return testEnv(map[string]any{
+			"upstream.connect_timeout": "60s", "upstream.allow_private": "", "upstream.tls_curve": "",
+			"upstream.tls_fingerprint": mode,
+		})
+	}
+	for raw, want := range map[string]TLSFingerprint{
+		"": FingerprintAuto, "auto": FingerprintAuto, "AUTO": FingerprintAuto, " off ": FingerprintOff, "Off": FingerprintOff,
+	} {
+		u, err := LoadUpstream(values(raw))
+		if err != nil || u.TLSFingerprint != want || len(u.Warnings) != 0 {
+			t.Errorf("%q: %v %v, want %v and no warning", raw, u, err, want)
+		}
+	}
+	for _, bad := range []string{"on", "true", "chrome_auto", "771,4865-4866,0-23,29,0", "auto,off"} {
+		u, err := LoadUpstream(values(bad))
+		if err != nil {
+			t.Errorf("%q: a transport tuning value stopped the start: %v", bad, err)
+			continue
+		}
+		if u.TLSFingerprint != FingerprintAuto || len(u.Warnings) != 1 || !strings.Contains(u.Warnings[0], "UPSTREAM_TLS_FINGERPRINT") || strings.Contains(u.Warnings[0], bad) {
+			t.Errorf("%q: %v %v, want auto and a warning naming the variable only", bad, u.TLSFingerprint, u.Warnings)
+		}
+	}
+}

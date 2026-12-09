@@ -111,10 +111,12 @@ type closeIdler interface {
 	CloseIdleConnections()
 }
 
-// headerTimeout is the error of an HTTP/3 attempt whose headers never came.
+// headerTimeout is the error of an attempt whose response headers never came,
+// for HTTP/3 and for a profiled connection, whose HTTP/2 side has no field of
+// its own for it.
 type headerTimeout struct{}
 
-func (headerTimeout) Error() string   { return "network: timeout awaiting HTTP/3 response headers" }
+func (headerTimeout) Error() string   { return "network: timeout awaiting response headers" }
 func (headerTimeout) Timeout() bool   { return true }
 func (headerTimeout) Temporary() bool { return true }
 

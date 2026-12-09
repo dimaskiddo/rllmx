@@ -266,7 +266,7 @@ Pure Go, no CGO. Approved modules and the rules for adding one: [`docs/ARCHITECT
 |---|---|
 | **[Go](https://go.dev/)** | the language and standard library |
 | **[gin](https://github.com/gin-gonic/gin)** | the router and handler context |
-| **[sqlx](https://github.com/jmoiron/sqlx)**, **[modernc.org/sqlite](https://modernc.org/sqlite)** and **[lib/pq](https://github.com/lib/pq)** | the database, CGO-free |
+| **[sqlx](https://github.com/jmoiron/sqlx)**, **[modernc.org/sqlite](https://modernc.org/sqlite)** and **[pgx](https://github.com/jackc/pgx)** | the database, CGO-free |
 | **[go-redis](https://github.com/redis/go-redis)** | the shared cache |
 | **[cobra](https://github.com/spf13/cobra)**, **[robfig/cron](https://github.com/robfig/cron)**, **[go-playground/validator](https://github.com/go-playground/validator)** and the standard library's **[log/slog](https://pkg.go.dev/log/slog)** | the command line, the schedule, the body rules and the redacting logger |
 | **[tidwall/gjson](https://github.com/tidwall/gjson)**, **[tidwall/sjson](https://github.com/tidwall/sjson)** | in-place JSON edits that keep a stored row byte-identical |

@@ -155,8 +155,12 @@ type Entry struct {
 	// UserAgent is the value a call to this provider carries when nothing else
 	// named it, so a provider whose CLI runs on Node, Bun, Rust or Go looks like
 	// that runtime rather than like a browser. Empty leaves the browser identity.
-	UserAgent string  `json:"userAgent,omitempty"`
-	Models    []Model `json:"models"`
+	UserAgent string `json:"userAgent,omitempty"`
+	// TLSProfile names the browser ClientHello this provider's calls present, one
+	// of the closed set in network.ParseProfile. Empty is the standard handshake;
+	// the operator's UPSTREAM_TLS_FINGERPRINT=off turns every declaration off.
+	TLSProfile string  `json:"tlsProfile,omitempty"`
+	Models     []Model `json:"models"`
 	// Media is the provider's non-chat services; nil for a chat-only provider.
 	Media *Media `json:"media,omitempty"`
 }

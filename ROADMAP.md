@@ -9,12 +9,13 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Area | Status |
 |---|---|
 | HTTP server, routing, guard, CORS, deadlines, body limits; Brotli and gzip, security headers, HTTP/2 on the plain listener | built |
-| Gin, `database/sql` (sqlx, modernc SQLite, lib/pq), go-redis, a `log/slog` handler with our redactor, cobra, godotenv, robfig/cron and go-playground/validator; no application framework; one typed `settings.Config` from the environment; one cobra file per command in `cmd/rllmx` over `internal/command` | built |
+| Gin, `database/sql` (sqlx, modernc SQLite, pgx), go-redis, a `log/slog` handler with our redactor, cobra, godotenv, robfig/cron and go-playground/validator; no application framework; one typed `settings.Config` from the environment; one cobra file per command in `cmd/rllmx` over `internal/command` | built |
 | Configuration, redacting logs, scheduled upkeep (one nightly statistics pass per store, a vacuum only when free pages are worth it, agent CLI versions and the Edge user agent refreshed) and timestamps stored in the server's zone | built |
 | Password login, dashboard sessions, API keys, CAPTCHA (Turnstile or reCAPTCHA, remote callers only), OIDC and SAML SSO, key management, per-key model allow-lists and request/token/cost budgets | built |
 | Health, circuit breaker and model probes. `GET /api/health` is bare; `GET /health` adds version and commit unless `HTTP_HEALTH_BUILD_INFO` is off | built |
 | Post-quantum transport: TLS 1.3 with the hybrid `X25519MLKEM768` group wherever a peer supports it, opt-in outbound with `UPSTREAM_TLS_CURVE=pq` | built |
 | Speed: one JSON codec behind `internal/platform/codec` (`encoding/json` as the one entry point), warm idle pools, one transport per provider header bound, `DB_MAX_OPEN_CONNS`, connection rows cached for a second, one budget read per request, outbound pacing per connection | built |
+| Browser TLS handshake for web-session lanes: a provider's data declares `tlsProfile` (`chrome_auto`, `edge_auto`), `UPSTREAM_TLS_FINGERPRINT=off` turns it off; HTTP/2 frame order and settings stay x/net's | built |
 | Redis over TLS: a verified server certificate and name, a private CA, a client certificate pair, an ACL user | built |
 | Post-quantum release signing (ML-DSA); the standard library does not ship it, so it needs an approved module | planned |
 

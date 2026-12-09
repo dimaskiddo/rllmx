@@ -3,6 +3,7 @@
   "alias": "deepseek-web",
   "aliases": ["ds-web"],
   "category": "webCookie",
+  "tlsProfile": "chrome_auto",
   "display": { "name": "DeepSeek Web" },
   "transport": {
     "baseUrl": "https://chat.deepseek.com/api/v0/chat/completion",

@@ -95,3 +95,12 @@ func TestOpenGivesUpOnAServerThatNeverAnswers(t *testing.T) {
 		t.Fatalf("Open took %v, want about %v at most", took, pingTimeout)
 	}
 }
+
+func TestThePostgresDriverNameIsRegistered(t *testing.T) {
+	for _, name := range sql.Drivers() {
+		if name == Postgres {
+			return
+		}
+	}
+	t.Fatalf("no database/sql driver named %q: %v", Postgres, sql.Drivers())
+}

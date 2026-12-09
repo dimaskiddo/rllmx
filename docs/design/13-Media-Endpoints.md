@@ -24,7 +24,7 @@ Each endpoint resolves model and account as chat does, then calls a per-provider
 | Audio | TTS, STT, voice lists: `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/voices`, the two dashboard routes | done |
 | Video | `/v1/videos/generations\|edits\|extensions` and `GET /v1/videos/{id}`: xAI's shape, OpenRouter and Vertex (Veo) | done |
 | Search and fetch | `/v1/search` and `/v1/web/fetch`: 13 dedicated search vendors, 9 chat searches, 6 fetch vendors and the built-in reader; `MEDIA_SEARXNG_URL`; SSRF on every target | done |
-| Browser and web media | chatgpt-web image, uc-web and veoaifree-web image and video, over a pasted web session; the rotated cookie is written back; grok-web, gemini-web and muse-web stay deferred | done |
+| Browser and web media | chatgpt-web image, uc-web and veoaifree-web image and video, over a pasted web session; the rotated cookie is written back; grok-web, gemini-web and muse-web stay deferred (their chat or browser client is not built; the handshake is, D510) | done |
 
 Bounds already built: a 25 MiB upload, a 32 KiB speech input, a 120 s speech timeout, a 300 s transcription timeout, a 120 s video round trip (`MEDIA_VIDEO_TIMEOUT`), a 15 s search, a 2,000-byte query, and a 5 MiB page the built-in reader converts.
 
@@ -87,7 +87,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 319 | A web video answer keeps the provider's https address instead of `data:<mime>;base64`. **Built** | A 100 MiB video as base64 costs three times the memory for no gain |
 | 320 | A web image makes one item per request; `n` above one is refused. **Built** | One web turn produces one picture; a longer `n` would repeat a billable conversation |
 | 321 | A cookie provider's probe answers "test not supported yet" without a call. **Planned** | Validating a web session needs a real render, which the probe will not start |
-| 322 | grok-web (Chrome-TLS) and gemini-web, muse-web (browser DOM) stay deferred. **Recorded** | A TLS-fingerprint or browser client is a spawned process or an impersonation path (`design doc 22`) |
+| 322 | grok-web and gemini-web, muse-web (browser DOM) stay deferred. The Chrome handshake grok-web needs is built (D510); the media client that would use it is not. **Recorded** | A browser client is a spawned process (`design doc 22`); the handshake is a declared profile in `network` |
 | 323 | tokenrouter and venice are served through the OpenAI embeddings and images adapters, and GitHub's Copilot embeddings are served with the login's identity headers. The reference lists the configs and answers "does not support" for the first two, and has no data path for the third. **Built** | A provider whose data lists a service answers it |
 | 324 | A media refusal of 401 or 403 reaches the client as 502, and the stored row keeps the `auth` or `access_denied` class, as chat does. The reference passes the provider's status on. **Built** | A client keeps a good key when the router's own credential is the one refused |
 | 505 | A video create's `Content-Type` must be JSON or `multipart/form-data` with a boundary, and its `Idempotency-Key` at most 255 visible ASCII bytes; anything else is a 400 before a call is made. The reference forwards both unchecked. **Built** | The two client values a video create forwards should be ones the provider can read: a key it would drop or cut turns a retried job into a second billable one |

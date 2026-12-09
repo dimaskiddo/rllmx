@@ -43,6 +43,9 @@ type Upstream struct {
 	RateLimit ratelimit.Config
 	// KiroCreateResponse is when Kiro's second transport is used.
 	KiroCreateResponse KiroCreateResponse
+	// TLSFingerprint says whether a provider that declares a browser profile
+	// presents it. Off sends every lane with the standard library's handshake.
+	TLSFingerprint TLSFingerprint
 	// AntigravityMax429 is how many upstream 429s one request to Antigravity may
 	// spend in all its attempts, the first call included.
 	AntigravityMax429 int
@@ -63,6 +66,16 @@ const (
 	KiroAlways KiroCreateResponse = "always"
 	// KiroOff never uses it.
 	KiroOff KiroCreateResponse = "off"
+)
+
+// TLSFingerprint says whether a lane's declared browser ClientHello is used.
+type TLSFingerprint string
+
+const (
+	// FingerprintAuto presents the profile a provider's data declares.
+	FingerprintAuto TLSFingerprint = "auto"
+	// FingerprintOff presents none: every lane uses the standard handshake.
+	FingerprintOff TLSFingerprint = "off"
 )
 
 // LoadUpstream reads the UPSTREAM_* settings. The allow list and only it names
@@ -87,6 +100,7 @@ func LoadUpstream(env Env) (*Upstream, error) {
 	u.RateLimit = rate
 	u.MinimaxSignSecret = text(env, "UPSTREAM_MINIMAX_SIGN_SECRET")
 	u.KiroCreateResponse = kiroMode(env.String("UPSTREAM_KIRO_CREATE_RESPONSE", ""), &u.Notices)
+	u.TLSFingerprint = fingerprintMode(env.String("UPSTREAM_TLS_FINGERPRINT", ""), &u.Notices)
 	u.AntigravityMax429 = number(env, "UPSTREAM_ANTIGRAVITY_MAX_429", 1, Antigravity429Max, Antigravity429Default, &u.Notices)
 	return u, nil
 }
@@ -140,6 +154,19 @@ func kiroMode(raw string, n *Notices) KiroCreateResponse {
 	}
 	n.warn("UPSTREAM_KIRO_CREATE_RESPONSE", "must be auto, always or off", string(KiroAuto))
 	return KiroAuto
+}
+
+// fingerprintMode reads the fingerprint switch. A refusal names the variable and
+// never the value.
+func fingerprintMode(raw string, n *Notices) TLSFingerprint {
+	switch m := TLSFingerprint(strings.ToLower(strings.TrimSpace(raw))); m {
+	case "":
+		return FingerprintAuto
+	case FingerprintAuto, FingerprintOff:
+		return m
+	}
+	n.warn("UPSTREAM_TLS_FINGERPRINT", "must be auto or off", string(FingerprintAuto))
+	return FingerprintAuto
 }
 
 // The bounds of UPSTREAM_ANTIGRAVITY_MAX_429: how many upstream 429 answers one

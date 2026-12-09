@@ -7,6 +7,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/gateway/account"
 	"github.com/dimaskiddo/rllmx/internal/gateway/media"
 	"github.com/dimaskiddo/rllmx/internal/gateway/metrics"
+	llm "github.com/dimaskiddo/rllmx/internal/llm/media"
 	"github.com/dimaskiddo/rllmx/internal/llm/media/mux"
 	"github.com/dimaskiddo/rllmx/internal/llm/media/voice"
 	"github.com/dimaskiddo/rllmx/internal/platform/network"
@@ -73,7 +74,12 @@ func buildMedia(_ context.Context, app *App) (*media.Pipeline, error) {
 		ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: 5, BodyCap: -1,
 		Curves: h.Upstream.Curves,
 	})
+	browser := map[string]llm.Client{}
+	for p, b := range browserClients(h.Upstream) {
+		browser[string(p)] = media.HTTP{Client: b.Client}
+	}
 	deps := media.Deps{
+		Browser:     browser,
 		Registry:    h.Registry,
 		Adapters:    mux.New(mux.Options{VertexTokens: h.Google.Vertex}),
 		Client:      media.HTTP{Client: client},

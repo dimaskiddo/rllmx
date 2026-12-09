@@ -7,7 +7,7 @@ Two databases, SQLite (default, 9router's format) or PostgreSQL, both reached th
 | Piece | What it gives |
 |---|---|
 | `sqldb.Conn` | `Select`, `Insert`, `Delete`, `Statement`, `Exec`, `Transaction`, `WithContext`, `Close`, and the catalog questions (`HasTable`, `Columns`, `Indexes`, `Sql`), the interface for every 9router table |
-| `sqldb.Open` | `database/sql` with sqlx scanning over the ncruces SQLite driver or pgx; one pool per connection, sized by `DB_MAX_OPEN_CONNS` (8 on SQLite, 32 on PostgreSQL), idle equal to open, 1 h lifetime |
+| `sqldb.Open` | `database/sql` with sqlx scanning over modernc's SQLite driver or pgx; one pool per connection, sized by `DB_MAX_OPEN_CONNS` (8 on SQLite, 32 on PostgreSQL), idle equal to open, 1 h lifetime |
 
 SQL is written once with `?` and `dialect.Rebind` rewrites it for PostgreSQL (quoted text skipped), because PostgreSQL knows only `$1, $2`. `dialect` owns the stored-value formats and `document` the byte-preserving JSON editor, so a package outside the store imports those two.
 
@@ -25,7 +25,7 @@ SQLite at `${DATA_DIR}/db/data.sqlite` (`storage/app/db/data.sqlite`), or Postgr
 | Backend | Driver | Notes |
 |---|---|---|
 | SQLite | `ncruces/go-sqlite3` (CGO-free, `database/sql`) | `DB_DATABASE` points at the 9router file. The driver sets no pragma, so the DSN carries them: `busy_timeout(5000)`, `journal_mode(WAL)`, `synchronous(NORMAL)`, `foreign_keys(ON)`, `temp_store(MEMORY)` on each connection, plus `_txlock=immediate` (every `Transaction` starts `BEGIN IMMEDIATE`). `secure_delete` differs by file: `ON` for `data.sqlite`, which holds sealed secrets, and `FAST` for `analytics.sqlite`, which holds metadata only (design doc 16): a delete zeroes content there only where doing so costs no extra write. A `PRAGMA` runs through `Statement` or `Select`; its value cannot be bound. `SQLITE_DQS 0`, so string literals use single quotes |
-| PostgreSQL | `jackc/pgx` (`database/sql`, simple query protocol) | Same tables. JSON stays `TEXT`. Types follow the driver. Only the additive plan creates DDL; nothing auto-migrates (see "No implicit DDL") |
+| PostgreSQL | `jackc/pgx/v5` (`database/sql` adapter, extended protocol) | Same tables. JSON stays `TEXT`. Types follow the driver. Only the additive plan creates DDL; nothing auto-migrates (see "No implicit DDL") |
 
 | Rule | Detail |
 |---|---|
@@ -293,6 +293,8 @@ One row per lesson; the decision is what the code does because of it.
 
 | Finding | Decision |
 |---|---|
+| lib/pq sent every argument as text, so a number bound to a TEXT column worked; pgx encodes by the described type and refuses it. | Every bound argument already matches its column (`int64`/`float64` for BIGINT and DOUBLE PRECISION, `string` for TEXT, a counter converted with `strconv` before `kvPut`). `TestThePostgresDSNIsReadBackByTheDriver` pins the DSN the driver reads, and `make test-pg` is the run against a live server. |
+| pgx's simple-query mode pastes values into the statement text on the client, which the reasoning for bound values rules out. | The default exec mode (extended protocol, statement cache) stays. `default_query_exec_mode=cache_describe` in the DSN is the fallback for a pooler in transaction mode or a plan that changes under `ALTER TABLE`. |
 | The framework migrator never reran a recorded migration, so a dropped column stayed missing until `repair`. | One additive plan applies the same idempotent DDL; the migrator and its table are gone. |
 | A database written before the memory skill was removed may hold `hermes-toolkitEnabled`, `hermes-toolkitRoutingMode` and `hermes-toolkit_char_limit`. | Removed at the next start by the skills cleanup (divergence 492 in design doc 11); an import from 9router skips them. |
 | An earlier column reader scanned the primary-key position into a bool and failed on `kv`'s two-column key. | `sqldb.Columns` reads `pragma_table_info` / `information_schema.columns` instead. |
@@ -302,7 +304,7 @@ One row per lesson; the decision is what the code does because of it.
 | Quoted and unquoted rollup names differ on PostgreSQL, which folds the unquoted one. | `sqldb.QuoteIdent` builds every identifier in the usage queries and in the catalog DDL, and a test fails a query that splices a bare name. |
 | `DB_SCHEMA` was spliced into `CREATE SCHEMA` and the DSN without a check, and the analytics store accepted any caller's schema string. | `dialect.ValidIdent` holds a schema name to letters, digits and underscore, checked at config start and in `analytics.Open`; the refusal never repeats the value. |
 | A double-quoted identifier SQLite cannot resolve falls back to a string literal, so a mistyped column name silently compared against text. | Every SQLite DSN carries `_dqs=0`, so an unknown identifier is an error. |
-| The drivers were chosen by the framework, not by this build. | modernc's SQLite driver and lib/pq replace them; DSN pragmas are asserted from a live connection, lib/pq binds arguments in the extended protocol, and a meta-test lists each file that builds statement text so a new one is reviewed. |
+| The drivers were chosen by the framework, not by this build. | modernc's SQLite driver and pgx replace them; DSN pragmas are asserted from a live connection, pgx binds arguments in the extended protocol, and a meta-test lists each file that builds statement text so a new one is reviewed. |
 | A cap checked before the insert lets parallel first sign-ins each see room. | `CreateWithin` counts and inserts in one transaction. |
 | 4.102: a stored timestamp was UTC while the crons and the log were local, and the file said so; a host outside UTC could not read its own database in the clock it configured. | Stored timestamps are local with an offset, converted once at start behind a backup; every comparison that decides behaviour (`byLastUse`, `reorder`, the overrides page) orders by the instant a value names, not its bytes; SQL `ORDER BY createdAt` is left lexical and its one limit is in the roadmap. |
 | 4.94: the image ran as uid 1000 while its builder stage, README and MIGRATING said 65532, so a bind mount prepared as documented was unwritable, and the binary was owned by the user that runs it despite README saying it is root-owned. A failed start also dropped the path and the refusal. | The image keeps 1000:1000 and owns only `storage/`; the binary and `.env` are root-owned; the docs say 1000; the start error names the path and the cause; `tests/docker_test.go` fails any drift and `make test-docker` runs the image on a bind mount (design doc 15). |

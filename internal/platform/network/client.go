@@ -174,3 +174,19 @@ func NoRedirect(c *http.Client) *http.Client {
 	}
 	return &strict
 }
+
+// NewProfiled builds a guarded client whose ClientHello is the named browser's.
+// It keeps the redirect rule and the browser user agent of NewClient, takes the
+// guard's dial and the system roots, and never offers HTTP/3, because QUIC would
+// send a different hello. A profile that is none gives the plain client.
+func NewProfiled(o Options, p Profile) *http.Client {
+	if !p.Active() {
+		return NewClient(o)
+	}
+	o.HTTP3 = false
+	base := NewClient(o)
+	guard := NewDialer(o.connectTimeout(), o.Allow)
+	transport := newProfileTransport(o, guard, p.helloID(), o.connectTimeout())
+	base.Transport = namedTransport{next: transport, bounds: &boundCache{}}
+	return base
+}

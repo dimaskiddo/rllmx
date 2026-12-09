@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/dimaskiddo/rllmx/internal/platform/file"
+	"github.com/dimaskiddo/rllmx/internal/platform/network"
 	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
 
@@ -165,6 +166,9 @@ func (r *Registry) add(e Entry) error {
 	if e.UserAgent != "" && e.UserAgent != UserAgentNone &&
 		(len(e.UserAgent) > maxHeaderBytes || text.HasControl(e.UserAgent)) {
 		return errors.New("userAgent is not a valid header value")
+	}
+	if _, ok := network.ParseProfile(e.TLSProfile); !ok {
+		return errors.New("tlsProfile is not a known profile")
 	}
 	authHeader := ""
 	if e.Auth != nil {

@@ -3,6 +3,7 @@
   "alias": "gemini-web",
   "aliases": ["gweb"],
   "category": "webCookie",
+  "tlsProfile": "chrome_auto",
   "display": { "name": "Gemini Web" },
   "media": { "serviceKinds": ["image"] },
   "models": [

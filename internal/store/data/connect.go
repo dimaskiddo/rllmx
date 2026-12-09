@@ -90,7 +90,7 @@ func sqliteBackupDSN(path string) string {
 	return file.URI(path) + "?mode=ro&" + dialect.BusyWait
 }
 
-// postgresDSN builds the URL the lib/pq driver opens. The user and password are
+// postgresDSN builds the URL the pgx driver opens. The user and password are
 // escaped so a password with an @ or a / works.
 func postgresDSN(host string, port int, user, password, database, sslmode, schema string) string {
 	u := url.URL{Scheme: "postgres", User: url.UserPassword(user, password), Host: net.JoinHostPort(host, strconv.Itoa(port)), Path: "/" + database}

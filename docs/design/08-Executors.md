@@ -73,7 +73,7 @@ Registered by provider id; aliases in parentheses.
 | xiaomi-mimo | Two routes: the cloud API with the account's key, and the account service for `mimo-v2.6-*` when the account holds a pass token, authorized by a session cookie (`internal/llm/oauth/xiaomi`) and with the effort moved to `output_config`. Built |
 | ollama-local | The daemon address is the account's `baseUrl` (default `http://localhost:11434`), validated and joined with `/api/chat`; a keyless daemon gets no bearer at all. Built |
 | minimax-code, kimchi, codebuddy-cn/intl | Small quirks: forced streaming, credit-error remapping, header sets. The international gateway keeps the client's own system/developer text (agent identities scrubbed) instead of replacing it |
-| cookie web providers (chatgpt-web, deepseek-web, gemini-web, grok-web, perplexity-web, muse-web, uc-web) | Pasted-cookie auth over a plain HTTP client. Providers that need TLS fingerprinting or a browser are Deferred (design doc 22) |
+| cookie web providers (chatgpt-web, deepseek-web, gemini-web, grok-web, perplexity-web, muse-web, uc-web) | Pasted-cookie auth over a plain HTTP client. A provider that needs a browser is Deferred (design doc 22); one that needs a browser handshake declares `tlsProfile` (D510, design doc 14) |
 
 ### Model Thinking Settings
 
@@ -158,7 +158,7 @@ sequenceDiagram
 | kimchi | done |
 | cookie web providers (paste only) | done |
 | devin-cli (spawns a process) | out |
-| web providers needing a TLS-fingerprint client (checked per provider) | deferred |
+| web providers needing a TLS-fingerprint client (checked per provider) | handshake built (D510); `grok-web` chat stays deferred with its executor |
 
 ---
 
@@ -254,7 +254,7 @@ Every provider the references ship, with executor kind, status and the work that
 | specialized | deferred | grok-web |
 | specialized | deferred | gemini-web, muse-web |
 
-Auth: pasted credential over a plain HTTP client. Browser or TLS-fingerprint clients deferred (design doc 22).
+Auth: pasted credential over a plain HTTP client. A browser client is deferred (design doc 22); a browser handshake is declared per provider (D510).
 
 ## Notes
 

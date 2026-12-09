@@ -101,11 +101,15 @@ type Deps struct {
 	// FetchClient reads a fetch target directly, for the built-in converter. It
 	// follows redirects, each hop through the same guard. Nil reuses Client.
 	FetchClient media.Client
-	Selector    Selector
-	Reporter    Reporter
-	Refresher   Refresher
-	Minter      Minter
-	Nodes       Nodes
+	// Browser holds the client of each browser profile a provider's data may
+	// declare, keyed by the declared word. Empty when the operator switched
+	// fingerprinting off.
+	Browser   map[string]media.Client
+	Selector  Selector
+	Reporter  Reporter
+	Refresher Refresher
+	Minter    Minter
+	Nodes     Nodes
 	// Connections looks up the account a video poll names.
 	Connections Connections
 	// Credentials stores a credential the provider rotated during the call.
@@ -713,6 +717,9 @@ func (p *Pipeline) renew(ctx context.Context, conn repository.Connection, entry 
 
 func (p *Pipeline) call(ctx context.Context, adapter media.Handler, req media.Request) (media.Response, bool, error) {
 	client := p.d.Client
+	if browser, ok := p.d.Browser[req.Entry.TLSProfile]; ok {
+		client = browser
+	}
 	if req.Kind == upstream.KindFetch && p.d.FetchClient != nil {
 		client = p.d.FetchClient
 	}

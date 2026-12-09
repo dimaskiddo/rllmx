@@ -77,7 +77,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Selector: selector,
 		Reporter: account.NewReporter(store.Connections(), log, nil),
 		Declarer: &declaredStore{store: store, reg: h.Registry, caps: h.Capabilities},
-		Executor: mux.New(&executor.Default{Client: client, Fresh: freshClient(h.Upstream), Agents: h.Agents}, mux.Options{
+		Executor: mux.New(&executor.Default{Client: client, Fresh: freshClient(h.Upstream), Browser: browserClients(h.Upstream), Agents: h.Agents}, mux.Options{
 			PeekIdle: h.Stream.Stall, VertexTokens: h.Google.Vertex, MimoCookies: h.Google.Mimo, OpenCodeClient: freeLane,
 			ZedTokens: h.Zed, FreebuffSessions: h.Freebuff, QoderKey: qoderKey(h.Registry), Cache: app.Cache(),
 			KiroCreateResponse: h.Upstream.KiroCreateResponse, Antigravity429: h.Upstream.AntigravityMax429, FirstEvent: h.Stream.FirstChunk,
@@ -137,6 +137,27 @@ func upstreamClients(u *settings.Upstream) (client, freeLane *http.Client) {
 		CipherSuites: opencode.OpenCodeCipherSuites, Curves: u.PinnedCurves,
 	})
 	return client, freeLane
+}
+
+// browserProfiles are the handshakes a provider's data may declare.
+var browserProfiles = []network.Profile{network.ProfileChromeAuto, network.ProfileEdgeAuto}
+
+// browserClients builds, for each browser profile, the client a declaring lane
+// goes through and the one its replay uses. The operator's switch turns every
+// lane back to the standard handshake by leaving the table empty. The key-exchange
+// setting does not apply: the profile fixes its own groups.
+func browserClients(u *settings.Upstream) map[network.Profile]executor.Browser {
+	if u.TLSFingerprint == settings.FingerprintOff {
+		return nil
+	}
+	out := make(map[network.Profile]executor.Browser, len(browserProfiles))
+	for _, p := range browserProfiles {
+		out[p] = executor.Browser{
+			Client: network.NewProfiled(network.Options{ConnectTimeout: u.ConnectTimeout, MaxRedirects: -1, Allow: u.Allow, BodyCap: -1}, p),
+			Fresh:  network.NewProfiled(network.Options{ConnectTimeout: u.ConnectTimeout, MaxRedirects: -1, Allow: u.Allow, BodyCap: -1, DisableKeepAlives: true}, p),
+		}
+	}
+	return out
 }
 
 // freshClient builds the client a replay goes through. It keeps no connection,

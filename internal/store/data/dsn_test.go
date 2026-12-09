@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/dimaskiddo/rllmx/internal/store/sqldb"
 )
 
@@ -138,4 +140,31 @@ func readPragma(t *testing.T, db sqldb.Conn, name string) string {
 		t.Fatalf("read %s: no row", name)
 	}
 	return strings.ToLower(rows[0])
+}
+
+// The driver reads what postgresDSN writes: a password with URL metacharacters,
+// the schema as a runtime parameter, and each ssl mode the settings allow.
+func TestThePostgresDSNIsReadBackByTheDriver(t *testing.T) {
+	dsn := postgresDSN("db.internal", 6432, "rllmx", "p@ss/w:rd?#", "main", "disable", "tenant1")
+	cfg, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("driver rejected %q: %v", dsn, err)
+	}
+	if cfg.Host != "db.internal" || cfg.Port != 6432 || cfg.User != "rllmx" || cfg.Database != "main" {
+		t.Fatalf("host, port, user or database lost: %+v", cfg)
+	}
+	if cfg.Password != "p@ss/w:rd?#" {
+		t.Fatalf("password changed on the way in: %q", cfg.Password)
+	}
+	if cfg.RuntimeParams["search_path"] != "tenant1" {
+		t.Fatalf("search_path = %q, want tenant1", cfg.RuntimeParams["search_path"])
+	}
+	if cfg.TLSConfig != nil {
+		t.Fatal("sslmode=disable still configured TLS")
+	}
+	for _, mode := range []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"} {
+		if _, err := pgconn.ParseConfig(postgresDSN("h", 5432, "u", "p", "d", mode, "")); err != nil {
+			t.Errorf("sslmode=%s refused: %v", mode, err)
+		}
+	}
 }

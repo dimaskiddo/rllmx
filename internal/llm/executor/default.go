@@ -29,6 +29,10 @@ type Default struct {
 	// warm pool. Nil clears the configured client's pool instead, the older
 	// behavior.
 	Fresh *http.Client
+	// Browser holds the clients of the browser profiles a provider's data may
+	// declare. Empty when the operator switched fingerprinting off, so every lane
+	// then uses Client.
+	Browser map[network.Profile]Browser
 	// Agents carries the live agent CLI versions every request leaves with; nil
 	// leaves each data file's own value.
 	Agents *upstream.Agents
@@ -37,6 +41,26 @@ type Default struct {
 	// Sleep returns a channel that fires after d; nil uses a real timer. Tests
 	// pass a fake so retries cost no time.
 	Sleep func(time.Duration) <-chan time.Time
+}
+
+// Browser is the pair of clients one browser profile goes through: the pooled
+// one, and the one a replay uses so the fresh connection keeps the profile.
+type Browser struct {
+	Client, Fresh *http.Client
+}
+
+// Lane returns d, or a copy whose clients present the browser profile the
+// entry declares. A provider that declares none, or a build with no client for
+// the profile, keeps d.
+func (d *Default) Lane(entry upstream.Entry) *Default {
+	p, _ := network.ParseProfile(entry.TLSProfile)
+	b, ok := d.Browser[p]
+	if !p.Active() || !ok || b.Client == nil {
+		return d
+	}
+	copied := *d
+	copied.Client, copied.Fresh = b.Client, b.Fresh
+	return &copied
 }
 
 // bounded returns d, or a copy whose transport carries the provider's own wait
@@ -70,6 +94,7 @@ func (d *Default) Execute(ctx context.Context, req Request) (Response, error) {
 	if req.Key == "" && authRequired(req) {
 		return Response{}, ErrNoCredential
 	}
+	d = d.Lane(req.Entry)
 	table := d.RetryRules(req.Entry)
 	target, err := fillAccount(req)
 	if err != nil {

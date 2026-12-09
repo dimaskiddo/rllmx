@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/dimaskiddo/rllmx/internal/platform/network"
 )
 
 func mapFile(body string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(body)} }
@@ -385,5 +387,46 @@ func TestTheCatalogRowsOfTheSyncAreInPlace(t *testing.T) {
 	ocg, _ := reg.ByID("opencode-go")
 	if ocg.SystemOne == nil || ocg.SystemOne.BaseURL != "https://opencode.ai/inference/go/systemone/v1/systemone" {
 		t.Errorf("opencode-go systemone: %+v", ocg.SystemOne)
+	}
+}
+
+func TestTheLoaderReadsOnlyTheClosedSetOfTLSProfiles(t *testing.T) {
+	file := func(profile string) fstest.MapFS {
+		return fstest.MapFS{"data/a.json": mapFile(`{"id":"a","category":"apikey","tlsProfile":"` + profile + `","transport":{"baseUrl":"https://x.example/v1/chat/completions"},"models":[]}`)}
+	}
+	for _, ok := range []string{"chrome_auto", "edge_auto", "none"} {
+		reg, err := Load(file(ok), "data")
+		if err != nil {
+			t.Errorf("%s: %v", ok, err)
+			continue
+		}
+		if e, _ := reg.ByID("a"); e.TLSProfile != ok {
+			t.Errorf("%s: read back as %q", ok, e.TLSProfile)
+		}
+	}
+	for _, bad := range []string{"ja3:771,4865-4866,0-23,29,0", "t13d1516h2_8daaf6152771_02713d6af862", "firefox_auto", "Chrome_Auto", "chrome_133"} {
+		if _, err := Load(file(bad), "data"); err == nil || !strings.Contains(err.Error(), "tlsProfile") {
+			t.Errorf("%q: the loader took a profile outside the set: %v", bad, err)
+		}
+	}
+}
+
+func TestTheBuiltInWebLanesDeclareABrowserProfile(t *testing.T) {
+	reg, err := Load(embedded, "data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"chatgpt-web", "deepseek-web", "gemini-web", "grok-web"} {
+		if e, ok := reg.ByID(id); !ok || e.TLSProfile != "chrome_auto" {
+			t.Errorf("%s: profile %q, want chrome_auto", id, e.TLSProfile)
+		}
+	}
+	for _, e := range reg.All() {
+		if _, ok := network.ParseProfile(e.TLSProfile); !ok {
+			t.Errorf("%s declares %q", e.ID, e.TLSProfile)
+		}
+		if e.TLSProfile != "" && e.Category != "webCookie" {
+			t.Errorf("%s is not a web-session provider and declares a browser profile", e.ID)
+		}
 	}
 }
