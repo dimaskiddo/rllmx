@@ -20,11 +20,12 @@ type openAIReader struct {
 	// seen is the tool-call indexes already opened and their ids.
 	seen  map[int]string
 	calls int
+	c     *translate.Ctx
 }
 
 // NewStreamReader returns the reader for Chat Completions streams.
 func (OpenAICodec) NewStreamReader(c *translate.Ctx) translate.StreamReader {
-	return &openAIReader{seen: map[int]string{}}
+	return &openAIReader{seen: map[int]string{}, c: c}
 }
 
 func (r *openAIReader) Flush() []translate.Chunk { return nil }
@@ -74,7 +75,7 @@ func (r *openAIReader) Read(_ string, data []byte) []translate.Chunk {
 func (r *openAIReader) toolCall(tc gjson.Result) translate.ToolCallDelta {
 	idx := int(tc.Get("index").Int())
 	d := translate.ToolCallDelta{
-		Index: idx, ID: tc.Get("id").String(), Name: tc.Get("function.name").String(),
+		Index: idx, ID: tc.Get("id").String(), Name: r.c.RestoreTool(tc.Get("function.name").String()),
 		Arguments: tc.Get("function.arguments").String(),
 	}
 	if _, open := r.seen[idx]; !open {

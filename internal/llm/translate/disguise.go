@@ -425,14 +425,7 @@ func cloakTools(body []byte) ([]byte, map[string]string) {
 	}
 	// A call to a tool the list keeps by name keeps its name in the history too:
 	// the model must never see one tool under two.
-	leave := make(map[string]bool, len(decoySet)+len(declared))
-	for n := range decoySet {
-		leave[n] = true
-	}
-	for n := range declared {
-		leave[n] = true
-	}
-	out = renameHistory(out, renamed, leave)
+	out = renameHistory(out, renamed, declared)
 	if tc := gjson.GetBytes(out, "tool_choice"); tc.Get("type").String() == "tool" && renamed[tc.Get("name").String()] {
 		if next, err := sjson.SetBytes(out, "tool_choice.name", tc.Get("name").String()+toolSuffix); err == nil {
 			out = next
@@ -468,7 +461,7 @@ func renameHistory(body []byte, renamed, leave map[string]bool) []byte {
 				at := "content." + strconv.Itoa(j)
 				switch b.Get("type").String() {
 				case "tool_use":
-					if name := b.Get("name").String(); renamed[name] || leave != nil && !leave[name] {
+					if name := b.Get("name").String(); renamed[name] || leave != nil && !leave[name] && !decoySet[name] {
 						if next, err := sjson.Set(raw, at+".name", name+toolSuffix); err == nil {
 							raw = next
 						}

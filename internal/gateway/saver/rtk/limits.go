@@ -19,6 +19,7 @@ const (
 	detectWindow    = 1024     // how much of the head the detector reads
 	tailWindow      = 1024     // how much of the tail it reads, where a run sums up
 	repeatMinLen    = 8        // a shorter line is never counted as a repeat
+	minPassRun      = 2        // a lone passing row is kept: its count would be longer
 	logMaxCommits   = 50       // commits shown; the rest are counted
 	logBodyLines    = 3        // body lines kept after a commit's subject
 	listPerDir      = 10

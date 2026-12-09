@@ -11,24 +11,27 @@ import (
 var (
 	reCargoPass = regexp.MustCompile(`^test \S+ \.\.\. ok$`)
 	reJSPass    = regexp.MustCompile(`^(?:\s*[✓√] .*|PASS \S.*)$`)
-	reMavenPass = regexp.MustCompile(`^(?:\[INFO\] Running \S+|\[INFO\] Tests run: \d+, Failures: 0, Errors: 0, .* - in \S+)$`)
+	reMavenPass = regexp.MustCompile(`^(?:\[INFO\] Running \S+|\[INFO\] Tests run: \d+, Failures: 0, Errors: 0, .* --? in \S+)$`)
 )
 
 // collapsePassing replaces each run of passing rows with one count, in place of
-// the run. A block with none comes back as it was.
+// the run. A lone row stays, because its count would be longer and it names the
+// test. A block with none comes back as it was.
 func collapsePassing(in string, pass *regexp.Regexp, label string) string {
 	lines := strings.Split(in, "\n")
 	out := make([]string, 0, len(lines))
-	run := 0
+	var run []string
 	flush := func() {
-		if run > 0 {
-			out = append(out, fmt.Sprintf("... %d %s dropped", run, label))
-			run = 0
+		if len(run) >= minPassRun {
+			out = append(out, fmt.Sprintf("... %d %s dropped", len(run), label))
+		} else {
+			out = append(out, run...)
 		}
+		run = run[:0]
 	}
 	for _, line := range lines {
 		if pass.MatchString(line) {
-			run++
+			run = append(run, line)
 			continue
 		}
 		flush()

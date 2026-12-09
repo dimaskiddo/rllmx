@@ -559,7 +559,8 @@ func (c *Capabilities) table(provider, model string) (Capability, bool) {
 	out := defaultCapability()
 	apply := func(raw codec.RawMessage) { _ = codec.Unmarshal(raw, &out) }
 	names := modelNames(model)
-	for _, o := range c.owners(provider) {
+	owners := c.owners(provider)
+	for _, o := range owners {
 		for _, n := range names {
 			if raw, ok := c.caps.Providers[o][n]; ok {
 				apply(raw)
@@ -572,7 +573,7 @@ func (c *Capabilities) table(provider, model string) (Capability, bool) {
 	// The Command Code wire is one route for every model, so a family row or rule
 	// written for the model's own vendor must not win there: only the lane's own
 	// rules answer, the last of them its default.
-	lane := slices.Contains(c.owners(provider), commandCodeLane)
+	lane := slices.Contains(owners, commandCodeLane)
 	if !lane {
 		for _, n := range names {
 			if raw, ok := c.caps.Models[n]; ok {
@@ -587,7 +588,7 @@ func (c *Capabilities) table(provider, model string) (Capability, bool) {
 			if lane && r.provider != commandCodeLane {
 				continue
 			}
-			if r.provider != "" && !slices.Contains(c.owners(provider), r.provider) {
+			if r.provider != "" && !slices.Contains(owners, r.provider) {
 				continue
 			}
 			if anyMatch(r.re, names) {

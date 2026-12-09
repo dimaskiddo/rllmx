@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -415,6 +416,9 @@ func (c *call) restoreEvent() func(event string, data []byte) []byte {
 		}
 	case translate.FormatOpenAI:
 		return func(_ string, data []byte) []byte {
+			if !bytes.Contains(data, []byte("tool_calls")) {
+				return data
+			}
 			choices := gjson.GetBytes(data, "choices").Array()
 			if len(choices) == 0 {
 				return data
@@ -437,8 +441,41 @@ func (c *call) restoreEvent() func(event string, data []byte) []byte {
 			}
 			return out
 		}
+	case translate.FormatResponses:
+		return func(_ string, data []byte) []byte {
+			switch gjson.GetBytes(data, "type").String() {
+			case "response.output_item.added", "response.output_item.done":
+				return c.restoreItem(data, "item")
+			case "response.completed", "response.done", "response.incomplete":
+				out := data
+				for i := range gjson.GetBytes(data, "response.output").Array() {
+					out = c.restoreItem(out, "response.output."+strconv.Itoa(i))
+				}
+				return out
+			}
+			return data
+		}
 	}
 	return nil
+}
+
+// restoreItem gives the client's name back to a Responses call item at path.
+func (c *call) restoreItem(data []byte, path string) []byte {
+	switch gjson.GetBytes(data, path+".type").String() {
+	case "function_call", "custom_tool_call":
+	default:
+		return data
+	}
+	name := gjson.GetBytes(data, path+".name").String()
+	back := c.tctx.RestoreTool(name)
+	if back == name {
+		return data
+	}
+	out, err := sjson.SetBytes(data, path+".name", back)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 // compactJSON is true for a context-compaction call to Codex that was answered

@@ -476,9 +476,9 @@ func (ResponsesCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Re
 				msg.ReasoningSignature = e
 			}
 		case "function_call":
-			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: it.Get("name").String(), Arguments: translate.ArgsText(it.Get("arguments"))})
+			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: c.RestoreTool(it.Get("name").String()), Arguments: translate.ArgsText(it.Get("arguments"))})
 		case "custom_tool_call":
-			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: it.Get("name").String(), Custom: true,
+			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: c.RestoreTool(it.Get("name").String()), Custom: true,
 				Arguments: translate.MustJSON(map[string]string{"input": it.Get("input").String()})})
 		}
 	}

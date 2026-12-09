@@ -119,4 +119,4 @@ One row per lesson; the decision is what the code does because of it.
 | 4.71: a Claude passthrough stream set its finish at `message_start` (an absent stop reason read as `stop`), so a cut Claude answer was never told. | Only `message_delta`'s stop reason counts as a finish. |
 | 4.71: passthrough judged a cut by text length only; a stream of tool-call arguments or `reasoning` that broke was closed with `[DONE]`. | Passthrough and translate share one counter (text, reasoning, tool-call arguments). |
 | 4.71: a forced-stream answer read by `Collect` that stopped with no finish was delivered and cached as a 200. | `Collect` applies the cut rule before its flush and fails with `ErrTruncated`: 502, class `truncated`, nothing cached. |
-
+| 4.164: a passthrough OpenAI stream that had written a role chunk and then ended at `[DONE]` with no content returned without the `[DONE]`, because the empty-answer test looked at content and not at bytes written | The empty-answer rule also needs that no byte reached the client. `TestARoleOnlyPassthroughStreamStillEndsWithDone` |

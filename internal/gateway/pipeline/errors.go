@@ -38,6 +38,9 @@ type accountFail struct {
 	// moves on without storing a lock or a cooldown: a token service that cannot
 	// be reached is down for every account at once.
 	noReport bool
+	// mint marks a failure of the token service, not of the provider's own
+	// endpoint, so no breaker hears of it.
+	mint bool
 }
 
 // classContentFilter is the row's class for an answer the upstream's filter cut.

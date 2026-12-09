@@ -731,6 +731,12 @@ h2 + .form-label {
   margin-block-start: 0.75rem;
 }
 
+/* The grid gap spaces its children, so their own top margins would double it. */
+.rl-skill-settings .form-label,
+.rl-skill-settings .rl-switch {
+  margin-block-start: 0;
+}
+
 /* One rule is a block of its own: its patterns and its action, titled, so the
    end of one rule never reads as the start of the next. */
 .rl-rule {

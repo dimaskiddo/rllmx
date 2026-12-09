@@ -63,13 +63,16 @@ func (h *Skills) Delete(c *gin.Context) {
 		flat(c, http.StatusServiceUnavailable, "Storage is not available")
 		return
 	}
-	h.studio.Lock()
-	defer h.studio.Unlock()
+	h.Reg.Lock()
+	defer h.Reg.Unlock()
 	id := c.Param("id")
 	ctx := c.Request.Context()
 	m, found := h.Reg.Find(id)
 	if found && skill.Editable(m) {
 		if err := skill.Record(ctx, st, m); err != nil {
+			if h.Log != nil {
+				h.Log.Warnf("skills: recording the settings of a skill before its delete failed: %v", err)
+			}
 			flat(c, http.StatusInternalServerError, "The skill could not be deleted")
 			return
 		}
@@ -102,9 +105,9 @@ func (h *Skills) write(c *gin.Context, status int, apply func(skill.Draft) (stri
 		flat(c, http.StatusBadRequest, msg)
 		return
 	}
-	h.studio.Lock()
+	h.Reg.Lock()
 	id, err := apply(d)
-	h.studio.Unlock()
+	h.Reg.Unlock()
 	h.Reg.Invalidate()
 	if err != nil {
 		studioError(c, err)

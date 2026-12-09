@@ -25,7 +25,7 @@ var (
 	reCargoResult = regexp.MustCompile(`(?m)^test result: (ok|FAILED)\.`)
 	reCargoRun    = regexp.MustCompile(`(?m)^running \d+ tests?$`)
 	reCargoRow    = regexp.MustCompile(`(?m)^test \S+ \.\.\. `)
-	reMavenTotals = regexp.MustCompile(`(?m)^\[INFO\] Tests run: \d+, Failures: \d+`)
+	reMavenTotals = regexp.MustCompile(`(?m)^\[(?:INFO|ERROR|WARNING)\] Tests run: \d+, Failures: \d+`)
 	reJSSummary   = regexp.MustCompile(`(?m)^\s+Test Files\s+\d+|^\s+Tests\s+\d+`)
 	reJestSummary = regexp.MustCompile(`(?m)^Tests:\s+\d+`)
 	reJestRow     = regexp.MustCompile(`(?m)^(PASS|FAIL) \S`)

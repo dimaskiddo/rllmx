@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dimaskiddo/rllmx/internal/config"
+	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 	"github.com/dimaskiddo/rllmx/internal/platform/settings"
 	"github.com/dimaskiddo/rllmx/internal/server"
@@ -329,5 +330,31 @@ func TestShutdownWaitsForARenewalThatIsStillRunning(t *testing.T) {
 	}
 	if !finished.Load() {
 		t.Fatal("Shutdown returned while the renewal was running")
+	}
+}
+
+func TestTheStartPassWaitsForAStudioWriteInFlight(t *testing.T) {
+	st := store.Migrated(t)
+	reg := skill.NewRegistry(t.TempDir(), skill.Builtin())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := &skillStartRunner{reg: reg, ctx: ctx, cancel: cancel}
+
+	reg.Lock()
+	done := make(chan struct{})
+	go func() {
+		r.pass(st.Store)
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("the start pass ran while a Studio write held the lock")
+	case <-time.After(100 * time.Millisecond):
+	}
+	reg.Unlock()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the start pass never ran after the lock was released")
 	}
 }

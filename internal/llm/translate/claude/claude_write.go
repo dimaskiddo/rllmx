@@ -60,7 +60,7 @@ func (ClaudeCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte,
 	system, rest := splitSystem(r.Messages)
 	keepMid := keepMidSystem(system, rest, len(r.Tools) > 0, c)
 	msgs := claudeMessages(rest, c, keepMid)
-	msgs = repairClaudeHistory(msgs, c.Official)
+	msgs, lostThinking := repairClaudeHistory(msgs, c.Official)
 
 	var tools []claudeTool
 	for _, t := range r.Tools {
@@ -122,13 +122,16 @@ func (ClaudeCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte,
 		o["metadata"] = translate.Obj{"user_id": p.User}
 	}
 	applyClaudeThinking(o, r, c)
+	if c.Official && lostThinking {
+		thinkingOff(o, c)
+	}
 	extra := map[string]codec.RawMessage{}
 	for k, v := range r.Extra {
 		extra[k] = v
 	}
 	if c.Caps.DropOutputConfig {
 		delete(extra, "output_config")
-	} else if r.Thinking.Set() {
+	} else if r.Thinking.Set() && !c.ThinkingOff {
 		mergeOutputConfig(o, extra)
 	}
 	if !c.Entry.Transport.Quirks.KeepContextManagement {
@@ -304,6 +307,24 @@ func mergeOutputConfig(o translate.Obj, extra map[string]codec.RawMessage) {
 	if len(merged) > 0 {
 		o["output_config"] = merged
 	}
+}
+
+// thinkingOff switches thinking off for a request whose history holds a tool
+// turn that lost its thinking block. Anthropic needs that block back inside a
+// tool-use turn, so the request goes out the way it documents as valid, with
+// the model's own off type, instead of with a block the router invented.
+func thinkingOff(o translate.Obj, c *translate.Ctx) {
+	t, ok := o["thinking"].(translate.Obj)
+	if !ok || t["type"] == "disabled" || t["type"] == c.Caps.ThinkingOffType {
+		return
+	}
+	typ := "disabled"
+	if c.Caps.ThinkingOffType != "" {
+		typ = c.Caps.ThinkingOffType
+	}
+	o["thinking"] = translate.Obj{"type": typ}
+	delete(o, "output_config")
+	c.ThinkingOff = true
 }
 
 func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx) {
@@ -555,17 +576,26 @@ func markCaches(system []claudeBlock, tools []claudeTool, msgs []claudeMessage) 
 // role are merged with tool results first, and the conversation must end on a
 // user turn. A thinking block is kept only with a signature, and on Anthropic's
 // own API only with one it could have issued, so a foreign or unsigned one is
-// dropped. Empty messages go.
-func repairClaudeHistory(msgs []claudeMessage, official bool) []claudeMessage {
+// dropped. Empty messages go. It also reports a tool turn that lost every
+// thinking block, which Anthropic cannot accept with thinking on.
+func repairClaudeHistory(msgs []claudeMessage, official bool) ([]claudeMessage, bool) {
 	var out []claudeMessage
+	lost := false
 	for _, m := range msgs {
 		blocks := m.Content[:0:0]
+		dropped, kept := false, false
 		for _, b := range m.Content {
-			if b.Type == "thinking" && (b.Signature == "" || strings.TrimSpace(b.Thinking) == "" ||
-				(official && !claudeSignature(b.Signature))) {
-				continue
+			if b.Type == "thinking" {
+				if b.Signature == "" || strings.TrimSpace(b.Thinking) == "" || (official && !claudeSignature(b.Signature)) {
+					dropped = true
+					continue
+				}
+				kept = true
 			}
 			blocks = append(blocks, b)
+		}
+		if dropped && !kept && m.Role == "assistant" && hasToolUse(blocks) {
+			lost = true
 		}
 		if len(blocks) == 0 {
 			continue
@@ -584,7 +614,17 @@ func repairClaudeHistory(msgs []claudeMessage, official bool) []claudeMessage {
 	if len(out) > 0 && out[0].Role != "user" {
 		out = append([]claudeMessage{{Role: "user", Content: []claudeBlock{{Type: "text", Text: "..."}}}}, out...)
 	}
-	return out
+	return out, lost
+}
+
+// hasToolUse reports a tool call among the blocks of one turn.
+func hasToolUse(blocks []claudeBlock) bool {
+	for _, b := range blocks {
+		if b.Type == "tool_use" {
+			return true
+		}
+	}
+	return false
 }
 
 // textBeforeToolUse drops text that follows a tool_use in an assistant turn.

@@ -16,6 +16,7 @@ func TestASignatureAnthropicCouldHaveIssued(t *testing.T) {
 		"double layer":  double,
 		"cache prefix":  "cache#" + b64(inner),
 		"unpadded form": strings.TrimRight(b64(inner), "="),
+		"long real one": b64(append([]byte{0x12}, make([]byte, 200<<10)...)),
 	} {
 		if !claudeSignature(sig) {
 			t.Errorf("%s: a signature Anthropic could issue was refused", name)

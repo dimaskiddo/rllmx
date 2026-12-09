@@ -43,26 +43,28 @@ var emptySchema = codec.RawMessage(`{"type":"object","properties":{"reason":{"ty
 // with no properties gets a single "reason" property, because Gemini refuses an
 // empty one. Keys are emitted sorted, so equal schemas encode to equal bytes.
 func CleanGeminiSchema(raw codec.RawMessage) codec.RawMessage {
-	out, ok := cleanSchema(raw, true)
+	tree, ok := cleanTree(raw, true)
 	if !ok {
+		return emptySchema
+	}
+	out, err := codec.Marshal(tree)
+	if err != nil {
 		return emptySchema
 	}
 	return out
 }
 
 // CleanGeminiResponseSchema is CleanGeminiSchema for a response format. Gemini
-// refuses an object with no properties, and a placeholder property would make the
-// model answer with it, so a schema that holds one (a free-form map, an empty
-// object, one the depth bound emptied) is not sent at all. It reports false for
-// that and for a schema it cannot read; the caller then asks for JSON with no
-// schema, which the model can always answer.
+// refuses an object with no properties and a placeholder would be answered, so
+// a schema that holds one, or cannot be read, reports false and the caller asks
+// for JSON with no schema.
 func CleanGeminiResponseSchema(raw codec.RawMessage) (codec.RawMessage, bool) {
-	out, ok := cleanSchema(raw, false)
-	if !ok {
+	tree, ok := cleanTree(raw, false)
+	if !ok || hasEmptyObject(tree, 0) {
 		return nil, false
 	}
-	var tree map[string]any
-	if codec.Unmarshal(out, &tree) != nil || hasEmptyObject(tree, 0) {
+	out, err := codec.Marshal(tree)
+	if err != nil {
 		return nil, false
 	}
 	return out, true
@@ -75,7 +77,7 @@ func hasEmptyObject(n map[string]any, depth int) bool {
 		return true
 	}
 	if n["type"] == "object" {
-		props, _ := n["properties"].(map[string]any)
+		props, _ := asMap(n["properties"])
 		if len(props) == 0 {
 			return true
 		}
@@ -87,7 +89,9 @@ func hasEmptyObject(n map[string]any, depth int) bool {
 	return empty
 }
 
-func cleanSchema(raw codec.RawMessage, placeholder bool) (codec.RawMessage, bool) {
+// cleanTree is the cleaned schema as a tree, so a caller can inspect it before
+// it is encoded.
+func cleanTree(raw codec.RawMessage, placeholder bool) (translate.Obj, bool) {
 	if len(raw) == 0 {
 		return nil, false
 	}
@@ -103,11 +107,19 @@ func cleanSchema(raw codec.RawMessage, placeholder bool) (codec.RawMessage, bool
 	collapseAnyDeep(m, 0)
 	flattenTypeLists(m, 0)
 	tuplesToItems(m, 0)
-	out, err := codec.Marshal(finalizeSchema(m, 0, placeholder))
-	if err != nil {
-		return nil, false
+	return finalizeSchema(m, 0, placeholder), true
+}
+
+// asMap reads a schema node held either as parsed JSON or as a tree the
+// finalizer built.
+func asMap(v any) (map[string]any, bool) {
+	switch m := v.(type) {
+	case map[string]any:
+		return m, true
+	case translate.Obj:
+		return m, true
 	}
-	return out, true
+	return nil, false
 }
 
 // children calls visit on each sub-schema of n: the property schemas, the item
@@ -115,14 +127,14 @@ func cleanSchema(raw codec.RawMessage, placeholder bool) (codec.RawMessage, bool
 // collection of schemas and never a schema itself, so a property named "type"
 // or "required" is a property.
 func children(n map[string]any, visit func(map[string]any)) {
-	if props, ok := n["properties"].(map[string]any); ok {
+	if props, ok := asMap(n["properties"]); ok {
 		for _, sub := range props {
-			if sm, ok := sub.(map[string]any); ok {
+			if sm, ok := asMap(sub); ok {
 				visit(sm)
 			}
 		}
 	}
-	if im, ok := n["items"].(map[string]any); ok {
+	if im, ok := asMap(n["items"]); ok {
 		visit(im)
 	}
 	for _, key := range []string{"allOf", "anyOf", "oneOf", "prefixItems"} {

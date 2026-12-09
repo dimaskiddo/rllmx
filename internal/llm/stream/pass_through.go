@@ -103,10 +103,9 @@ func (r *runner) endPassthrough(n *normalizer) {
 			r.fail(ErrTruncated, ReasonText(ErrTruncated))
 			return
 		}
-		if r.streamed == 0 && r.finish == "" {
-			// Nothing reached the client and the upstream chose nothing: an
-			// empty answer, so a combo may still answer it with its next
-			// member.
+		if r.streamed == 0 && r.finish == "" && !r.wrote {
+			// No byte reached the client and the upstream chose nothing: an empty
+			// answer, so a combo may still answer it with its next member.
 			return
 		}
 		if r.finish == "" {

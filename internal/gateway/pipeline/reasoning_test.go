@@ -43,3 +43,14 @@ func TestAClaudeDestinationNeverNamesEarlierReasoning(t *testing.T) {
 		t.Errorf("a destination that cannot carry reasoning hid it: %q", note)
 	}
 }
+
+func TestTheRouteLineSaysWhenThinkingWasSwitchedOff(t *testing.T) {
+	c := &call{req: &translate.Request{Thinking: translate.Thinking{Mode: "level", Level: "high"}}, tctx: translate.NewCtx(translate.FormatClaude, translate.FormatClaude)}
+	if line := c.routeLine(); strings.Contains(line, "unsigned") {
+		t.Errorf("thinking was left on and the line says otherwise: %s", line)
+	}
+	c.tctx.ThinkingOff = true
+	if line := c.routeLine(); !strings.Contains(line, "THINK high off: an earlier tool turn is unsigned") {
+		t.Errorf("the line does not say thinking was switched off: %s", line)
+	}
+}

@@ -15,18 +15,13 @@ import (
 // small, so the id must keep the real shape.
 const (
 	opencodeBase62     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-	opencodeTimeBits   = 1 << 36
 	opencodeTimeHex    = 12
 	opencodeRandomPart = 14
 )
 
-// NewSessionID is the session id a call outside the chat lanes carries, minted
-// from the clock for the same reason the lanes mint theirs.
-func NewSessionID(now time.Time) string { return mintSession(now) }
-
-// mintSession builds an id the way the reference does: the time the call was
+// NewSessionID builds an id the way the reference does: the time the call was
 // made, the counter pinned to one, and fourteen random base-62 characters.
-func mintSession(now time.Time) string {
+func NewSessionID(now time.Time) string {
 	b := append([]byte("ses_"), descendTime(uint64(now.UnixMilli()), 1)...)
 	var r [opencodeRandomPart]byte
 	_, _ = rand.Read(r[:])
@@ -109,15 +104,19 @@ func (s *sessionMemo) get(seed string, now time.Time) string {
 	if len(s.entries) >= sessionSeedsMax {
 		s.expire(now)
 	}
-	id := mintSession(now)
+	id := NewSessionID(now)
 	s.entries[seed] = memoEntry{id: id, at: now}
 	return id
 }
 
-func (s *sessionMemo) forget(seed string) {
+// forget drops the id a refusal named. A refusal that arrives after the
+// conversation was given a fresh id leaves the fresh one.
+func (s *sessionMemo) forget(seed, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.entries, seed)
+	if s.entries[seed].id == id {
+		delete(s.entries, seed)
+	}
 }
 
 // expire drops entries past their life; a map still full afterwards is cleared

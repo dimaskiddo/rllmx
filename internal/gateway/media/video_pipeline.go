@@ -51,7 +51,7 @@ func videoHeaders(in Input) string {
 			if params["boundary"] == "" {
 				return unsupported
 			}
-		case mt != "application/json" && !strings.HasSuffix(mt, "+json"):
+		case !jsonType(mt):
 			return unsupported
 		}
 	}
@@ -62,6 +62,9 @@ func videoHeaders(in Input) string {
 	}
 	return ""
 }
+
+// jsonType reports a media type whose body is JSON.
+func jsonType(mt string) bool { return mt == "application/json" || strings.HasSuffix(mt, "+json") }
 
 // maxIdempotencyKey is the longest key a provider is asked to keep.
 const maxIdempotencyKey = 255
@@ -84,9 +87,10 @@ func (p *Pipeline) videoTarget(in Input) (string, []byte, Output, bool) {
 		}
 		return name, in.Body, Output{}, true
 	}
-	if ct := strings.ToLower(in.ContentType); ct != "" && !strings.Contains(ct, "json") {
-		// A multipart body cannot be read for a model, and re-encoding it would
-		// change its boundary.
+	// A multipart body cannot be read for a model, and re-encoding it would
+	// change its boundary. The type was checked before routing, so a parse
+	// failure here cannot happen.
+	if mt, _, _ := mime.ParseMediaType(in.ContentType); in.ContentType != "" && !jsonType(mt) {
 		return fallback()
 	}
 	model := strings.TrimSpace(gjson.GetBytes(in.Body, "model").String())

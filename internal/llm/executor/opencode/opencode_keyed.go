@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"time"
 
@@ -45,9 +46,12 @@ func (o *OpenCodeKeyed) Execute(ctx context.Context, req executor.Request) (exec
 		req.Body = openCodeZenBody(req.Body, model)
 	}
 	seed := openCodeSeed(req)
-	session := goSessionID(seed)
+	memo := "opencode-zen\x00" + seed
+	var session string
 	if o.Zen {
-		session = o.sessions.get("opencode-zen\x00"+seed, o.now())
+		session = o.sessions.get(memo, o.now())
+	} else {
+		session = goSessionID(seed)
 	}
 	headers := map[string]string{
 		"x-opencode-client":  map[bool]string{true: "desktop", false: "cli"}[o.Zen],
@@ -68,7 +72,12 @@ func (o *OpenCodeKeyed) Execute(ctx context.Context, req executor.Request) (exec
 		auth.Headers["x-opencode-request"] = opencodeRequestID(o.now().UnixMilli())
 	}
 	req.Auth = auth
-	return o.Default.Execute(ctx, req)
+	resp, err := o.Default.Execute(ctx, req)
+	// A refused id is not sent again: the next turn asks for a fresh one.
+	if o.Zen && err == nil && (resp.Status == http.StatusForbidden || resp.Status == http.StatusTooManyRequests) {
+		o.sessions.forget(memo, session)
+	}
+	return resp, err
 }
 
 func (o *OpenCodeKeyed) agent() string {

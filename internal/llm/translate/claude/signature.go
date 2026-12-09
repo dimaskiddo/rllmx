@@ -6,8 +6,9 @@ import (
 )
 
 // maxSignature bounds the bytes a thinking signature may take, so a client
-// string cannot make the router decode an unbounded payload.
-const maxSignature = 16 << 10
+// string cannot make the router decode an unbounded payload. A real signature
+// grows with the thinking it seals and stays far below this.
+const maxSignature = 1 << 20
 
 // claudeSignature reports a signature Anthropic could have issued: base64 whose
 // decoded first byte is its marker, in the single-layer E form or the

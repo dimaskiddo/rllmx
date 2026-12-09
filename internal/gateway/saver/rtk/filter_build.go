@@ -19,7 +19,7 @@ var progressKinds = []progressKind{
 	{regexp.MustCompile(`(?i)^(Downloading|Downloaded)\s+\S+|^Fetching\s+`), "Downloaded %d packages"},
 	{regexp.MustCompile(`(?i)^(Collecting\s+\S+|Using cached\s+\S+|Requirement already satisfied:)`), "Resolved %d pip requirement lines"},
 	{regexp.MustCompile(`(?i)^Progress: resolved`), "Resolved %d pnpm rows"},
-	{regexp.MustCompile(`(?i)^Using \S+ \d`), "Resolved %d gem lines"},
+	{regexp.MustCompile(`(?i)^Using \S+ \d[\w.]*$`), "Resolved %d gem lines"},
 	{regexp.MustCompile(`(?i)^- (Installing|Downloading|Locking) `), "Installed %d composer packages"},
 	{regexp.MustCompile(`(?i)^==> (Downloading|Pouring|Fetching) `), "Downloaded %d brew items"},
 	{regexp.MustCompile(`(?i)^make(\[\d+\])?: (Entering|Leaving) directory`), "Entered %d make directories"},

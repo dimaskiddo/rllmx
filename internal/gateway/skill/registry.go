@@ -50,7 +50,18 @@ type Registry struct {
 	checked atomic.Int64
 	// load serialises rebuilds only: no reader waits on it once a view exists.
 	load sync.Mutex
+	// writes orders every change to the skills folder and to the settings its
+	// skills own: a Studio write, and the start pass that seeds and prunes.
+	writes sync.Mutex
 }
+
+// Lock takes the skills write lock. Whoever changes a skill's folder or its
+// settings holds it, so the start pass cannot read between two halves of a
+// Studio write.
+func (r *Registry) Lock() { r.writes.Lock() }
+
+// Unlock releases the lock Lock took.
+func (r *Registry) Unlock() { r.writes.Unlock() }
 
 // NewRegistry returns a Registry reading dir, with builtins as the base set.
 // Either half may be absent: a nil builtins or a missing dir simply contributes

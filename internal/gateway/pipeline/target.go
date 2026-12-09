@@ -236,8 +236,8 @@ func (c *call) build(ctx context.Context, d destination) (Output, bool) {
 	out, ok := c.buildBody(ctx, d)
 	if !ok {
 		sp.Fail("invalid_request")
-	} else if len(c.dropped) > 0 {
-		sp.Set(Attr{attrDropped, len(c.dropped)})
+	} else if n := len(c.reported()); n > 0 {
+		sp.Set(Attr{attrDropped, n})
 	}
 	return out, ok
 }

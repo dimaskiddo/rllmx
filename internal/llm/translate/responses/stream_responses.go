@@ -20,11 +20,12 @@ type responsesReader struct {
 	hadArgs map[int]bool
 	last    int
 	done    bool
+	c       *translate.Ctx
 }
 
 // NewStreamReader returns the reader for Responses streams.
 func (ResponsesCodec) NewStreamReader(c *translate.Ctx) translate.StreamReader {
-	return &responsesReader{byItem: map[string]int{}, hadArgs: map[int]bool{}, last: -1}
+	return &responsesReader{byItem: map[string]int{}, hadArgs: map[int]bool{}, last: -1, c: c}
 }
 
 func (r *responsesReader) role(ch *translate.Chunk) {
@@ -88,7 +89,7 @@ func (r *responsesReader) Read(event string, data []byte) []translate.Chunk {
 		}
 		r.last = idx
 		callID := translate.FirstRaw(it.Get("call_id").String(), id, fmt.Sprintf("call_stream_%d", idx))
-		ch := translate.Chunk{ToolCalls: []translate.ToolCallDelta{{Index: idx, ID: callID, Name: it.Get("name").String(), Custom: kind == "custom_tool_call"}}}
+		ch := translate.Chunk{ToolCalls: []translate.ToolCallDelta{{Index: idx, ID: callID, Name: r.c.RestoreTool(it.Get("name").String()), Custom: kind == "custom_tool_call"}}}
 		r.role(&ch)
 		return []translate.Chunk{ch}
 	case "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"regexp"
 	"testing"
 	"time"
@@ -96,5 +97,28 @@ func TestTheZenLaneMintsItsSessionFromTheClock(t *testing.T) {
 	}
 	if got := up.Calls()[1].Header.Get("x-opencode-session"); got == zen {
 		t.Error("the two lanes share one conversation's id")
+	}
+}
+
+func TestAZenRefusalRetiresTheConversationsSession(t *testing.T) {
+	now := time.UnixMilli(1_700_000_000_000)
+	up := tests.NewUpstream(t, tests.Reply{Status: http.StatusForbidden, Body: "{}"}, tests.Reply{Body: "{}"})
+	keyed := &OpenCodeKeyed{
+		Default: &executor.Default{Client: up.Server.Client()},
+		Zen:     true,
+		Now:     func() time.Time { return now },
+	}
+	req := executor.Request{
+		URL: up.URL, Key: "k", Model: "glm-5",
+		Body: []byte(`{"model":"glm-5"}`), Auth: llm.Bearer(), Session: "conv-1",
+	}
+	for range 2 {
+		if _, err := keyed.Execute(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := up.Calls()
+	if calls[0].Header.Get("x-opencode-session") == calls[1].Header.Get("x-opencode-session") {
+		t.Error("a refused Zen id was sent again")
 	}
 }

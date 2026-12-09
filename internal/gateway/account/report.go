@@ -92,6 +92,9 @@ func (r *Reporter) Fail(ctx context.Context, in FailInput) (Outcome, error) {
 	// A model id that spells the account lock's own name is not a model: nothing
 	// is locked under it, whoever chose the name.
 	if repository.ReservedModel(model) {
+		if r.log != nil {
+			r.log.Warnf("upstream refused provider=%s model=%s conn=%s status=%d text=%q", in.Provider, in.Model, in.ConnID, in.Status, in.Text)
+		}
 		return Outcome{RequestScoped: true}, nil
 	}
 	var d Decision

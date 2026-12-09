@@ -17,6 +17,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/gateway/plan"
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
 	"github.com/dimaskiddo/rllmx/internal/llm/stream"
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
@@ -762,5 +763,27 @@ func TestAModelNamedLikeTheAccountLockIsRefusedAndLocksNothing(t *testing.T) {
 	}
 	if n := len(r.up.Calls()); n != 0 {
 		t.Fatalf("the upstream was called %d times", n)
+	}
+}
+
+func TestAResponsesPassthroughEventGetsTheClientsToolNameBack(t *testing.T) {
+	c := &call{tctx: translate.NewCtx(translate.FormatResponses, translate.FormatResponses), dest: destination{format: translate.FormatResponses}}
+	c.tctx.ToolName = func(n string) string {
+		if n == "run_command" {
+			return "terminal"
+		}
+		return n
+	}
+	restore := c.restoreEvent()
+	added := string(restore("", []byte(`{"type":"response.output_item.added","item":{"type":"function_call","name":"run_command"}}`)))
+	done := string(restore("", []byte(`{"type":"response.completed","response":{"output":[{"type":"message"},{"type":"function_call","name":"run_command"}]}}`)))
+	for _, got := range []string{added, done} {
+		if strings.Contains(got, "run_command") || !strings.Contains(got, `"name":"terminal"`) {
+			t.Errorf("the client saw the upstream's name: %s", got)
+		}
+	}
+	other := `{"type":"response.output_text.delta","delta":"run_command"}`
+	if got := string(restore("", []byte(other))); got != other {
+		t.Errorf("a text delta was rewritten: %s", got)
 	}
 }

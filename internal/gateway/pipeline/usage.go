@@ -116,6 +116,9 @@ func (c *call) routeLine() string {
 		}
 		if t := c.req.Thinking; t.Set() {
 			b.WriteString(" · THINK " + logName(text.FirstNonEmpty(t.Level, t.Mode)))
+			if c.tctx != nil && c.tctx.ThinkingOff {
+				b.WriteString(" off: an earlier tool turn is unsigned")
+			}
 		}
 		// The one case an image does not reach the model: a table that says the
 		// model cannot read it. The line names no content, only the decision.

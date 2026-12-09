@@ -14,14 +14,14 @@ import (
 // LockPrefix starts the name of every per-model lock field in a connection's data.
 const LockPrefix = modelLockPrefix
 
-// accountLockModel is the name the dashboard shows for the account-level lock,
+// AccountLockModel is the name the dashboard shows for the account-level lock,
 // and the one model id whose lock key is that lock's own.
-const accountLockModel = "__all"
+const AccountLockModel = "__all"
 
 // ReservedModel reports a model id that would address the account-level lock
 // instead of a model's: nothing that takes a client's model string may lock or
 // clear under it.
-func ReservedModel(model string) bool { return model == accountLockModel }
+func ReservedModel(model string) bool { return model == AccountLockModel }
 
 // LockKey is the data field that holds the lock of a model, or the
 // account-level lock for an empty model.

@@ -2,8 +2,6 @@ package quota
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/url"
@@ -71,10 +69,9 @@ func (r *Reader) ClaudeReset(ctx context.Context, conn repository.Connection, gr
 	return out, nil
 }
 
-// The cache keys of one login's account lookup, each followed by the connection
-// id and a digest of the token the lookup used. A new token reads new keys, so a
-// reconnect can never be answered with the account it replaced, on this instance
-// or another.
+// The cache keys of one login's account lookup, each followed by a digest of the
+// connection id and the account's email. A token renewal keeps the keys; a
+// reconnect to another account reads new ones, on this instance or another.
 const (
 	accountUUIDKey  = "uuid:"
 	accountFreshKey = "fresh:"
@@ -92,15 +89,15 @@ const (
 )
 
 // ClaudeAccountUUID is the uuid the provider reports for the login that owns
-// token. It is read once per connection and kept, so a request can name the real
+// token. It is read once per account and kept, so a request can name the real
 // account without asking on every call. It answers "" when the provider has not
 // said, and the caller then uses a stable stand-in; a failed lookup is not
 // repeated before claudeAccountRetry, and an uuid already known survives it.
-func (r *Reader) ClaudeAccountUUID(ctx context.Context, connID, token string) string {
+func (r *Reader) ClaudeAccountUUID(ctx context.Context, connID, email, token string) string {
 	if r == nil || r.Cache == nil || connID == "" || token == "" {
 		return ""
 	}
-	who := connID + ":" + tokenDigest(token)
+	who := dialect.HashKey(connID, email)
 	known := func() string {
 		raw, _ := r.Cache.Get(cache.ClaudeAccount, accountUUIDKey+who)
 		return string(raw)
@@ -121,12 +118,6 @@ func (r *Reader) ClaudeAccountUUID(ctx context.Context, connID, token string) st
 		return known()
 	}
 	return string(raw)
-}
-
-// tokenDigest names a token in a cache key without keeping it there.
-func tokenDigest(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:8])
 }
 
 func (r *Reader) fetchClaudeAccount(ctx context.Context, token string) (string, error) {

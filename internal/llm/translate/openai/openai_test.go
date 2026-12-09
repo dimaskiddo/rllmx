@@ -388,3 +388,21 @@ func TestANullErrorFieldIsNotAnError(t *testing.T) {
 		t.Fatalf("a real error was dropped: %+v", chunks)
 	}
 }
+
+func TestAnOpenAIAnswerGivesTheClientsToolNameBack(t *testing.T) {
+	c := ctx()
+	c.ToolName = func(n string) string {
+		if n == "run_command" {
+			return "terminal"
+		}
+		return n
+	}
+	resp, err := OpenAICodec{}.ReadResponse([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"run_command","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`), c)
+	if err != nil || resp.Message.ToolCalls[0].Name != "terminal" {
+		t.Fatalf("answer name = %+v %v", resp, err)
+	}
+	chunks := OpenAICodec{}.NewStreamReader(c).Read("", []byte(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"run_command","arguments":""}}]}}]}`))
+	if len(chunks) != 1 || chunks[0].ToolCalls[0].Name != "terminal" {
+		t.Fatalf("stream name = %+v", chunks)
+	}
+}

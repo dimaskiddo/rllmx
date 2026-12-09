@@ -9,6 +9,9 @@ import (
 // count, the way the reference's proxy does. A short line is never counted, so
 // a run of separators or blank lines stays as it is.
 func collapseRepeats(in string) string {
+	if !hasRepeat(in) {
+		return in
+	}
 	lines := strings.Split(in, "\n")
 	out := make([]string, 0, len(lines))
 	for i := 0; i < len(lines); {
@@ -27,6 +30,23 @@ func collapseRepeats(in string) string {
 		i = j
 	}
 	return strings.Join(out, "\n")
+}
+
+// hasRepeat reports a line of repeatMinLen or more that three lines in a row
+// share, without splitting the block.
+func hasRepeat(in string) bool {
+	var prev string
+	run := 0
+	for line := range strings.SplitSeq(in, "\n") {
+		if line == prev && len(strings.TrimSpace(line)) >= repeatMinLen {
+			if run++; run >= 3 {
+				return true
+			}
+			continue
+		}
+		prev, run = line, 1
+	}
+	return false
 }
 
 // readNumbered keeps the head and tail of a line-numbered file dump, the shape

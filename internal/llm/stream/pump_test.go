@@ -505,6 +505,15 @@ func TestAnEmptyPassthroughStreamIsAnEmptyAnswer(t *testing.T) {
 	}
 }
 
+func TestARoleOnlyPassthroughStreamStillEndsWithDone(t *testing.T) {
+	c := &fakeClient{}
+	body := sseBody("data: {\"id\":\"chatcmpl-abc12345\",\"model\":\"gpt-x\",\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: [DONE]\n\n")
+	res := Run(context.Background(), job(body, "openai", "openai", c))
+	if res.Err != nil || !res.Wrote || c.dones() != 1 {
+		t.Fatalf("%+v dones %d", res, c.dones())
+	}
+}
+
 func TestAPassthroughStreamThatEndsWithoutAFinishGetsOne(t *testing.T) {
 	c := &fakeClient{}
 	body := sseBody("data: {\"id\":\"chatcmpl-abc12345\",\"model\":\"gpt-x\",\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\ndata: [DONE]\n\n")

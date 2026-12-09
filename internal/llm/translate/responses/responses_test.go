@@ -252,3 +252,21 @@ func TestParallelToolCallsSurviveTheResponsesWire(t *testing.T) {
 		t.Fatalf("parallel_tool_calls was lost: %s", out)
 	}
 }
+
+func TestAResponsesAnswerGivesTheClientsToolNameBack(t *testing.T) {
+	c := translate.NewCtx(translate.FormatResponses, translate.FormatResponses)
+	c.ToolName = func(n string) string {
+		if n == "run_command" {
+			return "terminal"
+		}
+		return n
+	}
+	resp, err := ResponsesCodec{}.ReadResponse([]byte(`{"output":[{"type":"function_call","call_id":"c1","name":"run_command","arguments":"{}"}]}`), c)
+	if err != nil || resp.Message.ToolCalls[0].Name != "terminal" {
+		t.Fatalf("answer name = %+v %v", resp, err)
+	}
+	chunks := ResponsesCodec{}.NewStreamReader(c).Read("", []byte(`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"i1","call_id":"c1","name":"run_command"}}`))
+	if len(chunks) != 1 || chunks[0].ToolCalls[0].Name != "terminal" {
+		t.Fatalf("stream name = %+v", chunks)
+	}
+}

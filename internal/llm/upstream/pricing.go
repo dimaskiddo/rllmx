@@ -450,9 +450,10 @@ func (t *Table) Lookup(provider, model string) (Rates, bool) {
 			return Rates{}, true
 		}
 	}
-	// The catalog files a model under its id without the `:free` tag, so a free
-	// variant would take its paid sibling's price.
-	if t.synced != nil && !strings.HasSuffix(lower, ":free") {
+	// The catalog and the wildcards name a model without its `:free` tag, so a
+	// free variant would take its paid sibling's price.
+	tagged := strings.HasSuffix(lower, ":free")
+	if t.synced != nil && !tagged {
 		if o := t.synced(); o != nil {
 			for _, own := range owners {
 				if r, ok := o.Price(own, model); ok {
@@ -465,6 +466,9 @@ func (t *Table) Lookup(provider, model string) (Rates, bool) {
 		if r, ok := t.models[n]; ok {
 			return r, true
 		}
+	}
+	if tagged {
+		return Rates{}, false
 	}
 	for _, p := range t.patterns {
 		if slices.ContainsFunc(names, p.re.MatchString) {

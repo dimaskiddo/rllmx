@@ -59,7 +59,7 @@ func (c *call) mintFailed(ctx context.Context, err error) *accountFail {
 	if oauth.ClassOf(err) == oauth.ClassTransport {
 		// The token service is unreachable for every account at once, so the
 		// failure is passed over without a cooldown, as media does.
-		return &accountFail{status: http.StatusBadGateway, class: "network", text: "The upstream could not be reached", noReport: true}
+		return &accountFail{status: http.StatusBadGateway, class: "network", text: "The upstream could not be reached", noReport: true, mint: true}
 	}
 	return &accountFail{status: http.StatusUnauthorized, class: "auth", text: "no credentials"}
 }
@@ -154,7 +154,7 @@ func (c *call) prepare(ctx context.Context, conn repository.Connection) sent {
 			Version: c.p.d.Agents.Version("claude"),
 		}
 		if official && c.p.d.Accounts != nil {
-			d.Account = c.p.d.Accounts.ClaudeAccountUUID(ctx, conn.ID, token)
+			d.Account = c.p.d.Accounts.ClaudeAccountUUID(ctx, conn.ID, conn.Email, token)
 		}
 		body, names := translate.Cloak(c.body, d)
 		out.body, out.names, out.cloaked = body, names, len(names) > 0 || d.Tools

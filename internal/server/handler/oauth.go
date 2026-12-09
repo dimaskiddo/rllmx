@@ -349,8 +349,8 @@ func (h *OAuth) reconnectTarget(c *gin.Context, provider string) (string, bool) 
 		return "", false
 	}
 	// The route may name the provider by an alias, the row by its id.
-	if id, ok := h.Service.Registry.Resolve(provider); ok {
-		provider = id
+	if pid, ok := h.Service.Registry.Resolve(provider); ok {
+		provider = pid
 	}
 	if !found || conn.Provider != provider || conn.AuthType != "oauth" {
 		flat(c, http.StatusNotFound, "Connection not found")

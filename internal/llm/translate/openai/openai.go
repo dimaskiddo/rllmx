@@ -620,6 +620,9 @@ func (OpenAICodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 	resp := &translate.Response{ID: g.Get("id").String(), Model: g.Get("model").String(), Created: g.Get("created").Int()}
 	ch := g.Get("choices.0")
 	resp.Message = ReadOpenAIMessage(ch.Get("message"))
+	for i := range resp.Message.ToolCalls {
+		resp.Message.ToolCalls[i].Name = c.RestoreTool(resp.Message.ToolCalls[i].Name)
+	}
 	if resp.Message.Role == "" {
 		resp.Message.Role = translate.RoleAssistant
 	}

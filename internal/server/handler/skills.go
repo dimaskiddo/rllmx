@@ -35,9 +35,6 @@ type Skills struct {
 	Dir  string
 	Log  redactor.Log
 	gate sync.Mutex
-	// studio serialises the write routes, so two writes cannot interleave files
-	// in one folder.
-	studio sync.Mutex
 }
 
 // skillsDir is the folder the registry reads and the Studio writes.

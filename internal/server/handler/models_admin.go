@@ -652,7 +652,7 @@ func (m *Models) Availability(c *gin.Context) {
 			locked = true
 			model := strings.TrimPrefix(k, repository.LockPrefix)
 			if model == "" {
-				model = "__all"
+				model = repository.AccountLockModel
 			}
 			out = append(out, availabilityView{
 				Provider: c.Provider, Model: model, Status: "cooldown", Until: v,
@@ -661,7 +661,7 @@ func (m *Models) Availability(c *gin.Context) {
 		}
 		if status, _ := d.GetString("testStatus"); !locked && status == "unavailable" {
 			out = append(out, availabilityView{
-				Provider: c.Provider, Model: "__all", Status: "unavailable",
+				Provider: c.Provider, Model: repository.AccountLockModel, Status: "unavailable",
 				ConnectionID: c.ID, ConnectionName: connectionName(c), LastError: last,
 			})
 		}

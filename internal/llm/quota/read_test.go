@@ -602,10 +602,10 @@ func TestTheClaudeAccountUUIDIsReadOnceKeptAndRetriedAfterAFailure(t *testing.T)
 	r := testReader(s, connOf("claude", "oauth", ""), "t")
 	r.Cache = cache.New(tests.NewCache(), cache.WithoutShared())
 	ctx := context.Background()
-	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != uuid {
+	if got := r.ClaudeAccountUUID(ctx, "c1", "", "tok"); got != uuid {
 		t.Fatalf("uuid = %q", got)
 	}
-	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != uuid || s.counted(profileKey) != 1 {
+	if got := r.ClaudeAccountUUID(ctx, "c1", "", "tok"); got != uuid || s.counted(profileKey) != 1 {
 		t.Fatalf("a second call asked again: %q after %d calls", got, s.counted(profileKey))
 	}
 	if h := s.header(profileKey, "Authorization"); h != "Bearer tok" {
@@ -627,19 +627,34 @@ func TestAReconnectMakesTheNextRequestAskForTheNewAccount(t *testing.T) {
 	r := testReader(s, connOf("claude", "oauth", ""), "t")
 	r.Cache = cache.New(tests.NewCache(), cache.WithoutShared())
 	ctx := context.Background()
-	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != first {
+	if got := r.ClaudeAccountUUID(ctx, "c1", "a@x.test", "tok"); got != first {
 		t.Fatalf("uuid = %q", got)
 	}
 	s.bodies[profileKey] = `{"account":{"uuid":"` + second + `"}}`
-	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != first {
+	if got := r.ClaudeAccountUUID(ctx, "c1", "a@x.test", "tok"); got != first {
 		t.Fatalf("the cached uuid was not kept: %q", got)
 	}
-	// A reconnect writes a new token and nothing else: the lookup is keyed by it.
-	if got := r.ClaudeAccountUUID(ctx, "c1", "tok2"); got != second {
+	// A reconnect to another account writes its email; the lookup is keyed by it.
+	if got := r.ClaudeAccountUUID(ctx, "c1", "b@x.test", "tok2"); got != second {
 		t.Fatalf("a reconnect kept the old account: %q", got)
 	}
-	if got := r.ClaudeAccountUUID(ctx, "c1", "tok"); got != first {
-		t.Fatalf("the old token lost its own answer: %q", got)
+	if got := r.ClaudeAccountUUID(ctx, "c1", "a@x.test", "tok"); got != first {
+		t.Fatalf("the old account lost its own answer: %q", got)
+	}
+}
+
+func TestARenewedTokenKeepsTheKnownAccountWhenTheLookupFails(t *testing.T) {
+	const uuid = "0a1b2c3d-1111-4222-8333-444455556666"
+	s := newStub().on("api.anthropic.com", "/api/oauth/profile", `{"account":{"uuid":"`+uuid+`"}}`)
+	r := testReader(s, connOf("claude", "oauth", ""), "t")
+	r.Cache = cache.New(tests.NewCache(), cache.WithoutShared())
+	ctx := context.Background()
+	if got := r.ClaudeAccountUUID(ctx, "c1", "", "tok"); got != uuid {
+		t.Fatalf("uuid = %q", got)
+	}
+	s.status[profileKey] = http.StatusInternalServerError
+	if got := r.ClaudeAccountUUID(ctx, "c1", "", "renewed"); got != uuid {
+		t.Fatalf("a renewal made the account look new: %q", got)
 	}
 }
 
@@ -649,7 +664,7 @@ func TestAFailedClaudeAccountLookupIsNotRepeatedAtOnceAndAKnownUUIDSurvivesIt(t 
 	r.Cache = cache.New(tests.NewCache(), cache.WithoutShared())
 	ctx := context.Background()
 	for range 3 {
-		if got := r.ClaudeAccountUUID(ctx, "c9", "tok"); got != "" {
+		if got := r.ClaudeAccountUUID(ctx, "c9", "", "tok"); got != "" {
 			t.Fatalf("a failed lookup answered %q", got)
 		}
 	}
@@ -657,13 +672,13 @@ func TestAFailedClaudeAccountLookupIsNotRepeatedAtOnceAndAKnownUUIDSurvivesIt(t 
 		t.Fatalf("a failed lookup was repeated inside the retry window: %d calls", n)
 	}
 	for _, bad := range []string{"", "tok"} {
-		if got := r.ClaudeAccountUUID(ctx, bad, ""); got != "" {
+		if got := r.ClaudeAccountUUID(ctx, bad, "", ""); got != "" {
 			t.Fatalf("an empty id or token answered %q", got)
 		}
 	}
 	s.bodies[profileKey] = `{"account":{"uuid":"not-a-uuid"}}`
 	s.status[profileKey] = http.StatusOK
-	if got := r.ClaudeAccountUUID(ctx, "c8", "tok"); got != "" {
+	if got := r.ClaudeAccountUUID(ctx, "c8", "", "tok"); got != "" {
 		t.Fatalf("a malformed uuid was accepted: %q", got)
 	}
 }

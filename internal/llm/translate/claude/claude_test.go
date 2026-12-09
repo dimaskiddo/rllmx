@@ -752,3 +752,87 @@ func TestAMidConversationSystemTurnStaysASystemTurnOnlyWhereAnthropicTakesIt(t *
 		t.Errorf("a leading system turn is not mid-conversation: %s", got)
 	}
 }
+
+func toolTurn(sig string) *translate.Request {
+	return &translate.Request{
+		Model:    "m",
+		Thinking: translate.Thinking{Mode: "level", Level: "high"},
+		Messages: []translate.Message{
+			{Role: translate.RoleUser, Content: translate.TextPart("run it")},
+			{Role: translate.RoleAssistant, Reasoning: "hmm", ReasoningSignature: sig,
+				ToolCalls: []translate.ToolCall{{ID: "toolu_1", Name: "run", Arguments: "{}"}}},
+			{Role: translate.RoleTool, ToolCallID: "toolu_1", Content: translate.TextPart("done")},
+		},
+	}
+}
+
+// Anthropic needs the thinking block back inside a tool-use turn. A block it did
+// not sign is dropped, and its turn is then sent with thinking off, which the
+// API accepts, rather than with a block the router made up.
+func TestAToolTurnThatLostItsThinkingIsSentWithThinkingOff(t *testing.T) {
+	official := cctx()
+	official.Official = true
+	adaptive := cctx()
+	adaptive.Official = true
+	adaptive.Caps.ThinkingFormat = "claude-adaptive"
+
+	for name, c := range map[string]*translate.Ctx{"budget": official, "adaptive": adaptive} {
+		out, err := ClaudeCodec{}.WriteRequest(toolTurn("foreign"), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := gjson.GetBytes(out, "thinking.type").String(); got != "disabled" {
+			t.Errorf("%s: thinking.type = %q, want disabled: %s", name, got, out)
+		}
+		if gjson.GetBytes(out, "output_config.effort").Exists() || strings.Contains(string(out), `"type":"thinking"`) {
+			t.Errorf("%s: effort or a thinking block was sent: %s", name, out)
+		}
+		if !c.ThinkingOff {
+			t.Errorf("%s: the writer did not say it switched thinking off", name)
+		}
+	}
+
+	// A signature Anthropic could have issued keeps thinking on.
+	kept := cctx()
+	kept.Official = true
+	out, _ := ClaudeCodec{}.WriteRequest(toolTurn(b64([]byte{0x12, 0x01})), kept)
+	if gjson.GetBytes(out, "thinking.type").String() != "enabled" || kept.ThinkingOff {
+		t.Errorf("a signed tool turn lost thinking: %s", out)
+	}
+
+	// A gateway that only speaks the wire keeps its own rule, even for a block
+	// with no signature at all.
+	for name, sig := range map[string]string{"foreign": "foreign", "unsigned": ""} {
+		gw := cctx()
+		if out, _ = (ClaudeCodec{}).WriteRequest(toolTurn(sig), gw); gjson.GetBytes(out, "thinking.type").String() != "enabled" || gw.ThinkingOff {
+			t.Errorf("%s: a gateway had thinking turned off: %s", name, out)
+		}
+	}
+
+	// A turn with no tool use needs no thinking block, so thinking stays on.
+	plain := toolTurn("foreign")
+	plain.Messages[1] = translate.Message{Role: translate.RoleAssistant, Reasoning: "hmm", ReasoningSignature: "foreign", Content: translate.TextPart("a")}
+	plain.Messages = append(plain.Messages[:2], translate.Message{Role: translate.RoleUser, Content: translate.TextPart("more")})
+	keep := cctx()
+	keep.Official = true
+	if out, _ = (ClaudeCodec{}).WriteRequest(plain, keep); gjson.GetBytes(out, "thinking.type").String() != "enabled" || keep.ThinkingOff {
+		t.Errorf("a turn without a tool call lost thinking: %s", out)
+	}
+}
+
+// A tool turn that kept one of its thinking blocks still starts with a signed
+// one, which is all Anthropic asks, so thinking stays on.
+func TestAToolTurnThatKeptAThinkingBlockKeepsThinkingOn(t *testing.T) {
+	blocks := []claudeBlock{
+		{Type: "thinking", Thinking: "a", Signature: b64([]byte{0x12, 0x01})},
+		{Type: "thinking", Thinking: "b", Signature: "foreign"},
+		{Type: "tool_use", ID: "toolu_1", Name: "run"},
+	}
+	_, lost := repairClaudeHistory([]claudeMessage{
+		{Role: "user", Content: []claudeBlock{{Type: "text", Text: "go"}}},
+		{Role: "assistant", Content: blocks},
+	}, true)
+	if lost {
+		t.Error("a turn that still holds a signed thinking block was reported as having lost its thinking")
+	}
+}

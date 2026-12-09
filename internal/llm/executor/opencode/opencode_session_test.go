@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// opencodeTimeBits is the width of the time field the upstream decodes.
+const opencodeTimeBits = 1 << 36
+
 var opencodeSessionForm = regexp.MustCompile(`^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$`)
 
 // sessionTime decodes the twelve hex digits after "ses_" back to the field the
@@ -60,9 +63,21 @@ func TestARejectedSessionIsForgotten(t *testing.T) {
 	var m sessionMemo
 	now := time.UnixMilli(1_700_000_000_000)
 	first := m.get("c1", now)
-	m.forget("c1")
+	m.forget("c1", first)
 	if m.get("c1", now) == first {
 		t.Fatal("the refused id came back")
+	}
+}
+
+func TestALateRefusalKeepsTheNewerSession(t *testing.T) {
+	var m sessionMemo
+	now := time.UnixMilli(1_700_000_000_000)
+	old := m.get("c1", now)
+	m.forget("c1", old)
+	fresh := m.get("c1", now)
+	m.forget("c1", old)
+	if m.get("c1", now) != fresh {
+		t.Fatal("a refusal of an older id removed the newer one")
 	}
 }
 

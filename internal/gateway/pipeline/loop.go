@@ -96,6 +96,7 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 	var last *accountFail
 	sawExpired := false
 	tried := 0
+	hurt := false
 	noAuth := c.noAuthConn()
 	for {
 		sel, out, fail, ok := c.nextAccount(ctx, noAuth, exclude, last, sawExpired)
@@ -135,9 +136,11 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 		if f.noReport {
 			// Not this account's fault, and not another account's fix: pass over it
 			// without a stored lock and try the next. An endpoint that cannot be
-			// reached is still the provider's trouble, so its breaker hears of it.
-			if f.class == "network" && c.p.d.Health != nil {
+			// reached is still the provider's trouble, so its breaker hears of it
+			// once for the request, however many accounts met it.
+			if f.class == "network" && !f.mint && !hurt && c.p.d.Health != nil {
 				c.p.d.Health.Record(c.dest.provider, false, 0)
+				hurt = true
 			}
 			exclude[sel.Conn.ID] = true
 			last = f

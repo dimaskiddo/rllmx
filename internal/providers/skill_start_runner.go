@@ -7,6 +7,7 @@ import (
 
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
 	"github.com/dimaskiddo/rllmx/internal/platform/redactor"
+	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
 // skillStartRunner runs the skills start pass once, when the stores are open:
@@ -39,35 +40,42 @@ func (r *skillStartRunner) Run() error {
 	if store == nil || r.reg == nil {
 		return nil
 	}
+	r.pass(store)
+	return nil
+}
+
+// pass seeds and prunes under the skills write lock, so a Studio write that
+// lands during the start cannot be half-read.
+func (r *skillStartRunner) pass(store *repository.Store) {
+	r.reg.Lock()
+	defer r.reg.Unlock()
 	seeded, err := skill.SeedDefaults(r.ctx, r.reg, store)
 	if err != nil {
-		if r.log == nil {
-			return nil
+		if r.log != nil {
+			r.log.Warnf("skills: enabling a default-on skill failed: %v", err)
 		}
-		r.log.Warnf("skills: enabling a default-on skill failed: %v", err)
 	} else if len(seeded) > 0 && r.log != nil {
 		r.log.Infof("skills: enabled by default: %s", strings.Join(seeded, ", "))
 	}
 	removed, err := skill.Prune(r.ctx, r.reg, store)
 	if err != nil {
 		if r.log == nil {
-			return nil
+			return
 		}
 		if errors.Is(err, skill.ErrSkillsMissing) {
 			r.log.Warnf("skills: settings cleanup skipped, the skills folder is missing: %v", err)
-			return nil
+			return
 		}
 		if errors.Is(err, skill.ErrSkillsUnreadable) {
 			r.log.Warnf("skills: settings cleanup skipped while a skill folder does not load: %s", strings.Join(r.reg.Problems(), "; "))
-			return nil
+			return
 		}
 		r.log.Warnf("skills: removing the settings of removed skills failed: %v", err)
-		return nil
+		return
 	}
 	if len(removed) > 0 && r.log != nil {
 		r.log.Infof("skills: removed the settings of skills no longer installed: %s", strings.Join(removed, ", "))
 	}
-	return nil
 }
 
 func (r *skillStartRunner) Shutdown() error {

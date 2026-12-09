@@ -49,15 +49,21 @@ func (c *call) checkLosses(ctx context.Context, d destination) (Output, bool) {
 	return c.fail(http.StatusBadRequest, "invalid_request", msg), false
 }
 
-// droppedNote is the route line's account of what was left out, naming kinds
-// and never content. A Claude destination keeps only a thinking block Anthropic
-// signed, so reasoning that crossed from another wire is always left out and no
-// client can act on it; naming it on every turn is noise.
-func (c *call) droppedNote() string {
-	losses := c.dropped
-	if c.dest.format == translate.FormatClaude {
-		losses = slices.DeleteFunc(slices.Clone(losses), func(l translate.Loss) bool { return l == translate.LossReasoning })
+// reported is what the route line and the span say was left out. A Claude
+// destination keeps only a thinking block Anthropic signed, so reasoning that
+// crossed from another wire is always left out and no client can act on it;
+// naming it on every turn is noise.
+func (c *call) reported() []translate.Loss {
+	if c.dest.format != translate.FormatClaude {
+		return c.dropped
 	}
+	return slices.DeleteFunc(slices.Clone(c.dropped), func(l translate.Loss) bool { return l == translate.LossReasoning })
+}
+
+// droppedNote is the route line's account of what was left out, naming kinds
+// and never content.
+func (c *call) droppedNote() string {
+	losses := c.reported()
 	if len(losses) == 0 {
 		return ""
 	}

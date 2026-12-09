@@ -61,7 +61,7 @@ type Recoverer interface {
 // ClaudeAccounts answers the uuid the provider reports for a Claude login, or ""
 // when it has not said.
 type ClaudeAccounts interface {
-	ClaudeAccountUUID(ctx context.Context, connID, token string) string
+	ClaudeAccountUUID(ctx context.Context, connID, email, token string) string
 }
 
 // Quota is the Antigravity quota gate. Skip reads memory only; Refused is asked

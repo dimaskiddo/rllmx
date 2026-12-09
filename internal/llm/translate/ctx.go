@@ -36,6 +36,9 @@ type Ctx struct {
 	// Official reports that the destination is the provider's own API, which
 	// verifies a thinking signature; a gateway that only speaks its wire does not.
 	Official bool
+	// ThinkingOff is set by a writer that sent the request with thinking off
+	// because a tool turn of the history lost its thinking block.
+	ThinkingOff bool
 	// Thinking is the request's thinking decision after the name suffix, the
 	// client's own fields and the model's defaults were weighed.
 	Thinking Thinking

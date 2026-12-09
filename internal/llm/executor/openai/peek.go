@@ -68,7 +68,7 @@ func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration,
 		if output {
 			return 0, false, true
 		}
-		// Every frame boundary that ends in this read is one held handshake frame.
+		// A held handshake frame ends at each boundary: LF or CRLF.
 		if n := frameEnds(seen, prev); n > 0 {
 			frames += n
 			if eager || frames >= maxBootstrapFrames {

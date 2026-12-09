@@ -486,3 +486,12 @@ func TestALongContextRequestBillsItsHourWritesAtTwiceTheTierInput(t *testing.T) 
 		t.Fatalf("cost %v, want %v", cost, want)
 	}
 }
+
+func TestAFreeTaggedModelTakesNoWildcardPrice(t *testing.T) {
+	if r, ok := table(t).Lookup("openrouter", "claude-x:free"); ok {
+		t.Fatalf("a free variant was priced like its paid sibling: %+v", r)
+	}
+	if _, ok := table(t).Lookup("openrouter", "claude-x"); !ok {
+		t.Fatal("the paid model lost its wildcard price")
+	}
+}

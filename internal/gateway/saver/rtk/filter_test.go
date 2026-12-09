@@ -312,3 +312,25 @@ func TestTheDetectWindowIsCutOnARuneBoundary(t *testing.T) {
 		t.Fatal("the compressed block is not valid UTF-8")
 	}
 }
+
+func TestALonePassingRowKeepsItsNameBesideACollapsedRun(t *testing.T) {
+	in := "running 6 tests\ntest a ... ok\ntest b ... ok\ntest c ... ok\ntest d ... FAILED\ntest e ... ok\ntest f ... FAILED\n\nfailures:\n    d\n    f\ntest result: FAILED. 4 passed; 2 failed; 0 ignored"
+	got := cargoTest(in)
+	if !strings.Contains(got, "... 3 passing tests dropped") || !strings.Contains(got, "test e ... ok") {
+		t.Errorf("the run was not counted or the lone row lost its name:\n%s", got)
+	}
+}
+
+func TestAFailingMavenRunWithModernRowsIsDetectedAndCollapsed(t *testing.T) {
+	// Long enough that the per-class rows have left the tail window, so only
+	// the failing aggregate is there to be found.
+	in := "[INFO] Running com.x.A\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.1 s -- in com.x.A\n" +
+		strings.Repeat("[ERROR] com.x.A.t -- Time elapsed: 0.2 s <<< FAILURE!\n", 30) +
+		"[ERROR] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0\n[INFO] BUILD FAILURE\n"
+	if f := detect(in); f == nil || f.name != "maven-test" {
+		t.Fatalf("detected %v", f)
+	}
+	if got := mavenTest(in); strings.Contains(got, "-- in com.x.A") {
+		t.Errorf("modern pass rows stayed:\n%s", got)
+	}
+}

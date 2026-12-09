@@ -118,7 +118,7 @@ func (o *OpenCodeFree) send(ctx context.Context, d executor.Executor, req execut
 			body, overloaded := peekBody(resp.Body, openCodeBodyPeek)
 			resp.Body = body
 			if !overloaded {
-				o.sessions.forget(seed)
+				o.sessions.forget(seed, req.Auth.Headers["x-session-id"])
 				return resp, nil
 			}
 			if try >= openCodeOverloadTries {
@@ -129,7 +129,7 @@ func (o *OpenCodeFree) send(ctx context.Context, d executor.Executor, req execut
 				return executor.Response{}, err
 			}
 		case http.StatusForbidden:
-			o.sessions.forget(seed)
+			o.sessions.forget(seed, req.Auth.Headers["x-session-id"])
 			return resp, nil
 		default:
 			return resp, nil

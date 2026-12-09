@@ -934,6 +934,9 @@ func TestTheSkillsCardStackKeepsItsGap(t *testing.T) {
 	if !strings.Contains(css, ".rl-skill-settings {") {
 		t.Error("a skill's settings have no spacing rule of their own")
 	}
+	if !strings.Contains(css, ".rl-skill-settings .rl-switch") {
+		t.Error("a skill's settings stack the grid gap on the children's own margins")
+	}
 }
 
 // A rule is a titled block with a labelled field for each part, and only the

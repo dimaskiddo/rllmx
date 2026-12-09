@@ -260,3 +260,39 @@ func TestAKeyOnAMintingProviderIsSentAsItIs(t *testing.T) {
 		t.Fatalf("minter used for a key: %d %d %q", m.token, m.renews, auth(r.up.Calls()[0]))
 	}
 }
+
+func (r *rig) failedBreaks() int {
+	n := 0
+	for _, rec := range r.hlt.all() {
+		if !rec.ok {
+			n++
+		}
+	}
+	return n
+}
+
+func TestATokenServiceOutageNeverReachesTheProvidersBreaker(t *testing.T) {
+	r := newRig(t)
+	r.p.d.Minter = &fakeMinter{err: &oauth.Error{Class: oauth.ClassTransport}}
+	r.copilot("a@x.test")
+	r.copilot("b@x.test")
+	r.run("/v1/chat/completions", copilotChat)
+	if n := r.failedBreaks(); n != 0 {
+		t.Fatalf("a token outage reached the breaker %d times: %+v", n, r.hlt.all())
+	}
+}
+
+func TestAnUnreachableEndpointReachesTheBreakerOncePerRequest(t *testing.T) {
+	const drops = 5
+	steps := make([]tests.Reply, 0, 2*drops)
+	for range 2 * drops {
+		steps = append(steps, tests.Reply{Abort: true})
+	}
+	r := newRig(t, steps...)
+	r.token("sub", "a@x.test", oauthToken+"-1", "")
+	r.token("sub", "b@x.test", oauthToken+"-2", "")
+	r.do2(subBody)
+	if n := r.failedBreaks(); n != 1 {
+		t.Fatalf("two unreachable accounts reached the breaker %d times, want once: %+v", n, r.hlt.all())
+	}
+}
