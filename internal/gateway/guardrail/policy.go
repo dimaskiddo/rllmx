@@ -28,6 +28,9 @@ const (
 	Mask Action = "mask"
 	// Block refuses the request.
 	Block Action = "block"
+	// Custom is a mode that leaves each detector its own action. It is never a
+	// rule action.
+	Custom Action = "custom"
 )
 
 // Limits on what an admin can save.
@@ -93,9 +96,9 @@ type Policy struct {
 	enforcing bool
 }
 
-// Parse validates and compiles a guardrails document. Empty input is a policy
-// that is off. It is the one validator: the settings write and the request path
-// both call it, so a saved document always compiles.
+// Parse validates and compiles a guardrails document. Empty input, or a document
+// with no mode, is a policy that detects. It is the one validator: the settings
+// write and the request path both call it, so a saved document always compiles.
 func Parse(raw []byte) (*Policy, error) {
 	if len(raw) > MaxRaw {
 		return nil, fmt.Errorf("the guardrail settings are over %d KiB", MaxRaw>>10)
@@ -108,13 +111,13 @@ func Parse(raw []byte) (*Policy, error) {
 			return nil, errors.New("the guardrail settings are not valid")
 		}
 	}
-	p := &Policy{mode: Off}
+	p := &Policy{mode: Detect}
 	switch c.Mode {
-	case "", string(Off):
-	case string(Detect), string(Redact), string(Mask), string(Block):
+	case "":
+	case string(Off), string(Detect), string(Redact), string(Mask), string(Block), string(Custom):
 		p.mode = Action(c.Mode)
 	default:
-		return nil, errors.New("mode must be off, detect, redact, mask or block")
+		return nil, errors.New("mode must be off, detect, redact, mask, block or custom")
 	}
 	known := map[string]bool{}
 	for _, s := range builtins {
@@ -133,7 +136,7 @@ func Parse(raw []byte) (*Policy, error) {
 		if (d.Enabled == nil && s.off) || (d.Enabled != nil && !*d.Enabled) {
 			continue
 		}
-		p.rules = append(p.rules, s.compile(p.actionFor(d.Action)))
+		p.rules = append(p.rules, s.compile(p.detectorAction(s, d.Action)))
 	}
 	if err := p.addCustom(c.Rules); err != nil {
 		return nil, err
@@ -146,11 +149,25 @@ func Parse(raw []byte) (*Policy, error) {
 	return p, nil
 }
 
+// detectorAction is what a built-in detector does: its own action under the
+// custom mode or when it keeps one, else the mode's, so a fixed mode cannot be
+// undone by a stored per-detector choice.
+func (p *Policy) detectorAction(s spec, own string) Action {
+	if p.mode == Custom || s.own {
+		if own != "" {
+			return Action(own)
+		}
+		return Detect
+	}
+	return p.mode
+}
+
+// actionFor is what a custom rule does: its own action, else the mode's.
 func (p *Policy) actionFor(own string) Action {
 	if own != "" {
 		return Action(own)
 	}
-	if p.mode == Off {
+	if p.mode == Off || p.mode == Custom {
 		return Detect
 	}
 	return p.mode

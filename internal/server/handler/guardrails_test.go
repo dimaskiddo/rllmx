@@ -29,7 +29,7 @@ func guardrailRig(t *testing.T) *mgmtRig {
 func TestTheGuardrailSettingIsValidatedByTheGuardrailPackageAndStoredOnlyWhenItCompiles(t *testing.T) {
 	m := guardrailRig(t)
 	code, out, _ := m.call(http.MethodGet, "/api/settings", "", true)
-	if code != 200 || gjson.Parse(guardJSON(out["guardrails"])).Get("mode").String() != "off" {
+	if code != 200 || gjson.Parse(guardJSON(out["guardrails"])).Get("mode").String() != "detect" {
 		t.Fatalf("default: %d %v", code, out["guardrails"])
 	}
 	good := `{"guardrails":{"mode":"mask","detectors":{"email":{"action":"redact"},"ipv4":{"enabled":true}},"rules":[{"name":"acme","kind":"regex","pattern":"ACME-[0-9]{4}","action":"block"}]}}`
@@ -62,31 +62,40 @@ func TestTheGuardrailSettingIsValidatedByTheGuardrailPackageAndStoredOnlyWhenItC
 	}
 }
 
-func TestTheDryRunReportsFindingsAndNeverEchoesAMatch(t *testing.T) {
+func TestTheDryRunAnswersWhatTheModeWouldSend(t *testing.T) {
 	m := guardrailRig(t)
 	secret := "ghp_" + strings.Repeat("a1", 20)
-	body := `{"text":"token ` + secret + ` mail jane@example.com ok","config":{"mode":"redact"}}`
-	code, out, raw := m.call(http.MethodPost, "/api/guardrails/test", body, true)
-	if code != 200 {
-		t.Fatalf("%d %s", code, raw)
+	mail := "user" + "@" + "mail.example.com"
+	sample := "token " + secret + " mail " + mail + " ok"
+	tests := []struct {
+		mode    string
+		want    string
+		hits    int64
+		blocked bool
+	}{
+		{"redact", "token [REDACTED:GITHUB_TOKEN] mail [REDACTED:EMAIL] ok", 2, false},
+		{"detect", sample, 2, false},
+		{"mask", "token <<RLLMX_SECRET_1>> mail <<RLLMX_SECRET_2>> ok", 2, false},
+		{"block", sample, 2, true},
+		{"off", sample, 0, false},
 	}
-	if strings.Contains(raw, secret) || strings.Contains(raw, "jane@example.com") {
-		t.Fatalf("the dry run echoed a match: %s", raw)
-	}
-	if got := out["output"]; got != "token [REDACTED:GITHUB_TOKEN] mail [REDACTED:EMAIL] ok" {
-		t.Errorf("output = %v", got)
-	}
-	if n := gjson.Get(raw, "findings.#").Int(); n != 2 {
-		t.Errorf("findings: %s", raw)
-	}
-	// Detect shows what would be matched without changing a value, and still hides it.
-	_, _, raw = m.call(http.MethodPost, "/api/guardrails/test", `{"text":"mail jane@example.com","config":{"mode":"detect"}}`, true)
-	if strings.Contains(raw, "jane@example.com") || gjson.Get(raw, "findings.0.rule").String() != "email" {
-		t.Errorf("detect: %s", raw)
-	}
-	_, _, raw = m.call(http.MethodPost, "/api/guardrails/test", `{"text":"mail jane@example.com","config":{"mode":"block"}}`, true)
-	if gjson.Get(raw, "blocked").Bool() != true || strings.Contains(raw, "jane@example.com") {
-		t.Errorf("block: %s", raw)
+	for _, tt := range tests {
+		t.Run(tt.mode, func(t *testing.T) {
+			body := `{"text":"` + sample + `","config":{"mode":"` + tt.mode + `"}}`
+			code, out, raw := m.call(http.MethodPost, "/api/guardrails/test", body, true)
+			if code != 200 {
+				t.Fatalf("%d %s", code, raw)
+			}
+			if got := out["output"]; got != tt.want {
+				t.Errorf("output = %v, want %q", got, tt.want)
+			}
+			if n := gjson.Get(raw, "findings.#").Int(); n != tt.hits {
+				t.Errorf("findings = %d: %s", n, raw)
+			}
+			if got := gjson.Get(raw, "blocked").Bool(); got != tt.blocked {
+				t.Errorf("blocked = %v", got)
+			}
+		})
 	}
 }
 
@@ -115,6 +124,12 @@ func TestTheDetectorListNamesTheBuiltInsAndTheOperatorsExemptions(t *testing.T) 
 	}
 	if gjson.Get(raw, `detectors.#(id=="ipv4").defaultOn`).Bool() {
 		t.Error("ipv4 is on by default")
+	}
+	for _, d := range gjson.Get(raw, "detectors").Array() {
+		id := d.Get("id").String()
+		if own := d.Get("ownAction").Bool(); own != (id == "ipv4" || id == "ipv6") {
+			t.Errorf("%s ownAction = %v", id, own)
+		}
 	}
 }
 

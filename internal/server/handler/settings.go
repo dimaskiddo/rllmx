@@ -270,7 +270,7 @@ func (h *Settings) view(d document.Doc) settingsView {
 		AutoSwitchRules:              rawArray(d, "autoSwitchRules", "[]"),
 		CapacityAdapter:              rawObject(d, "capacityAdapter", "{}"),
 		ResponseCache:                rawObject(d, "responseCache", "{}"),
-		Guardrails:                   rawObject(d, "guardrails", `{"mode":"off"}`),
+		Guardrails:                   rawObject(d, "guardrails", `{"mode":"detect"}`),
 		ClaudeAutoPing:               rawPing(d, "claudeAutoPing"),
 		CodexAutoPing:                rawPing(d, "codexAutoPing"),
 		RTKEnabled:                   d.Bool("rtkEnabled", true),

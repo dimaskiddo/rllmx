@@ -32,10 +32,11 @@ func (g *Guardrails) Detectors(c *gin.Context) {
 		ID        string `json:"id"`
 		Category  string `json:"category"`
 		DefaultOn bool   `json:"defaultOn"`
+		OwnAction bool   `json:"ownAction"`
 	}
 	list := make([]detector, 0, 32)
 	for _, d := range guardrail.DetectorIDs() {
-		list = append(list, detector{ID: d.ID, Category: d.Category, DefaultOn: d.DefaultOn})
+		list = append(list, detector{ID: d.ID, Category: d.Category, DefaultOn: d.DefaultOn, OwnAction: d.OwnAction})
 	}
 	nets := make([]string, 0, len(g.Allow.Nets))
 	for _, n := range g.Allow.Nets {

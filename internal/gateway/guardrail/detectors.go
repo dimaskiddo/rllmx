@@ -20,7 +20,10 @@ type spec struct {
 	digits   bool
 	// off marks a detector that is enabled only when the admin turns it on,
 	// because its matches are too common in ordinary text.
-	off   bool
+	off bool
+	// own marks a detector that keeps its own action under a fixed mode, because
+	// rewriting or refusing it breaks too much ordinary text.
+	own   bool
 	check func(string) bool
 }
 
@@ -84,10 +87,10 @@ func piiSpecs() []spec {
 		{id: "phone", category: CategoryPII, digits: true,
 			re:    regexp.MustCompile(`\+\d[\d\s().-]{6,18}\d|\(\d{3}\)\s?\d{3}[\s.-]\d{4}|\b\d{3}[\s.-]\d{3}[\s.-]\d{4}\b|\b0\d{1,3}[\s.-]?\d{3,4}[\s.-]?\d{3,5}\b`),
 			check: validPhone},
-		{id: "ipv4", category: CategoryPII, digits: true, off: true,
+		{id: "ipv4", category: CategoryPII, digits: true, off: true, own: true,
 			re:    regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`),
 			check: validIP},
-		{id: "ipv6", category: CategoryPII, off: true, need: []string{":"},
+		{id: "ipv6", category: CategoryPII, off: true, own: true, need: []string{":"},
 			re:    regexp.MustCompile(`(?i)\b(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}\b|\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b`),
 			check: validIP},
 	}
@@ -98,7 +101,7 @@ func piiSpecs() []spec {
 func DetectorIDs() []DetectorInfo {
 	out := make([]DetectorInfo, len(builtins))
 	for i, s := range builtins {
-		out[i] = DetectorInfo{ID: s.id, Category: s.category, DefaultOn: !s.off}
+		out[i] = DetectorInfo{ID: s.id, Category: s.category, DefaultOn: !s.off, OwnAction: s.own}
 	}
 	return out
 }
@@ -108,6 +111,8 @@ type DetectorInfo struct {
 	ID        string
 	Category  string
 	DefaultOn bool
+	// OwnAction is true when the detector keeps its own action under a fixed mode.
+	OwnAction bool
 }
 
 func hasDigit(s string) bool { return strings.ContainsAny(s, "0123456789") }

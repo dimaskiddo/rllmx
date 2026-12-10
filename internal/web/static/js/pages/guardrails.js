@@ -1,13 +1,19 @@
 // Guardrails: what is checked in outbound prompts and what happens to a match.
-// The page edits one document, the guardrails setting, and saves it whole; the
-// server validates it with the same code the request path compiles it with.
+// The page edits one document, the guardrails setting, and the server validates
+// it with the same code the request path compiles it with. The mode and the
+// detectors save as they change; the custom rules save with their own button,
+// so a half-written rule is never stored by a toggle.
 import { api, patchSettings } from "/static/js/ui/api.js";
+import { ask } from "/static/js/ui/dialog.js";
 import { t } from "/static/js/ui/i18n.js";
 import { toast } from "/static/js/ui/toast.js";
 import { formatMethods } from "/static/js/ui/format.js";
 import { fieldMethods } from "/static/js/ui/fields.js";
 
-const modes = ["off", "detect", "redact", "mask", "block"];
+const modes = ["off", "detect", "redact", "mask", "block", "custom"];
+// fixedModes are the modes whose action every detector follows, except the ones
+// the server marks as keeping their own.
+const fixedModes = ["redact", "mask", "block"];
 // maxRules mirrors the server's cap so the add button stops there.
 const maxRules = 32;
 
@@ -17,6 +23,7 @@ function detectorRow(info, saved) {
     id: info.id,
     category: info.category,
     defaultOn: info.defaultOn === true,
+    ownAction: info.ownAction === true,
     enabled: own.enabled === undefined ? info.defaultOn : own.enabled === true,
     action: own.action || "",
   };
@@ -36,10 +43,12 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
   loading: true,
   busy: false,
   error: "",
-  mode: "off",
+  mode: "detect",
   modes,
   detectors: [],
   rules: [],
+  savedRules: [],
+  queue: Promise.resolve(),
   maxRules,
   allow: { providers: [], models: [], hosts: [], nets: [] },
   sample: "",
@@ -50,15 +59,20 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
     this.load();
   },
 
-  async load() {
-    this.loading = true;
+  // load reads the page's state. keepRules leaves the rules being edited alone,
+  // for a reload that follows a refused autosave.
+  async load(keepRules) {
+    this.loading = !keepRules;
     this.error = "";
     try {
       const [view, info] = await Promise.all([api("/api/settings"), api("/api/guardrails")]);
       const doc = view.guardrails || {};
-      this.mode = modes.indexOf(doc.mode) >= 0 ? doc.mode : "off";
+      this.mode = modes.indexOf(doc.mode) >= 0 ? doc.mode : "detect";
       this.detectors = (info.detectors || []).map((d) => detectorRow(d, doc.detectors));
-      this.rules = (doc.rules || []).map(ruleRow);
+      this.savedRules = (doc.rules || []).map(ruleRow);
+      if (!keepRules) {
+        this.rules = this.savedRules.map(ruleRow);
+      }
       this.allow = info.allow || this.allow;
     } catch (err) {
       this.error = err.message;
@@ -78,8 +92,44 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
     return [].concat(a.providers || [], a.models || [], a.hosts || [], a.nets || []);
   },
 
-  get enforcing() {
-    return this.mode === "redact" || this.mode === "mask" || this.mode === "block";
+  // rulesDirty is true while the rules differ from what the server holds.
+  get rulesDirty() {
+    return JSON.stringify(this.rules) !== JSON.stringify(this.savedRules);
+  },
+
+  // actionEditable is true when a detector's own action counts: under the custom
+  // mode, or for a detector the server says keeps its own.
+  actionEditable(d) {
+    return this.mode === "custom" || d.ownAction;
+  },
+
+  // actionOf is the action the request path will apply to a detector, so the
+  // page never shows one that the server ignores.
+  actionOf(d) {
+    if (this.actionEditable(d)) {
+      return d.action || "detect";
+    }
+    return fixedModes.indexOf(this.mode) >= 0 ? this.mode : "detect";
+  },
+
+  // setMode saves the mode the moment it is picked. Block refuses requests, so
+  // it asks first, since no Save button stands between a click and a refusal.
+  async setMode(event) {
+    const mode = event.target.value;
+    if (mode === this.mode) {
+      return;
+    }
+    const before = this.mode;
+    this.mode = mode;
+    if (mode === "block") {
+      const yes = await ask({ title: t("guardrails.blockTitle"), message: t("guardrails.blockBody"), danger: true, confirm: t("guardrails.blockConfirm") });
+      if (!yes) {
+        this.mode = before;
+        event.target.value = before;
+        return;
+      }
+    }
+    await this.autosave();
   },
 
   // A detector is found by id: the page lists the secrets and the personal data
@@ -90,6 +140,7 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
 
   setDetectorEnabled(id, event) {
     this.detector(id).enabled = event.target.checked;
+    return this.autosave();
   },
 
   setRuleEnabled(index, event) {
@@ -98,6 +149,7 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
 
   setDetectorAction(id, event) {
     this.detector(id).action = event.target.value;
+    return this.autosave();
   },
 
   setRule(index, field, event) {
@@ -113,8 +165,9 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
   },
 
   // document builds what the server stores. A detector left at its default is
-  // not written, so a later change to a default reaches it.
-  document() {
+  // not written, so a later change to a default reaches it. Its own action is
+  // kept in every mode, so going back to the custom mode finds it again.
+  document(rules) {
     const detectors = {};
     for (const d of this.detectors) {
       const info = {};
@@ -128,7 +181,7 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
         detectors[d.id] = info;
       }
     }
-    const rules = this.rules.map((r) => {
+    const list = rules.map((r) => {
       const out = { name: r.name.trim(), kind: r.kind, pattern: r.pattern };
       if (r.action) {
         out.action = r.action;
@@ -138,16 +191,33 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
       }
       return out;
     });
-    return { mode: this.mode, detectors, rules };
+    return { mode: this.mode, detectors, rules: list };
   },
 
-  async save() {
+  // autosave stores the mode and the detectors with the rules the server already
+  // holds. Saves run one after another so quick changes arrive in order; a
+  // refused one reads the page again, so no control keeps a value that was not
+  // stored.
+  autosave() {
+    this.result = null;
+    this.queue = this.queue.then(async () => {
+      try {
+        await patchSettings({ guardrails: this.document(this.savedRules) });
+      } catch (err) {
+        toast().error(err.message);
+        await this.load(true);
+      }
+    });
+    return this.queue;
+  },
+
+  async saveRules() {
     this.busy = true;
     this.error = "";
     try {
-      await patchSettings({ guardrails: this.document() });
+      await patchSettings({ guardrails: this.document(this.rules) });
+      this.savedRules = this.rules.map(ruleRow);
       toast().success(t("guardrails.saved"));
-      await this.load();
     } catch (err) {
       this.error = err.message;
     } finally {
@@ -161,7 +231,7 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
     this.error = "";
     this.result = null;
     try {
-      const out = await api("/api/guardrails/test", { method: "POST", body: { text: this.sample, config: this.document() } });
+      const out = await api("/api/guardrails/test", { method: "POST", body: { text: this.sample, config: this.document(this.rules) } });
       this.result = out;
     } catch (err) {
       this.error = err.message;

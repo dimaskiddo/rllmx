@@ -92,6 +92,14 @@ func TestEveryBuiltInDetectorFindsItsShapeAndSkipsLookalikes(t *testing.T) {
 	}
 }
 
+func TestTheDryRunOfAnOffPolicyFindsNothing(t *testing.T) {
+	in := "mail user@mail.example.com"
+	out, f, err := Text(in, policy(t, `{"mode":"off"}`))
+	if err != nil || out != in || len(f) != 0 {
+		t.Errorf("%q %v %v", out, f, err)
+	}
+}
+
 func TestPrivateAddressesAreOffUntilEnabled(t *testing.T) {
 	_, f, _ := Text("host 203.0.113.9", policy(t, `{"mode":"redact"}`))
 	if len(f) != 0 {
@@ -168,7 +176,7 @@ func TestRedactMaskAndBlockActOnTheHubRequest(t *testing.T) {
 		}
 	})
 	t.Run("off finds nothing", func(t *testing.T) {
-		f, err := Scan(build(), policy(t, `{}`))
+		f, err := Scan(build(), policy(t, `{"mode":"off"}`))
 		if err != nil || f != nil {
 			t.Errorf("%v %v", f, err)
 		}
@@ -229,7 +237,7 @@ func TestOverlappingMatchesTakeTheLongerOne(t *testing.T) {
 }
 
 func TestADetectorActionOverridesTheModeAndCanBeSwitchedOff(t *testing.T) {
-	p := policy(t, `{"mode":"redact","detectors":{"email":{"action":"block"},"phone":{"enabled":false}}}`)
+	p := policy(t, `{"mode":"custom","detectors":{"email":{"action":"block"},"phone":{"enabled":false}}}`)
 	_, f, _ := Text("a@b.co +62 812-3456-7890", p)
 	if len(f) != 1 || f[0].Rule != "email" || f[0].Action != Block {
 		t.Errorf("%v", f)
@@ -284,8 +292,51 @@ func TestParseRefusesWhatItCannotRunSafely(t *testing.T) {
 			}
 		})
 	}
-	if p, err := Parse(nil); err != nil || p.Active() {
-		t.Errorf("empty: %v %v", p, err)
+}
+
+func TestAMissingModeDetectsAndOffStaysOff(t *testing.T) {
+	for _, doc := range []string{"", `{}`, `{"rules":[]}`} {
+		p, err := Parse([]byte(doc))
+		if err != nil || !p.Active() || p.Mode() != Detect || p.Enforcing() {
+			t.Errorf("%q: active=%v mode=%s enforcing=%v err=%v", doc, p.Active(), p.Mode(), p.Enforcing(), err)
+		}
+	}
+	if p := policy(t, `{"mode":"off"}`); p.Active() {
+		t.Error("an explicit off scans")
+	}
+}
+
+func actionOf(t *testing.T, p *Policy, id string) Action {
+	t.Helper()
+	for _, r := range p.rules {
+		if r.id == id {
+			return r.action
+		}
+	}
+	t.Fatalf("no rule %s", id)
+	return ""
+}
+
+func TestAFixedModeSetsEveryDetectorButTheAddresses(t *testing.T) {
+	p := policy(t, `{"mode":"redact","detectors":{"email":{"action":"block"},"ipv4":{"enabled":true}}}`)
+	if got := actionOf(t, p, "email"); got != Redact {
+		t.Errorf("email = %s, want the mode's redact", got)
+	}
+	if got := actionOf(t, p, "ipv4"); got != Detect {
+		t.Errorf("ipv4 = %s, want detect", got)
+	}
+	p = policy(t, `{"mode":"redact","detectors":{"ipv4":{"enabled":true,"action":"block"}}}`)
+	if got := actionOf(t, p, "ipv4"); got != Block {
+		t.Errorf("ipv4 = %s, want its own block", got)
+	}
+}
+
+func TestCustomModeTakesEachOwnActionAndDetectsByDefault(t *testing.T) {
+	p := policy(t, `{"mode":"custom","detectors":{"email":{"action":"block"}},"rules":[{"name":"acme","kind":"keyword","pattern":"acme"}]}`)
+	for id, want := range map[string]Action{"email": Block, "phone": Detect, "github_token": Detect, "acme": Detect} {
+		if got := actionOf(t, p, id); got != want {
+			t.Errorf("%s = %s, want %s", id, got, want)
+		}
 	}
 }
 
@@ -316,7 +367,7 @@ func FuzzGuardrailScan(f *testing.F) {
 	for _, s := range []string{"", "a@b.co", "4111 1111 1111 1111", "ghp_" + strings.Repeat("a", 36), "-----BEGIN PRIVATE KEY-----", "postgres://u:p@h/", `{"k":"\u0000"}`, "<<RLLMX_SECRET_1>>"} {
 		f.Add(s)
 	}
-	p, err := Parse([]byte(`{"mode":"mask","detectors":{"ipv4":{"enabled":true},"ipv6":{"enabled":true}}}`))
+	p, err := Parse([]byte(`{"mode":"mask","detectors":{"ipv4":{"enabled":true,"action":"mask"},"ipv6":{"enabled":true,"action":"mask"}}}`))
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -394,11 +445,18 @@ func TestTheEngineKeepsTheLastPolicyThatCompiled(t *testing.T) {
 	}
 }
 
-func TestTheDryRunTextHidesEveryMatchWhateverTheAction(t *testing.T) {
-	for _, mode := range []string{"detect", "redact", "mask", "block"} {
-		out, f, err := Text("mail jane@example.com now", policy(t, `{"mode":"`+mode+`"}`))
-		if err != nil || strings.Contains(out, "jane@example.com") || len(f) != 1 {
-			t.Errorf("%s: %q %v %v", mode, out, f, err)
+func TestTheDryRunTextIsWhatTheModeWouldSend(t *testing.T) {
+	in := "mail " + "user" + "@" + "mail.example.com" + " now"
+	tests := []struct{ mode, want string }{
+		{"detect", in},
+		{"block", in},
+		{"redact", "mail [REDACTED:EMAIL] now"},
+		{"mask", "mail <<RLLMX_SECRET_1>> now"},
+	}
+	for _, tt := range tests {
+		out, f, err := Text(in, policy(t, `{"mode":"`+tt.mode+`"}`))
+		if err != nil || out != tt.want || len(f) != 1 {
+			t.Errorf("%s: %q %v %v", tt.mode, out, f, err)
 		}
 	}
 }
@@ -470,8 +528,8 @@ func TestAMatchInAnUnmodeledFieldIsReportedAsFoundWhenDetectingAndRefusedWhenRew
 			t.Errorf("%s: %v", mode, err)
 		}
 	}
-	if _, err := Apply(build(), policy(t, `{"mode":"detect","detectors":{"github_token":{"action":"redact"}}}`), nil); !errors.Is(err, ErrUnsafe) {
-		t.Errorf("an own redact action on a detect mode: %v", err)
+	if _, err := Apply(build(), policy(t, `{"mode":"custom","detectors":{"github_token":{"action":"redact"}}}`), nil); !errors.Is(err, ErrUnsafe) {
+		t.Errorf("an own redact action in the custom mode: %v", err)
 	}
 	if f, err := Apply(build(), policy(t, `{"mode":"detect"}`), nil); err != nil || f.Total() != 1 {
 		t.Errorf("detect: %v %v", f, err)

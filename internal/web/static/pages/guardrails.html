@@ -6,57 +6,55 @@
   <p class="rl-error" x-show="error" x-text="error"></p>
   <p class="text-secondary" x-show="loading" x-t="common.loading"></p>
 
-  <div x-show="!loading">
+  <div class="rl-card-stack" x-show="!loading">
     <section class="card">
       <div class="card-header rl-card-head">
         <h2 class="rl-card-title" x-t="guardrails.mode"></h2>
-        <select class="form-select form-select-sm" x-bind:aria-label="label('guardrails.mode')" x-bind:value="mode" x-on:change="setField('mode', $event)">
-          <template x-for="m in modes" x-bind:key="m"><option x-bind:value="m" x-bind:selected="m === mode" x-text="label('guardrails.mode.' + m)"></option></template>
+        <select class="form-select" x-bind:aria-label="label('guardrails.mode')" x-bind:value="mode" x-on:change="setMode($event)">
+          <template x-for="m in modes" x-bind:key="m">
+            <option x-bind:value="m" x-bind:selected="m === mode" x-text="label('guardrails.mode.' + m)"></option>
+          </template>
         </select>
       </div>
       <div class="card-body">
-        <p class="rl-hint" x-t="guardrails.modeHint"></p>
+        <p class="rl-hint" x-t="guardrails.autosaved"></p>
+        <ul class="rl-modes">
+          <template x-for="m in modes" x-bind:key="m">
+            <li><strong x-text="label('guardrails.mode.' + m) + ':'"></strong> <span x-text="label('guardrails.modeDesc.' + m)"></span></li>
+          </template>
+        </ul>
         <p class="rl-hint" x-show="mode === 'mask'" x-t="guardrails.maskHint"></p>
         <p class="rl-hint" x-show="exempt.length > 0"><span x-t="guardrails.exempt"></span> <span x-text="exempt.join(', ')"></span></p>
         <p class="rl-hint" x-show="exempt.length === 0" x-t="guardrails.exemptNone"></p>
       </div>
     </section>
 
-    <fieldset class="rl-fieldset" x-bind:disabled="mode === 'off'">
+    <fieldset class="rl-fieldset rl-card-stack" x-bind:disabled="mode === 'off'">
       <section class="card">
         <div class="card-header rl-card-head">
           <h2 class="rl-card-title" x-t="guardrails.secrets"></h2>
         </div>
         <div class="card-body">
-          <div class="rl-table-wrap">
-            <table class="table table-sm">
-              <caption class="visually-hidden" x-t="guardrails.secrets"></caption>
-              <thead>
-                <tr>
-                  <th scope="col" x-t="guardrails.detector"></th>
-                  <th scope="col" x-t="guardrails.enabled"></th>
-                  <th scope="col" x-t="guardrails.action"></th>
-                </tr>
-              </thead>
-              <tbody>
-                <template x-for="d in byCategory('secret')" x-bind:key="d.id">
-                  <tr>
-                    <td><code x-text="d.id"></code></td>
-                    <td><input class="form-check-input" type="checkbox" x-bind:aria-label="label('guardrails.enabled') + ' ' + d.id" x-bind:checked="d.enabled" x-on:change="setDetectorEnabled(d.id, $event)"></td>
-                    <td>
-                      <select class="form-select form-select-sm" x-bind:aria-label="label('guardrails.action') + ' ' + d.id" x-bind:value="d.action" x-on:change="setDetectorAction(d.id, $event)">
-                        <option value="" x-bind:selected="d.action === ''" x-t="guardrails.actionDefault"></option>
-                        <option value="detect" x-bind:selected="d.action === 'detect'" x-t="guardrails.mode.detect"></option>
-                        <option value="redact" x-bind:selected="d.action === 'redact'" x-t="guardrails.mode.redact"></option>
-                        <option value="mask" x-bind:selected="d.action === 'mask'" x-t="guardrails.mode.mask"></option>
-                        <option value="block" x-bind:selected="d.action === 'block'" x-t="guardrails.mode.block"></option>
-                      </select>
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
+          <p class="rl-hint" x-t="guardrails.fixedHint"></p>
+          <ul class="rl-list">
+            <template x-for="d in byCategory('secret')" x-bind:key="d.id">
+              <li class="rl-list-row">
+                <div class="rl-list-main"><code x-text="d.id"></code></div>
+                <div class="rl-list-actions">
+                  <select class="form-select" x-bind:aria-label="label('guardrails.action') + ' ' + d.id" x-bind:disabled="!actionEditable(d)" x-bind:value="actionOf(d)" x-on:change="setDetectorAction(d.id, $event)">
+                    <option value="detect" x-bind:selected="actionOf(d) === 'detect'" x-t="guardrails.mode.detect"></option>
+                    <option value="redact" x-bind:selected="actionOf(d) === 'redact'" x-t="guardrails.mode.redact"></option>
+                    <option value="mask" x-bind:selected="actionOf(d) === 'mask'" x-t="guardrails.mode.mask"></option>
+                    <option value="block" x-bind:selected="actionOf(d) === 'block'" x-t="guardrails.mode.block"></option>
+                  </select>
+                  <label class="form-check form-switch rl-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('guardrails.enabled') + ' ' + d.id" x-bind:checked="d.enabled" x-on:change="setDetectorEnabled(d.id, $event)">
+                    <span class="form-check-label" x-t="guardrails.enabled"></span>
+                  </label>
+                </div>
+              </li>
+            </template>
+          </ul>
         </div>
       </section>
 
@@ -65,35 +63,25 @@
           <h2 class="rl-card-title" x-t="guardrails.pii"></h2>
         </div>
         <div class="card-body">
-          <div class="rl-table-wrap">
-            <table class="table table-sm">
-              <caption class="visually-hidden" x-t="guardrails.pii"></caption>
-              <thead>
-                <tr>
-                  <th scope="col" x-t="guardrails.detector"></th>
-                  <th scope="col" x-t="guardrails.enabled"></th>
-                  <th scope="col" x-t="guardrails.action"></th>
-                </tr>
-              </thead>
-              <tbody>
-                <template x-for="d in byCategory('pii')" x-bind:key="d.id">
-                  <tr>
-                    <td><code x-text="d.id"></code></td>
-                    <td><input class="form-check-input" type="checkbox" x-bind:aria-label="label('guardrails.enabled') + ' ' + d.id" x-bind:checked="d.enabled" x-on:change="setDetectorEnabled(d.id, $event)"></td>
-                    <td>
-                      <select class="form-select form-select-sm" x-bind:aria-label="label('guardrails.action') + ' ' + d.id" x-bind:value="d.action" x-on:change="setDetectorAction(d.id, $event)">
-                        <option value="" x-bind:selected="d.action === ''" x-t="guardrails.actionDefault"></option>
-                        <option value="detect" x-bind:selected="d.action === 'detect'" x-t="guardrails.mode.detect"></option>
-                        <option value="redact" x-bind:selected="d.action === 'redact'" x-t="guardrails.mode.redact"></option>
-                        <option value="mask" x-bind:selected="d.action === 'mask'" x-t="guardrails.mode.mask"></option>
-                        <option value="block" x-bind:selected="d.action === 'block'" x-t="guardrails.mode.block"></option>
-                      </select>
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
+          <ul class="rl-list">
+            <template x-for="d in byCategory('pii')" x-bind:key="d.id">
+              <li class="rl-list-row">
+                <div class="rl-list-main"><code x-text="d.id"></code></div>
+                <div class="rl-list-actions">
+                  <select class="form-select" x-bind:aria-label="label('guardrails.action') + ' ' + d.id" x-bind:disabled="!actionEditable(d)" x-bind:value="actionOf(d)" x-on:change="setDetectorAction(d.id, $event)">
+                    <option value="detect" x-bind:selected="actionOf(d) === 'detect'" x-t="guardrails.mode.detect"></option>
+                    <option value="redact" x-bind:selected="actionOf(d) === 'redact'" x-t="guardrails.mode.redact"></option>
+                    <option value="mask" x-bind:selected="actionOf(d) === 'mask'" x-t="guardrails.mode.mask"></option>
+                    <option value="block" x-bind:selected="actionOf(d) === 'block'" x-t="guardrails.mode.block"></option>
+                  </select>
+                  <label class="form-check form-switch rl-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('guardrails.enabled') + ' ' + d.id" x-bind:checked="d.enabled" x-on:change="setDetectorEnabled(d.id, $event)">
+                    <span class="form-check-label" x-t="guardrails.enabled"></span>
+                  </label>
+                </div>
+              </li>
+            </template>
+          </ul>
           <p class="rl-hint" x-t="guardrails.piiHint"></p>
         </div>
       </section>
@@ -101,60 +89,47 @@
       <section class="card">
         <div class="card-header rl-card-head">
           <h2 class="rl-card-title" x-t="guardrails.custom"></h2>
+          <button type="button" class="btn btn-sm" x-bind:disabled="rules.length >= maxRules" x-on:click="addRule()"><span class="rl-icon" x-icon="plus"></span><span x-t="guardrails.addRule"></span></button>
         </div>
         <div class="card-body">
           <p class="rl-hint" x-t="guardrails.customHint"></p>
-          <div class="rl-table-wrap">
-            <table class="table table-sm">
-              <caption class="visually-hidden" x-t="guardrails.custom"></caption>
-              <thead>
-                <tr>
-                  <th scope="col" x-t="guardrails.ruleName"></th>
-                  <th scope="col" x-t="guardrails.ruleKind"></th>
-                  <th scope="col" x-t="guardrails.rulePattern"></th>
-                  <th scope="col" x-t="guardrails.action"></th>
-                  <th scope="col" x-t="guardrails.enabled"></th>
-                  <th scope="col"><span class="visually-hidden" x-t="common.remove"></span></th>
-                </tr>
-              </thead>
-              <tbody>
-                <template x-for="(rule, index) in rules" x-bind:key="index">
-                  <tr>
-                    <td><input class="form-control" maxlength="48" x-bind:aria-label="label('guardrails.ruleName')" x-bind:value="rule.name" x-on:input="setRule(index, 'name', $event)"></td>
-                    <td>
-                      <select class="form-select" x-bind:aria-label="label('guardrails.ruleKind')" x-bind:value="rule.kind" x-on:change="setRule(index, 'kind', $event)">
-                        <option value="regex" x-bind:selected="rule.kind === 'regex'" x-t="guardrails.kindRegex"></option>
-                        <option value="keyword" x-bind:selected="rule.kind === 'keyword'" x-t="guardrails.kindKeyword"></option>
-                      </select>
-                    </td>
-                    <td><input class="form-control" maxlength="512" x-bind:aria-label="label('guardrails.rulePattern')" x-bind:value="rule.pattern" x-on:input="setRule(index, 'pattern', $event)"></td>
-                    <td>
-                      <select class="form-select" x-bind:aria-label="label('guardrails.action')" x-bind:value="rule.action" x-on:change="setRule(index, 'action', $event)">
-                        <option value="" x-bind:selected="rule.action === ''" x-t="guardrails.actionDefault"></option>
-                        <option value="detect" x-bind:selected="rule.action === 'detect'" x-t="guardrails.mode.detect"></option>
-                        <option value="redact" x-bind:selected="rule.action === 'redact'" x-t="guardrails.mode.redact"></option>
-                        <option value="mask" x-bind:selected="rule.action === 'mask'" x-t="guardrails.mode.mask"></option>
-                        <option value="block" x-bind:selected="rule.action === 'block'" x-t="guardrails.mode.block"></option>
-                      </select>
-                    </td>
-                    <td><input class="form-check-input" type="checkbox" x-bind:aria-label="label('guardrails.enabled')" x-bind:checked="rule.enabled" x-on:change="setRuleEnabled(index, $event)"></td>
-                    <td><button type="button" class="btn btn-sm btn-ghost" x-on:click="removeRule(index)" x-tip="common.remove"><span class="rl-icon" x-icon="x"></span><span class="visually-hidden" x-t="common.remove"></span></button></td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
           <p class="rl-hint" x-show="rules.length === 0" x-t="guardrails.customEmpty"></p>
-          <div class="rl-inline justify-content-end">
-            <button type="button" class="btn btn-sm" x-bind:disabled="rules.length >= maxRules" x-on:click="addRule()"><span class="rl-icon" x-icon="plus"></span><span x-t="guardrails.addRule"></span></button>
+          <ul class="rl-list" x-show="rules.length > 0">
+            <template x-for="(rule, index) in rules" x-bind:key="index">
+              <li class="rl-list-row">
+                <div class="rl-list-main">
+                  <div class="rl-inline">
+                    <input class="form-control" type="text" maxlength="48" x-bind:aria-label="label('guardrails.ruleName') + ' ' + (index + 1)" x-bind:placeholder="label('guardrails.ruleName')" x-bind:value="rule.name" x-on:input="setRule(index, 'name', $event)">
+                    <select class="form-select" x-bind:aria-label="label('guardrails.ruleKind') + ' ' + (index + 1)" x-bind:value="rule.kind" x-on:change="setRule(index, 'kind', $event)">
+                      <option value="regex" x-bind:selected="rule.kind === 'regex'" x-t="guardrails.kindRegex"></option>
+                      <option value="keyword" x-bind:selected="rule.kind === 'keyword'" x-t="guardrails.kindKeyword"></option>
+                    </select>
+                    <input class="form-control" type="text" maxlength="512" x-bind:aria-label="label('guardrails.rulePattern') + ' ' + (index + 1)" x-bind:placeholder="label('guardrails.rulePattern')" x-bind:value="rule.pattern" x-on:input="setRule(index, 'pattern', $event)">
+                  </div>
+                </div>
+                <div class="rl-list-actions">
+                  <select class="form-select" x-bind:aria-label="label('guardrails.action') + ' ' + (index + 1)" x-bind:value="rule.action" x-on:change="setRule(index, 'action', $event)">
+                    <option value="" x-bind:selected="rule.action === ''" x-t="guardrails.actionDefault"></option>
+                    <option value="detect" x-bind:selected="rule.action === 'detect'" x-t="guardrails.mode.detect"></option>
+                    <option value="redact" x-bind:selected="rule.action === 'redact'" x-t="guardrails.mode.redact"></option>
+                    <option value="mask" x-bind:selected="rule.action === 'mask'" x-t="guardrails.mode.mask"></option>
+                    <option value="block" x-bind:selected="rule.action === 'block'" x-t="guardrails.mode.block"></option>
+                  </select>
+                  <label class="form-check form-switch rl-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" x-bind:aria-label="label('guardrails.enabled') + ' ' + (index + 1)" x-bind:checked="rule.enabled" x-on:change="setRuleEnabled(index, $event)">
+                    <span class="form-check-label" x-t="guardrails.enabled"></span>
+                  </label>
+                  <button type="button" class="btn btn-sm btn-ghost-danger" x-on:click="removeRule(index)" x-tip="common.remove"><span class="rl-icon" x-icon="x"></span><span class="visually-hidden" x-t="common.remove"></span></button>
+                </div>
+              </li>
+            </template>
+          </ul>
+          <div class="rl-actions">
+            <button type="button" class="btn btn-primary" x-bind:disabled="busy || !rulesDirty" x-on:click="saveRules()"><span x-t="guardrails.saveRules"></span></button>
           </div>
         </div>
       </section>
     </fieldset>
-
-    <div class="rl-actions">
-      <button type="button" class="btn btn-primary" x-bind:disabled="busy" x-on:click="save()"><span x-t="common.save"></span></button>
-    </div>
 
     <section class="card">
       <div class="card-header rl-card-head">
@@ -164,19 +139,23 @@
         <p class="rl-hint" x-t="guardrails.testHint"></p>
         <label class="form-label" for="guardrails-sample" x-t="guardrails.sample"></label>
         <textarea class="form-control" id="guardrails-sample" rows="5" maxlength="65536" x-bind:value="sample" x-on:input="setField('sample', $event)"></textarea>
-        <div class="rl-inline justify-content-end">
-          <button type="button" class="btn btn-sm" x-bind:disabled="testing || sample === ''" x-on:click="test()"><span x-t="guardrails.run"></span></button>
+        <div class="rl-actions">
+          <button type="button" class="btn btn-primary" x-bind:disabled="testing || sample === ''" x-on:click="test()"><span x-t="guardrails.run"></span></button>
         </div>
         <div x-show="result !== null">
-          <p class="rl-hint" x-show="result && result.blocked" x-t="guardrails.blocked"></p>
+          <label class="form-label" for="guardrails-output" x-t="guardrails.output"></label>
+          <p class="rl-warning" x-show="result && result.blocked" x-t="guardrails.blocked"></p>
+          <textarea class="form-control" id="guardrails-output" rows="5" readonly x-show="!(result && result.blocked)" x-bind:value="result ? result.output : ''"></textarea>
+          <label class="form-label" x-t="guardrails.detected"></label>
           <p class="rl-hint" x-show="findings.length === 0" x-t="guardrails.noFindings"></p>
-          <ul x-show="findings.length > 0">
+          <ul class="rl-list" x-show="findings.length > 0">
             <template x-for="f in findings" x-bind:key="f.rule + f.action">
-              <li><code x-text="f.rule"></code> <span x-text="f.action"></span> <span x-text="f.count"></span></li>
+              <li class="rl-list-row">
+                <div class="rl-list-main"><code x-text="f.rule"></code></div>
+                <div class="rl-list-actions"><span x-text="label('guardrails.mode.' + f.action)"></span><span class="badge" x-text="f.count"></span></div>
+              </li>
             </template>
           </ul>
-          <label class="form-label" for="guardrails-output" x-t="guardrails.output"></label>
-          <textarea class="form-control" id="guardrails-output" rows="5" readonly x-bind:value="result ? result.output : ''"></textarea>
         </div>
       </div>
     </section>

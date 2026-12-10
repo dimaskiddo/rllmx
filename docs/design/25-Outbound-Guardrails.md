@@ -28,7 +28,7 @@ Custom rules are an admin's own: a regular expression (Go's RE2, so matching is 
 | `mask` | Each distinct value becomes `<<RLLMX_SECRET_n>>`, the same token for the same value. The answer gets the value back |
 | `block` | The request is refused with a 400 in the client's own error format. The message names only the kind (a secret, personal data, or text a rule forbids) |
 
-The setting is the `guardrails` key of the settings row (Go only, never imported): `mode` (`off`, `detect`, `redact`, `mask` or `block`, default `off`), `detectors` (per built-in id: `enabled` and an own `action`) and `rules`. A rule's action is its own, else the mode. `guardrail.Parse` is the one validator: the settings write calls it, so what is saved always compiles on the request path, and its errors name the field and never the pattern. Writing the setting is admin only.
+The setting is the `guardrails` key of the settings row (Go only, never imported): `mode` (`off`, `detect`, `redact`, `mask`, `block` or `custom`; no mode means `detect`, so a router with no saved setting scans and counts every request but changes and refuses nothing), `detectors` (per built-in id: `enabled` and an own `action`) and `rules`. A fixed mode (`redact`, `mask` or `block`) sets the action of every built-in detector and ignores a stored own action, except for `ipv4` and `ipv6`, which keep theirs in every mode because rewriting addresses breaks logs and configs; under `custom` each detector takes its own action, else `detect`. A custom rule's action is its own, else the mode's (`detect` under `custom`). `guardrail.Parse` is the one validator: the settings write calls it, so what is saved always compiles on the request path, and its errors name the field and never the pattern. Writing the setting is admin only.
 
 ## Where it runs
 
@@ -67,9 +67,9 @@ Matches are counted by rule name only. A request the guardrails rewrote adds `gu
 
 ## Dashboard and API
 
-- **Guardrails** page (admin only): the mode, a table for the secret detectors and one for personal data (on switch and own action each), the custom rule editor, the exemption lists the environment set (read only), and a dry-run box.
-- `GET /api/guardrails` (`ClassAlwaysProtected`): the built-in detector ids with their category and default, and the exemption lists.
-- `POST /api/guardrails/test` (`ClassAlwaysProtected`): runs the posted or the default settings over a sample of up to 64 KiB, in memory, and answers the findings and the sample with every match replaced, whatever the rule's action. It stores nothing.
+- **Guardrails** page (admin only): the mode, picked from a dropdown in the card head with every mode explained on the card; a list for the secret detectors and one for personal data (on switch and action each, the action locked to the mode unless it is `custom` or the detector keeps its own); the custom rules, one row each; the exemption lists the environment set (read only); and a dry-run box. The mode and the detectors save as they change, and only the custom rules have a Save button, so a half-written rule is never stored by a toggle.
+- `GET /api/guardrails` (`ClassAlwaysProtected`): the built-in detector ids with their category, default and whether they keep their own action under a fixed mode, and the exemption lists.
+- `POST /api/guardrails/test` (`ClassAlwaysProtected`): runs the posted or the default settings over a sample of up to 64 KiB, in memory, and answers the findings and the sample as the request path would send it: unchanged for `detect` and `block` (`blocked` says whether a rule refuses), placeholders for `redact`, tokens from a fresh vault for `mask`, and nothing found under `off`. The answer can hold a detected value the caller posted, and it is never stored or cached.
 - Metrics: `rllmx_guardrail_findings_total{rule,action}` and `rllmx_guardrail_refusals_total{reason}` (`docs/METRICS.md`).
 
 ## Parity
@@ -92,6 +92,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 |---|---|
 | The body is read again for every combo member, so a rewrite made once is lost. | The rewrite runs in `buildBody` for each destination. The first scan only counts, and it is the one that fails closed on a request it cannot read. |
 | A block decided before routing could not let an exempt member answer, and a block decided late would send text out through the side calls. | Block is decided per destination. The side calls (planning, judge) re-enter `Handle`, so they are checked; the embedding of a held request is skipped by keeping it out of the cache. |
-| A dry run that only hid `detect` matches echoed the original text for a `block` rule. | The dry run renders every match as a redaction, whatever the action. A handler test sends a blocking rule and looks for the value in the answer. |
+| A dry run that redacted every match showed Detect only as if it changed text, so it did not tell an admin what a mode would send. | The dry run applies each rule's own action: Detect and Block leave the sample as it is, Redact and Mask rewrite it, and Off finds nothing. The answer can hold a value the caller just posted, so the route stays admin-session only and `no-store`, and the page does not show the text when a rule blocks. A handler test runs the sample under every mode. |
 | A same-format stream is a raw passthrough, where a placeholder cannot be rewritten as a whole. | A request that masked something forces the translated path. The cost is written in the dashboard hint and in design 09. |
 | A secret list kept here and another in the log scrubber would drift. | The scrubber's patterns became the exported `redactor.Secrets`, and both read it. |
+| A stored own action on a detector under a fixed mode would show one action on the page and apply another, or the reverse. | `Parse` ignores it outside `custom`, so the page and the request path read one rule. A document saved before this rule loses that override; no release had shipped the setting. |

@@ -92,7 +92,6 @@ type scanner struct {
 	p       *Policy
 	v       *Vault
 	apply   bool
-	preview bool
 	total   int
 	replace int
 	found   Findings
@@ -109,10 +108,13 @@ func Apply(req *translate.Request, p *Policy, v *Vault) (Findings, error) {
 	return run(req, p, v, true)
 }
 
-// Text checks one string, for the dashboard's dry run. Every match is shown as a
-// redaction, whatever its rule does, so the output never holds a matched value.
+// Text checks one string, for the dashboard's dry run. It answers the text as the
+// request path would send it: each match is handled by its rule's action.
 func Text(s string, p *Policy) (string, Findings, error) {
-	sc := &scanner{p: p, v: NewVault(), apply: true, preview: true}
+	if !p.Active() {
+		return s, nil, nil
+	}
+	sc := &scanner{p: p, v: NewVault(), apply: true}
 	var out string
 	err := sc.guard(func() error {
 		var err error
@@ -239,13 +241,7 @@ func (s *scanner) text(in string, js bool) (string, error) {
 }
 
 func (s *scanner) render(r rule, span string, js bool) string {
-	a := r.action
-	if s.preview {
-		// A sample is shown with every match replaced, whatever the rule does, so
-		// the dry run's answer never carries a matched value.
-		a = Redact
-	}
-	switch a {
+	switch r.action {
 	case Mask:
 		if s.v == nil {
 			return "[REDACTED:" + r.label + "]"
