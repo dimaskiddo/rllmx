@@ -3,7 +3,11 @@
 // call, so what it keeps and compares is never an argument or an output.
 package toolloop
 
-import "github.com/dimaskiddo/rllmx/internal/llm/translate"
+import (
+	"crypto/sha256"
+
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
+)
 
 const (
 	// Repeat is how many turns in a row with the same calls make a loop.
@@ -126,7 +130,7 @@ func turnSum(calls []translate.ToolCall, failed []bool, sign Signer) ([32]byte, 
 	if len(calls) == 1 {
 		return sign(calls[0].Name, calls[0].Arguments, failed[0])
 	}
-	var acc []byte
+	acc := make([]byte, 0, sha256.Size*len(calls))
 	for i, c := range calls {
 		sum, ok := sign(c.Name, c.Arguments, failed[i])
 		if !ok {
@@ -134,5 +138,5 @@ func turnSum(calls []translate.ToolCall, failed []bool, sign Signer) ([32]byte, 
 		}
 		acc = append(acc, sum[:]...)
 	}
-	return hashBytes(acc), true
+	return sha256.Sum256(acc), true
 }

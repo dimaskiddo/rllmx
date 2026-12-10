@@ -61,7 +61,7 @@ func buildBuiltins() []spec {
 			re: regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+.-]*://([^\s/:@"\\]+:[^\s/@"\\]+)@`)},
 		spec{id: "auth_header", category: CategorySecret, group: 1, need: []string{"bearer", "basic"}, digits: true,
 			re: regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+([A-Za-z0-9._~+/=-]{16,})`), check: hasDigit},
-		spec{id: "secret_assignment", category: CategorySecret, group: 1, need: []string{"pass", "pwd", "secret", "token", "key", "auth"},
+		spec{id: "secret_assignment", category: CategorySecret, group: 1, need: []string{"pass", "pwd", "secret", "token", "key", "auth", "credential"},
 			re:    regexp.MustCompile(`(?i)\b[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth)[\w.-]*["']?\s*[:=]\s*["']?([^\s"'<>,;\\]{16,})`),
 			check: looksLikeSecret},
 	)

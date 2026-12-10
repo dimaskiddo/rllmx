@@ -216,3 +216,12 @@ func TestABlockedRequestIsARealClientErrorThatNamesNoSecret(t *testing.T) {
 		t.Fatalf("%d upstream calls for blocked requests", len(r.up.Calls()))
 	}
 }
+
+func TestTheDryRunWithNoSettingsPostedIsTheDefaultModeWhichOnlyDetects(t *testing.T) {
+	m := guardrailRig(t)
+	mail := "user" + "@" + "mail.example.com"
+	code, out, raw := m.call(http.MethodPost, "/api/guardrails/test", `{"text":"mail `+mail+` ok"}`, true)
+	if code != 200 || out["output"] != "mail "+mail+" ok" || gjson.Get(raw, "findings.0.action").String() != "detect" {
+		t.Fatalf("%d %s", code, raw)
+	}
+}

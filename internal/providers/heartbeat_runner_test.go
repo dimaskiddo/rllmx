@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -373,5 +374,34 @@ func TestNoHeartbeatURLRegistersNoRunnerAndAURLRegistersOne(t *testing.T) {
 	}
 	if got := found.live(context.Background()); got != "local store" {
 		t.Fatalf("with no store open the instance said %q", got)
+	}
+}
+
+func TestTheHeartbeatsOwnHostNeedsNoEntryInThePrivateList(t *testing.T) {
+	m := newMonitor(t, nil)
+	app, h := heartbeatApp(t, &settings.Heartbeat{URL: m.URL + "/push", Interval: time.Minute, Timeout: time.Second})
+	h.Upstream.Allow = nil
+	r := newHeartbeatRunner(app, h)
+	r.live = func(context.Context) string { return "" }
+	if got := r.ping(context.Background()); got != "" {
+		t.Fatalf("a heartbeat to this machine was refused by the guard: %q", got)
+	}
+	if m.hits.Load() != 1 {
+		t.Fatalf("%d pings arrived", m.hits.Load())
+	}
+}
+
+func TestTheHeartbeatsHostIsPermittedForThePingAndForNothingElse(t *testing.T) {
+	cfg := &settings.Config{Heartbeat: &settings.Heartbeat{URL: "http://127.0.0.1:9999/push?token=s3cret"}}
+	if got := sidecarHosts(cfg); got != "heartbeat=127.0.0.1" {
+		t.Fatalf("sidecarHosts = %q: the line names the host and never the path", got)
+	}
+	h := &HTTP{Upstream: &settings.Upstream{}, Heartbeat: cfg.Heartbeat}
+	ip := netip.MustParseAddr("127.0.0.1")
+	if allow := heartbeatAllow(h); !allow.PermitsAddr(ip) {
+		t.Fatal("the heartbeat's own host is not permitted for its client")
+	}
+	if h.Upstream.Allow.PermitsAddr(ip) {
+		t.Fatal("the heartbeat's host leaked into the provider list")
 	}
 }

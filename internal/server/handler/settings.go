@@ -605,10 +605,6 @@ func urlListRule(scheme string, max, maxLen int) settingRule {
 	}
 }
 
-// autoSwitchRulesRule accepts the switcher's rules as a list of exactly the four
-// fields, each inside the bounds the reader enforces. A write that holds one bad
-// rule stores nothing, so the page shows the error instead of a silently shorter
-// list.
 // guardrailsRule is the guardrail package's own validator, so a saved document
 // always compiles on the request path. The error names the field and never the
 // pattern.
@@ -619,6 +615,10 @@ func guardrailsRule(raw codec.RawMessage) (string, string) {
 	return string(raw), ""
 }
 
+// autoSwitchRulesRule accepts the switcher's rules as a list of exactly the four
+// fields, each inside the bounds the reader enforces. A write that holds one bad
+// rule stores nothing, so the page shows the error instead of a silently shorter
+// list.
 func autoSwitchRulesRule(raw codec.RawMessage) (string, string) {
 	var in []map[string]codec.RawMessage
 	if err := codec.Unmarshal(raw, &in); err != nil {

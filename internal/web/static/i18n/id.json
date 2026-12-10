@@ -158,7 +158,6 @@
   "guardrails.customEmpty": "Belum ada aturan kustom.",
   "guardrails.customHint": "Aturan mencocokkan ekspresi reguler (sintaks RE2, sampai 512 byte, tidak boleh cocok dengan teks kosong) atau kata kunci tanpa membedakan huruf besar. Setiap aturan bisa punya tindakan sendiri. Paling banyak 32 aturan.",
   "guardrails.detected": "Terdeteksi",
-  "guardrails.detector": "Detektor",
   "guardrails.enabled": "Aktif",
   "guardrails.exempt": "Tidak diperiksa, diatur di lingkungan:",
   "guardrails.exemptNone": "Setiap tujuan diperiksa. Daftar lingkungan GUARDRAIL_ALLOW_PROVIDERS, GUARDRAIL_ALLOW_MODELS, dan GUARDRAIL_ALLOW_HOSTS menamai satu-satunya pengecualian, dan ketiganya kosong.",

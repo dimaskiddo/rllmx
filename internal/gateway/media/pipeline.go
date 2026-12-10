@@ -102,9 +102,8 @@ type Deps struct {
 	// follows redirects, each hop through the same guard. Nil reuses Client.
 	FetchClient media.Client
 	// Browser holds the client of each browser profile a provider's data may
-	// declare, keyed by the declared word. Empty when the operator switched
-	// fingerprinting off.
-	Browser   map[string]media.Client
+	// declare. Empty when the operator switched fingerprinting off.
+	Browser   map[network.Profile]media.Client
 	Selector  Selector
 	Reporter  Reporter
 	Refresher Refresher
@@ -716,10 +715,13 @@ func (p *Pipeline) renew(ctx context.Context, conn repository.Connection, entry 
 }
 
 func (p *Pipeline) call(ctx context.Context, adapter media.Handler, req media.Request) (media.Response, bool, error) {
-	client := p.d.Client
-	if browser, ok := p.d.Browser[req.Entry.TLSProfile]; ok {
-		client = browser
+	// lane is what the provider's own calls go through, a follow-up included: a
+	// call that began with a browser's handshake must not go on with Go's.
+	lane := p.d.Client
+	if prof, _ := network.ParseProfile(req.Entry.TLSProfile); p.d.Browser[prof] != nil {
+		lane = p.d.Browser[prof]
 	}
+	client := lane
 	if req.Kind == upstream.KindFetch && p.d.FetchClient != nil {
 		client = p.d.FetchClient
 	}
@@ -749,7 +751,7 @@ func (p *Pipeline) call(ctx context.Context, adapter media.Handler, req media.Re
 		// The adapter never reads a refusal: the gateway renews and retries.
 		return media.Response{}, true, nil
 	}
-	out, err := a.Parse(cctx, req, p.d.Client, status, header, body)
+	out, err := a.Parse(cctx, req, lane, status, header, body)
 	return out, false, err
 }
 

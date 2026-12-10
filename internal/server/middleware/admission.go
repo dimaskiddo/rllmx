@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/dimaskiddo/rllmx/internal/access/auth"
+	"github.com/dimaskiddo/rllmx/internal/access/identity"
 	"github.com/dimaskiddo/rllmx/internal/access/quota"
 	"github.com/dimaskiddo/rllmx/internal/platform/failure"
 	"github.com/dimaskiddo/rllmx/internal/server"
@@ -27,7 +28,7 @@ func Admission(gate *quota.Gate, rates *quota.Rates, trust server.Trust, meter A
 	return func(c *gin.Context) {
 		r := c.Request
 		caller, ok := server.CallerFrom(c)
-		if !ok || r.Method != http.MethodPost || caller.Anonymous || caller.ID == "" || caller.ID == "system-probe" || gate == nil {
+		if !ok || r.Method != http.MethodPost || caller.Anonymous || caller.ID == "" || caller.ID == identity.Probe().ID || gate == nil {
 			c.Next()
 			return
 		}
@@ -58,6 +59,9 @@ func Admission(gate *quota.Gate, rates *quota.Rates, trust server.Trust, meter A
 			meter.AdmissionWait(ticket.Waited.Seconds())
 		}
 		remaining(c, ticket)
+		// A handler that panics never reaches the settle below: Recover sits
+		// outside this stage, and a slot it kept would be held until restart.
+		defer ticket.Done(0)
 		server.WithSettle(c, ticket.Done)
 		c.Next()
 		// A handler that settled has already run Done; this covers the one that

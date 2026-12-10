@@ -129,17 +129,25 @@ func (h *Keys) limits(c *gin.Context) (map[string]quota.Limit, bool) {
 	return all, true
 }
 
-// rateTable reads every key's admission limits. A failed read leaves the rate
-// out of the answer; the admission stage itself fails closed on the same read.
-func (h *Keys) rateTable(ctx context.Context) map[string]quota.Rate {
+// sentence is a validator's lower-case message as the sentence the page shows.
+func sentence(err error) string {
+	msg := err.Error()
+	return strings.ToUpper(msg[:1]) + msg[1:]
+}
+
+// rateTable returns every key's admission limits, or answers a storage fault. A
+// failed read must not read as no limits: the page would show empty boxes, and
+// saving the key would then delete the limits it never showed.
+func (h *Keys) rateTable(c *gin.Context) (map[string]quota.Rate, bool) {
 	if h.Rates == nil {
-		return nil
+		return nil, true
 	}
-	all, err := h.Rates.All(ctx)
+	all, err := h.Rates.All(c.Request.Context())
 	if err != nil {
-		return nil
+		storageDown(c)
+		return nil, false
 	}
-	return all
+	return all, true
 }
 
 // rateOf is one key's admission limits, or nil when it has none.
@@ -254,7 +262,10 @@ func (h *Keys) List(c *gin.Context) {
 		storageDown(c)
 		return
 	}
-	rates := h.rateTable(rc)
+	rates, ok := h.rateTable(c)
+	if !ok {
+		return
+	}
 	out := make([]keyView, 0, len(rows))
 	for _, k := range rows {
 		if set != nil && !set[k.ID] {
@@ -319,8 +330,12 @@ func (h *Keys) view(c *gin.Context, full bool) {
 	if full {
 		build = revealed
 	}
+	rates, ok := h.rateTable(c)
+	if !ok {
+		return
+	}
 	one := []keyView{build(k, budgetOf(all, k.ID), cacheOn(rc, h.store(), k.ID), owners[k.ID])}
-	one[0].Rate = rateOf(h.rateTable(rc), k.ID)
+	one[0].Rate = rateOf(rates, k.ID)
 	h.fillSpend(rc, one)
 	c.JSON(http.StatusOK, gin.H{"key": one[0]})
 }
@@ -497,8 +512,12 @@ func (h *Keys) Update(c *gin.Context) {
 		storageDown(c)
 		return
 	}
+	rates, ok := h.rateTable(c)
+	if !ok {
+		return
+	}
 	v := masked(row, budgetOf(all, row.ID), cacheOn(rc, st, row.ID), owners[row.ID])
-	v.Rate = rateOf(h.rateTable(rc), row.ID)
+	v.Rate = rateOf(rates, row.ID)
 	c.JSON(http.StatusOK, gin.H{"key": v})
 }
 
@@ -510,7 +529,7 @@ func (h *Keys) checkedRate(c *gin.Context, raw codec.RawMessage) (*quota.Rate, b
 	}
 	rate, err := quota.ValidateRate(gjson.ParseBytes(raw))
 	if err != nil {
-		flat(c, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:])
+		flat(c, http.StatusBadRequest, sentence(err))
 		return nil, false
 	}
 	if h.Rates == nil {
@@ -674,7 +693,7 @@ func (h *Keys) checkedUpdate(c *gin.Context, b keyUpdate) (repository.APIKeyPatc
 	if len(b.Access) > 0 && string(b.Access) != "null" {
 		checked, err := auth.ValidateAccess(gjson.ParseBytes(b.Access))
 		if err != nil {
-			flat(c, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:])
+			flat(c, http.StatusBadRequest, sentence(err))
 			return patch, nil, false
 		}
 		patch.Access = &checked
@@ -683,7 +702,7 @@ func (h *Keys) checkedUpdate(c *gin.Context, b keyUpdate) (repository.APIKeyPatc
 	if len(b.Quota) > 0 && string(b.Quota) != "null" {
 		limit, err := quota.Validate(gjson.ParseBytes(b.Quota))
 		if err != nil {
-			flat(c, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:])
+			flat(c, http.StatusBadRequest, sentence(err))
 			return patch, nil, false
 		}
 		if h.Quota == nil {

@@ -18,8 +18,8 @@ export const breakerMethods = {
       const own = (out.breakers || []).filter((b) => b.provider === this.id);
       this.breakers.items = own;
       this.breakers.byModel = Object.fromEntries(own.map((b) => [b.model, b]));
-    } catch (err) {
-      this.breakers.error = err.message;
+    } catch {
+      // The card is information: the last list stays on screen.
     }
   },
 

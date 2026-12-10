@@ -173,3 +173,16 @@ func TestASlowNonStreamingMemberFailsOver(t *testing.T) {
 		t.Fatalf("%d %+v", out.Status, r.last())
 	}
 }
+
+func TestAMemberCutByTheTimerKeepsWhatItReportedBeforeTheCut(t *testing.T) {
+	// The first member reports its prompt tokens at once and then says nothing:
+	// the timer ends it, the second member answers, and the one row carries both.
+	usage := `data: {"id":"chatcmpl-abc12345","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[],"usage":{"prompt_tokens":7,"completion_tokens":1,"total_tokens":8}}` + "\n\n"
+	r := firstTokenRig(t, tests.Reply{ContentType: "text/event-stream", Chunks: []string{usage}, ThenSilent: true})
+	r.up.Reset(tests.Reply{ContentType: "text/event-stream", Chunks: []string{usage}, ThenSilent: true},
+		tests.Reply{ContentType: "text/event-stream", Chunks: sseChunks()})
+	out, _ := r.do("/v1/chat/completions", comboStreamAsk)
+	if row := r.last(); !out.Streamed || row.PromptTokens != 17 || row.CompletionTokens != 6 {
+		t.Fatalf("the row holds %d + %d tokens, want the cut member's 7 + 1 and the answer's 10 + 5", row.PromptTokens, row.CompletionTokens)
+	}
+}

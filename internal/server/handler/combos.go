@@ -196,7 +196,10 @@ func (h *Combos) unprobed(ctx context.Context, conns []repository.Connection, p 
 				name = list[0]
 			}
 		}
-		if h.Tracker != nil && h.Tracker.Open(conn.Provider, name) {
+		// The breaker is keyed on the model id the request carried, without the
+		// prefix the prober names it under.
+		_, model, _ := strings.Cut(name, "/")
+		if h.Tracker != nil && h.Tracker.Open(conn.Provider, model) {
 			continue
 		}
 		if seen[name] {

@@ -60,8 +60,9 @@ func nonNil(s []string) []string {
 }
 
 // Test answers POST /api/guardrails/test: it runs the posted settings, or the
-// default ones, over a sample and reports the findings and the sample with
-// every match replaced. The answer never holds a matched value.
+// default ones, over a sample and reports the findings and the sample as the
+// mode would send it. The answer can hold a value the caller just posted, so it
+// is never cached.
 func (g *Guardrails) Test(c *gin.Context) {
 	var b struct {
 		Text   string           `json:"text"`
@@ -80,7 +81,7 @@ func (g *Guardrails) Test(c *gin.Context) {
 	}
 	cfg := b.Config
 	if len(cfg) == 0 {
-		cfg = codec.RawMessage(`{"mode":"redact"}`)
+		cfg = codec.RawMessage(`{}`)
 	}
 	p, err := guardrail.Parse(cfg)
 	if err != nil {

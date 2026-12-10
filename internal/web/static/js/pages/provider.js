@@ -42,7 +42,7 @@ window.Alpine.data("providerPage", () => Object.assign({
   modelAdd: { id: "", name: "", vision: false, reasoning: false, audio: false, editing: false, error: "", busy: false },
   aliasForm: { open: false, model: "", alias: "", error: "" },
   overrides: { rows: [], error: "", busy: false },
-  breakers: { items: [], byModel: {}, error: "" },
+  breakers: { items: [], byModel: {} },
   breakerTimer: null,
   login: {
     open: false, kind: "", busy: false, error: "", state: "", authUrl: "", paste: false, input: "",

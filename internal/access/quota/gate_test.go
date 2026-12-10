@@ -272,3 +272,20 @@ func TestAKeyWithNoLimitIsOnlyHeldToTheAddress(t *testing.T) {
 		t.Fatalf("a disabled gate kept state: %d %d", ips, all)
 	}
 }
+
+func TestOneLongStreamDoesNotStopTheIdleEntriesBehindItAgeingOut(t *testing.T) {
+	now := time.Unix(1000, 0)
+	g := NewGate(GateConfig{}, func() time.Time { return now })
+	held := admitted(t, g, "stream", Rate{Concurrency: 5}, "", 0)
+	for i := range 20 {
+		admitted(t, g, fmt.Sprintf("k%d", i), Rate{Concurrency: 5}, "", 0).Done(-1)
+	}
+	now = now.Add(gateIdleTTL + time.Second)
+	for range 10 {
+		admitted(t, g, "fresh", Rate{Concurrency: 5}, "", 0).Done(-1)
+	}
+	if _, all := g.tracked(); all > 3 {
+		t.Fatalf("%d entries kept behind one busy stream", all)
+	}
+	held.Done(-1)
+}

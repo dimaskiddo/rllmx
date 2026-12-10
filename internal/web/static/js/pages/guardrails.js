@@ -211,18 +211,25 @@ window.Alpine.data("guardrailsPage", () => Object.assign({
     return this.queue;
   },
 
-  async saveRules() {
+  // saveRules stores the rules with the mode and detectors as they are now. It
+  // joins the same line as autosave: a toggle still in flight carries the old
+  // rules, and landing after this write it would put them back.
+  saveRules() {
     this.busy = true;
     this.error = "";
-    try {
-      await patchSettings({ guardrails: this.document(this.rules) });
-      this.savedRules = this.rules.map(ruleRow);
-      toast().success(t("guardrails.saved"));
-    } catch (err) {
-      this.error = err.message;
-    } finally {
-      this.busy = false;
-    }
+    const rules = this.rules.map(ruleRow);
+    this.queue = this.queue.then(async () => {
+      try {
+        await patchSettings({ guardrails: this.document(rules) });
+        this.savedRules = rules;
+        toast().success(t("guardrails.saved"));
+      } catch (err) {
+        this.error = err.message;
+      } finally {
+        this.busy = false;
+      }
+    });
+    return this.queue;
   },
 
   // test runs the page's unsaved settings over the sample. Nothing is stored.

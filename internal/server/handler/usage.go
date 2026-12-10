@@ -431,19 +431,16 @@ func (h *Usage) Providers(c *gin.Context) {
 // ActiveProviders answers GET /api/usage/active-providers: how many providers
 // have a request running now. The period is validated and echoed, not read.
 func (h *Usage) ActiveProviders(c *gin.Context) {
-	if _, msg, ok := h.requested(c, "today"); !ok {
+	w, msg, ok := h.requested(c, "today")
+	if !ok {
 		flat(c, http.StatusBadRequest, msg)
 		return
-	}
-	period := strings.TrimSpace(c.Query("period"))
-	if period == "" {
-		period = "today"
 	}
 	seen := map[string]bool{}
 	for _, a := range h.Inflight.Active() {
 		seen[a.Provider] = true
 	}
-	c.JSON(http.StatusOK, gin.H{"period": period, "activeProviders": len(seen)})
+	c.JSON(http.StatusOK, gin.H{"period": w.key, "activeProviders": len(seen)})
 }
 
 func (h *Usage) build(ctx context.Context, w usageWindow, keys []string) (usageStats, error) {
@@ -456,9 +453,10 @@ func (h *Usage) build(ctx context.Context, w usageWindow, keys []string) (usageS
 		return usageStats{}, err
 	}
 	// A range that ended in the past holds no request the last two days saw, so
-	// a "last used" time from them would sit outside it.
+	// a "last used" time from them would sit outside it. One that reaches today
+	// does, and shows the exact time as the preset does.
 	var seen map[analytics.Dims]time.Time
-	if w.to.IsZero() {
+	if w.to.IsZero() || w.to.After(h.now()) {
 		if seen, err = st.LastSeen(ctx, h.now().Add(-usageLastSeen), keys); err != nil {
 			return usageStats{}, err
 		}

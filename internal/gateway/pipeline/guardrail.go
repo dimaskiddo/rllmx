@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/dimaskiddo/rllmx/internal/gateway/guardrail"
@@ -36,7 +37,6 @@ type guardState struct {
 	// goes to a judge and not to the client.
 	keep    bool
 	note    string
-	counted bool
 	rewrote bool
 }
 
@@ -66,6 +66,7 @@ func (c *call) guardrails(ctx context.Context) (Output, bool) {
 		return c.guardRefuse(err), false
 	}
 	c.guard.found = found
+	c.countGuard(found)
 	return Output{}, true
 }
 
@@ -76,25 +77,39 @@ func (c *call) guardPolicy(ctx context.Context) (*guardrail.Policy, error) {
 	g := c.p.d.Guard
 	doc, err := c.p.d.Settings.Effective(ctx)
 	if err != nil {
-		if last := g.Engine.Last(); last != nil {
-			return last, nil
-		}
-		return nil, err
+		c.guardWarn("cannot be read", err)
+		return c.guardLast(err)
 	}
 	raw, _ := doc.GetRaw(guardKey)
 	p, err := g.Engine.Policy(raw)
 	if err != nil {
-		if last := g.Engine.Last(); last != nil {
-			return last, nil
+		if g.Engine.FirstFailure(raw) {
+			c.guardWarn("do not compile", err)
 		}
-		return nil, err
+		return c.guardLast(err)
 	}
 	return p, nil
 }
 
+// guardLast is the last policy that compiled, or the failure when none has.
+func (c *call) guardLast(err error) (*guardrail.Policy, error) {
+	if last := c.p.d.Guard.Engine.Last(); last != nil {
+		return last, nil
+	}
+	return nil, err
+}
+
+// guardWarn says a check is running on an old policy, or on none: the admin
+// cannot tell otherwise. The error is the parser's and names no pattern.
+func (c *call) guardWarn(what string, err error) {
+	if c.p.d.Log != nil {
+		c.p.d.Log.Warnf("pipeline: the guardrail settings %s: %v", what, err)
+	}
+}
+
 func (c *call) guardRefuse(err error) Output {
 	reason := "unsafe"
-	if err == guardrail.ErrLimit {
+	if errors.Is(err, guardrail.ErrLimit) {
 		reason = "limit"
 	}
 	c.p.d.Guard.refuse(reason, c)
@@ -126,11 +141,15 @@ func (c *call) applyGuardrail(d destination) (Output, bool) {
 		c.guard.note = " · GUARD exempt"
 		return Output{}, true
 	}
-	found, err := guardrail.Apply(c.req, p, c.guard.vault)
-	if err != nil {
-		return c.guardRefuse(err), false
+	// A policy that only detects cannot change the request, so the first look
+	// already said everything an apply would.
+	found := c.guard.found
+	if p.Enforcing() {
+		var err error
+		if found, err = guardrail.Apply(c.req, p, c.guard.vault); err != nil {
+			return c.guardRefuse(err), false
+		}
 	}
-	c.countGuard(found)
 	if b, ok := found.Blocking(); ok {
 		c.p.d.Guard.refuse("block", c)
 		return c.fail(http.StatusBadRequest, "guardrail", "Request blocked by the guardrails: it carries "+categoryWord(b.Category)), false
@@ -150,14 +169,13 @@ func categoryWord(category string) string {
 	return "text a rule forbids"
 }
 
-// countGuard records the rules that fired for this destination, once per
-// request: a combo member that rereads the body counts only what is new.
+// countGuard records the rules the first look found, once per request: a combo
+// member or a panel copy reads the body again and must not count it again.
 func (c *call) countGuard(found guardrail.Findings) {
 	m := c.p.d.Guard.Meter
-	if m == nil || c.guard.counted {
+	if m == nil {
 		return
 	}
-	c.guard.counted = true
 	for _, f := range found {
 		m.Guardrail(f.Rule, f.Category == guardrail.CategoryCustom, string(f.Action), f.Count)
 	}

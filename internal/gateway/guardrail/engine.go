@@ -13,6 +13,7 @@ import (
 // settings read that fails does not turn the checks off.
 type Engine struct {
 	cur atomic.Pointer[loaded]
+	bad atomic.Pointer[failed]
 }
 
 type loaded struct {
@@ -20,17 +21,36 @@ type loaded struct {
 	p   *Policy
 }
 
+// failed is the last document that did not compile. Keeping it spares a bad
+// document up to 32 regex compiles on every request.
+type failed struct {
+	raw  string
+	err  error
+	told atomic.Bool
+}
+
 // Policy returns the compiled form of a guardrails document, as stored.
 func (e *Engine) Policy(raw string) (*Policy, error) {
 	if l := e.cur.Load(); l != nil && l.raw == raw {
 		return l.p, nil
 	}
+	if f := e.bad.Load(); f != nil && f.raw == raw {
+		return nil, f.err
+	}
 	p, err := Parse([]byte(raw))
 	if err != nil {
+		e.bad.Store(&failed{raw: raw, err: err})
 		return nil, err
 	}
 	e.cur.Store(&loaded{raw: raw, p: p})
 	return p, nil
+}
+
+// FirstFailure is true once for each document that failed to compile, so the
+// caller can say so without repeating it on every request.
+func (e *Engine) FirstFailure(raw string) bool {
+	f := e.bad.Load()
+	return f != nil && f.raw == raw && f.told.CompareAndSwap(false, true)
 }
 
 // Last is the policy that last compiled, or nil when none has.

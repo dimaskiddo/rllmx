@@ -77,11 +77,17 @@ func newProfileTransport(o Options, guard *Guard, hello utls.ClientHelloID, head
 		MaxIdleConns:        idleConns,
 		MaxIdleConnsPerHost: idleConnsPerHost,
 		IdleConnTimeout:     90 * time.Second,
+		// A plain-http request returns before the timer RoundTrip arms, so this
+		// transport carries the bound itself for that branch.
+		ResponseHeaderTimeout: headers,
 	}
 	p.h2 = &http2.Transport{
 		DialTLSContext:  p.dialHTTP2,
 		ReadIdleTimeout: pingIdle,
 		PingTimeout:     pingTimeout,
+		// The health ping keeps a pooled connection alive, so without a bound it
+		// would never be let go.
+		IdleConnTimeout: 90 * time.Second,
 	}
 	return p
 }
@@ -99,6 +105,10 @@ func (p *profileTransport) dial(ctx context.Context, addr string) (net.Conn, str
 	if err != nil {
 		return nil, "", err
 	}
+	// No session cache on purpose: the Chrome preset carries no pre-shared-key
+	// extension, so a cached TLS 1.3 session could never be offered and every
+	// call would pay for a cache that resumes nothing. The presets that do carry
+	// one are older Chrome versions, which would change the fingerprint.
 	cfg := &utls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	if p.tls != nil {
 		cfg.RootCAs = p.tls.RootCAs

@@ -78,7 +78,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Selector: selector,
 		Reporter: account.NewReporter(store.Connections(), log, nil),
 		Declarer: &declaredStore{store: store, reg: h.Registry, caps: h.Capabilities},
-		Executor: mux.New(&executor.Default{Client: client, Fresh: freshClient(h.Upstream), Browser: browserClients(h.Upstream), Agents: h.Agents}, mux.Options{
+		Executor: mux.New(&executor.Default{Client: client, Fresh: freshClient(h.Upstream), Browser: h.Browser, Agents: h.Agents}, mux.Options{
 			PeekIdle: h.Stream.Stall, VertexTokens: h.Google.Vertex, MimoCookies: h.Google.Mimo, OpenCodeClient: freeLane,
 			ZedTokens: h.Zed, FreebuffSessions: h.Freebuff, QoderKey: qoderKey(h.Registry), Cache: app.Cache(),
 			KiroCreateResponse: h.Upstream.KiroCreateResponse, Antigravity429: h.Upstream.AntigravityMax429, FirstEvent: h.Stream.FirstChunk,

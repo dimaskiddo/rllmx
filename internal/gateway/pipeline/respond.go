@@ -12,6 +12,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
+	"github.com/dimaskiddo/rllmx/internal/gateway/account"
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/stream"
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
@@ -240,6 +241,17 @@ func (c *call) noteFiltered(finish string) {
 	}
 }
 
+// streamRefusal is a stream that ended on the upstream refusing this request. It
+// is judged as a refusal before the stream opened is: the model did nothing
+// wrong, so its breaker is not told.
+func (c *call) streamRefusal(err error) bool {
+	var named *stream.ChunkFailure
+	if !errors.As(err, &named) {
+		return false
+	}
+	return account.Classify(account.Input{Provider: c.dest.provider, Status: named.Status, Text: named.Reason}).RequestScoped
+}
+
 func streamFail(err error) *accountFail {
 	return &accountFail{status: stream.Status(err), class: streamClass(err), text: stream.ReasonText(err)}
 }
@@ -303,7 +315,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 	c.setUsage(res.Usage)
 	c.row.TTFBMs = res.TTFT.Milliseconds()
 	if res.Err != nil {
-		if c.p.d.Health != nil {
+		if c.p.d.Health != nil && !c.streamRefusal(res.Err) {
 			c.p.d.Health.Record(c.dest.provider, c.dest.model, false, 0)
 		}
 		c.errClass = streamClass(res.Err)
@@ -377,7 +389,7 @@ type lazyClient struct {
 
 func (l *lazyClient) start() error {
 	if !l.opened {
-		if l.guard.commit() {
+		if l.guard.stop() {
 			return errFirstToken
 		}
 		l.opened = true

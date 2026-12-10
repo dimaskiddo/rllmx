@@ -166,3 +166,22 @@ func textOf(data []byte) string {
 	}
 	return out.String()
 }
+
+func TestACustomToolCallIsRestoredAsRawTextNotAsJSON(t *testing.T) {
+	h := newHoldback(swapper{"<<RLLMX_SECRET_3>>": "say \"hi\""})
+	var got strings.Builder
+	// Only the first delta of a custom call says it is one.
+	for i, part := range []string{"*** Begin <<RLLMX_SEC", "RET_3>> end"} {
+		ch := translate.Chunk{ToolCalls: []translate.ToolCallDelta{{Index: 0, Arguments: part, Custom: i == 0}}}
+		h.apply(&ch)
+		got.WriteString(ch.ToolCalls[0].Arguments)
+	}
+	fin := translate.Chunk{FinishReason: "tool_calls"}
+	h.apply(&fin)
+	for _, d := range fin.ToolCalls {
+		got.WriteString(d.Arguments)
+	}
+	if got.String() != "*** Begin say \"hi\" end" {
+		t.Errorf("%q", got.String())
+	}
+}

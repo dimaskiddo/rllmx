@@ -393,3 +393,16 @@ func TestAnUnprovenAddressOnlyEverMatchesAnExactAdminEntry(t *testing.T) {
 		t.Fatalf("an unproven address on an exact entry: ok %v role %q, want the admin", ok, role(admin.Value))
 	}
 }
+
+func TestNamesTheLookupTreatsAsOneAccountShareOneCounter(t *testing.T) {
+	// The user lookup folds case with strings.EqualFold, which joins ſ with s and
+	// the Kelvin sign with k; a counter that only lower-cases would split them.
+	for _, pair := range [][2]string{{"Admin", "admin"}, {"mass", "maſſ"}, {"kim", "Kim"}, {" Admin ", "ADMIN"}} {
+		if AccountKey(pair[0]) != AccountKey(pair[1]) {
+			t.Errorf("%q and %q count as different accounts", pair[0], pair[1])
+		}
+	}
+	if AccountKey("admin") == AccountKey("admins") {
+		t.Error("two names share a counter")
+	}
+}

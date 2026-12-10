@@ -181,13 +181,13 @@ func (r *Registry) hist(m map[histKey]*histogram, k histKey) *histogram {
 func (h *histogram) observe(v float64) {
 	h.count++
 	h.sum += v
-	for i, b := range buckets {
-		if v <= b {
-			h.counts[i]++
-			return
-		}
-	}
-	h.counts[len(buckets)]++
+	h.counts[slot(buckets[:], v)]++
+}
+
+// slot is the bucket a value falls in; a value on a bound belongs to that bound.
+func slot(bounds []float64, v float64) int {
+	i, _ := slices.BinarySearch(bounds, v)
+	return i
 }
 
 // codeOf files a status as the class the dashboard shows.
@@ -372,17 +372,23 @@ func (o *writer) histograms(name, help string, m map[histKey]histogram) {
 	})
 	for _, k := range keys {
 		h := m[k]
-		base := pair("provider", k.provider) + pair("model", k.model)
-		var cum uint64
-		for i, b := range buckets {
-			cum += h.counts[i]
-			o.raw(name + "_bucket" + braces(base+pair("le", num(b))) + " " + strconv.FormatUint(cum, 10) + "\n")
-		}
-		cum += h.counts[len(buckets)]
-		o.raw(name + "_bucket" + braces(base+pair("le", "+Inf")) + " " + strconv.FormatUint(cum, 10) + "\n")
-		o.raw(name + "_sum" + braces(base) + " " + num(h.sum) + "\n")
-		o.raw(name + "_count" + braces(base) + " " + strconv.FormatUint(h.count, 10) + "\n")
+		o.series(name, pair("provider", k.provider)+pair("model", k.model), buckets[:], h.counts[:], h.sum, h.count)
 	}
+}
+
+// series writes one histogram's lines: the cumulative buckets, +Inf, the sum and
+// the count. counts holds one more slot than bounds, for +Inf. The caller has
+// written the family's header.
+func (o *writer) series(name, labels string, bounds []float64, counts []uint64, sum float64, n uint64) {
+	var cum uint64
+	for i, b := range bounds {
+		cum += counts[i]
+		o.raw(name + "_bucket" + braces(labels+pair("le", num(b))) + " " + strconv.FormatUint(cum, 10) + "\n")
+	}
+	cum += counts[len(bounds)]
+	o.raw(name + "_bucket" + braces(labels+pair("le", "+Inf")) + " " + strconv.FormatUint(cum, 10) + "\n")
+	o.raw(name + "_sum" + braces(labels) + " " + num(sum) + "\n")
+	o.raw(name + "_count" + braces(labels) + " " + strconv.FormatUint(n, 10) + "\n")
 }
 
 // runtime writes the two standard gauges from runtime/metrics.

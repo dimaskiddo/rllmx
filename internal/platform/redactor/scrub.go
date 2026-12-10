@@ -80,14 +80,24 @@ func SensitiveName(name string) bool {
 // a URL.
 func Scrub(s string) string {
 	if queryTrace.MatchString(s) {
-		s = sqlLiteral.ReplaceAllString(s, "'"+Redacted+"'")
+		s = replace(sqlLiteral, s, "'"+Redacted+"'")
 	}
 	for _, p := range Secrets {
-		s = p.Re.ReplaceAllString(s, Redacted)
+		s = replace(p.Re, s, Redacted)
 	}
-	s = bearer.ReplaceAllString(s, Redacted)
-	s = queryKey.ReplaceAllString(s, "${1}"+Redacted)
-	return userInfo.ReplaceAllString(s, "${1}"+Redacted+"@")
+	s = replace(bearer, s, Redacted)
+	s = replace(queryKey, s, "${1}"+Redacted)
+	return replace(userInfo, s, "${1}"+Redacted+"@")
+}
+
+// replace is ReplaceAllString that hands the text back as it is when the
+// pattern finds nothing. Most log lines hold no secret, and a replace that
+// builds a new string for each of a dozen patterns copies every one of them.
+func replace(re *regexp.Regexp, s, repl string) string {
+	if !re.MatchString(s) {
+		return s
+	}
+	return re.ReplaceAllString(s, repl)
 }
 
 // Value returns v without secrets. A sensitive key hides any value except a

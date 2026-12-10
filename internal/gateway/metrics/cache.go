@@ -47,11 +47,7 @@ func (c *cacheCounts) similarity(score float64) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	i := 0
-	for i < len(similarityBuckets) && score > similarityBuckets[i] {
-		i++
-	}
-	c.sim.counts[i]++
+	c.sim.counts[slot(similarityBuckets[:], score)]++
 	c.sim.sum += score
 	c.sim.count++
 }
@@ -93,13 +89,5 @@ func (r *Registry) writeCache(out *writer) {
 
 	out.family("rllmx_cache_lookups", "counter", "Response cache decisions by layer (exact, semantic) and result (hit, miss, bypass).", lookups)
 	out.header("rllmx_cache_similarity", "histogram", "Cosine similarity of each semantic cache hit.")
-	var cum uint64
-	for i, b := range similarityBuckets {
-		cum += counts[i]
-		out.raw("rllmx_cache_similarity_bucket" + braces(pair("le", num(b))) + " " + strconv.FormatUint(cum, 10) + "\n")
-	}
-	cum += counts[len(similarityBuckets)]
-	out.raw("rllmx_cache_similarity_bucket" + braces(pair("le", "+Inf")) + " " + strconv.FormatUint(cum, 10) + "\n")
-	out.raw("rllmx_cache_similarity_sum " + num(sum) + "\n")
-	out.raw("rllmx_cache_similarity_count " + strconv.FormatUint(n, 10) + "\n")
+	out.series("rllmx_cache_similarity", "", similarityBuckets[:], counts[:], sum, n)
 }

@@ -617,6 +617,19 @@ func TestACustomRangeSkipsTheLastSeenWindowAndAPresetKeepsIt(t *testing.T) {
 	}
 }
 
+func TestACustomRangeThatEndsTodayReadsTheLastSeenTimesAndOneThatEndedBeforeDoesNot(t *testing.T) {
+	r := newUsageRig(t)
+	today := r.now.In(r.loc).Format("2006-01-02")
+	r.m.call("GET", "/api/usage/stats?period=custom&from=2026-11-05&to="+today, "", true)
+	if r.f.seenAsked != 1 {
+		t.Fatalf("a range that reaches today read the last-seen window %d times, want 1", r.f.seenAsked)
+	}
+	r.m.call("GET", "/api/usage/stats?period=custom&from=2026-11-05&to=2026-11-08", "", true)
+	if r.f.seenAsked != 1 {
+		t.Fatal("a range that ended in the past merged in the last two days' times")
+	}
+}
+
 func TestACustomChartHasOnePointPerDayFromTheFirstToTheLast(t *testing.T) {
 	r := newUsageRig(t)
 	r.f.buckets = []analytics.Bucket{

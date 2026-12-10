@@ -400,3 +400,58 @@ func TestAnExemptDestinationTakesARequestWhoseSecretSitsInAFieldTheHubCannotRewr
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
 }
+
+func guardCount(r *rig) string {
+	var b strings.Builder
+	r.p.d.Guard.Meter.(*metrics.Registry).Write(&b, metrics.Info{})
+	return b.String()
+}
+
+func TestAFusionPanelCountsWhatTheRequestHeldOnce(t *testing.T) {
+	ok := tests.Reply{ContentType: "application/json", Body: okJSON}
+	r := fusionRig(t, `{"guardrails":{"mode":"redact"},"comboStrategies":{"chain":{"fallbackStrategy":"fusion","judgeModel":"wire/short"}}}`,
+		[]string{"forced/fm", "wire/short"}, ok, ok, ok)
+	r.conn("forced", "k1")
+	r.conn("wire", "k3")
+	reg := metrics.New(nil)
+	reg.GuardrailRules([]string{"github_token"})
+	r.p.d.Guard = &Guardrail{Engine: &guardrail.Engine{}, Meter: reg}
+	body := `{"model":"chain","messages":[{"role":"user","content":"my token is ` + guardSecret + ` ok"}]}`
+	if out, _ := r.do("/v1/chat/completions", body); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	var b strings.Builder
+	reg.Write(&b, metrics.Info{})
+	if !strings.Contains(b.String(), `rllmx_guardrail_findings_total{rule="github_token",action="redact"} 1`) {
+		t.Errorf("the panel and the judge counted the request's finding more than once:\n%s", b.String())
+	}
+}
+
+func TestADetectOnlyPolicyIsScannedOncePerRequest(t *testing.T) {
+	r := guardRig(t, guardRow("detect"), tests.Reply{ContentType: "application/json", Body: okJSON})
+	out := r.runWith(identity.Caller{ID: "k"}, "/v1/chat/completions", guardFormats[0].body(guardSecret), nil)
+	if out.Status != 200 || !strings.Contains(guardCount(r), `rllmx_guardrail_findings_total{rule="github_token",action="detect"} 1`) {
+		t.Fatalf("%d %s", out.Status, guardCount(r))
+	}
+	if !strings.Contains(strings.Join(r.log.Lines(), "\n"), "GUARD github_token:detect×1") {
+		t.Errorf("the route line lost the finding: %v", r.log.Lines())
+	}
+}
+
+func TestABadPolicyIsLoggedOnceAndTheLastGoodOneStays(t *testing.T) {
+	ok := tests.Reply{ContentType: "application/json", Body: okJSON}
+	r := guardRig(t, guardRow("redact"), ok, ok, ok)
+	if out := r.runWith(identity.Caller{ID: "k"}, "/v1/chat/completions", guardFormats[0].body(guardSecret), nil); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	r.p.d.Settings = tests.Settings{JSON: `{"guardrails":{"mode":"nonsense"}}`}
+	for i := 1; i <= 2; i++ {
+		out := r.runWith(identity.Caller{ID: "k"}, "/v1/chat/completions", guardFormats[0].body(guardSecret), nil)
+		if out.Status != 200 || strings.Contains(string(r.up.Calls()[i].Body), guardSecret) {
+			t.Fatalf("the last good policy was not kept: %d %s", out.Status, r.up.Calls()[i].Body)
+		}
+	}
+	if n := strings.Count(strings.Join(r.log.Lines(), "\n"), "guardrail settings do not compile"); n != 1 {
+		t.Errorf("the failure was logged %d times: %v", n, r.log.Lines())
+	}
+}

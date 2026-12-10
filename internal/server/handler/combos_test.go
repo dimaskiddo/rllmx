@@ -167,3 +167,34 @@ func TestAComboDropsARepeatedModel(t *testing.T) {
 		t.Fatal("a controlled model was accepted")
 	}
 }
+
+func TestASuggestionSkipsAModelWhoseBreakerIsOpen(t *testing.T) {
+	m := newMgmtRig(t)
+	m.ok(t, "POST", "/api/providers",
+		`{"provider":"openai","apiKey":"k","name":"a","providerSpecificData":{"enabledModels":["gpt-4o"]}}`, 201)
+	m.ok(t, "POST", "/api/providers",
+		`{"provider":"anthropic","apiKey":"k","name":"b","providerSpecificData":{"enabledModels":["claude-x"]}}`, 201)
+	p := probe.New(probe.Options{
+		Pipeline: func() (probe.Handler, error) { return &countingHandler{}, nil },
+		Nodes:    func() probe.NodeReader { return m.st.Store.Nodes() },
+		KV:       func() catalog.KV { return m.st.Store.KV() },
+		Registry: m.pc.Registry,
+	})
+	tr := health.NewTracker(time.Now)
+	for range 5 {
+		tr.Record("openai", "gpt-4o", false, 0)
+	}
+	if !tr.Open("openai", "gpt-4o") {
+		t.Fatal("the breaker did not open")
+	}
+	comboRoutes(m, &Combos{
+		DB:      func() *repository.Store { return m.st.Store },
+		Probe:   func() (*probe.Prober, error) { return p, nil },
+		Tracker: tr,
+	})
+	out := m.ok(t, "GET", "/api/combos/suggest", "", 200)
+	models := out["models"].([]any)
+	if len(models) != 1 || models[0] != "anthropic/claude-x" {
+		t.Fatalf("a model turned away by its breaker was suggested: %v", models)
+	}
+}

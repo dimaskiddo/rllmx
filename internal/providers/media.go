@@ -74,9 +74,9 @@ func buildMedia(_ context.Context, app *App) (*media.Pipeline, error) {
 		ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: 5, BodyCap: -1,
 		Curves: h.Upstream.Curves,
 	})
-	browser := map[string]llm.Client{}
-	for p, b := range browserClients(h.Upstream) {
-		browser[string(p)] = media.HTTP{Client: b.Client}
+	browser := make(map[network.Profile]llm.Client, len(h.Browser))
+	for p, b := range h.Browser {
+		browser[p] = media.HTTP{Client: b.Client}
 	}
 	deps := media.Deps{
 		Browser:     browser,

@@ -911,3 +911,19 @@ func TestAStandardUserCannotSetRateLimits(t *testing.T) {
 		t.Fatalf("a standard user stored limits: %v", all)
 	}
 }
+
+func TestAnUnreadableRateTableIsAStorageFaultNotAnEmptyOne(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, _ := rig.create(t, "laptop")
+	rig.call(t, http.MethodPut, "/api/keys/"+id, `{"rate":{"rpmLimit":5}}`, keysLocalPeer)
+	rig.keys.Rates = quota.NewRates(func() *repository.Store { return nil }, nil)
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/keys", ""},
+		{http.MethodGet, "/api/keys/" + id, ""},
+		{http.MethodPut, "/api/keys/" + id, `{"name":"renamed"}`},
+	} {
+		if rec := rig.call(t, c.method, c.path, c.body, keysLocalPeer); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s %s: %d %s, want a storage fault so the page never shows the limits as empty", c.method, c.path, rec.Code, rec.Body.String())
+		}
+	}
+}

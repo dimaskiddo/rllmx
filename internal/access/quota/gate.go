@@ -184,8 +184,14 @@ func (g *Gate) sweepLocked(now time.Time) {
 			return
 		}
 		e := front.Value.(*entry)
-		if now.Sub(e.last) < gateIdleTTL || !e.idle() {
+		if now.Sub(e.last) < gateIdleTTL {
 			return
+		}
+		if !e.idle() {
+			// A stream older than the TTL is still counted: it goes to the back
+			// instead of holding up the idle entries behind it.
+			g.lru.MoveToBack(front)
+			continue
 		}
 		g.dropLocked(e)
 	}

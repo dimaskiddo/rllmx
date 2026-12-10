@@ -144,7 +144,7 @@ Off by default; the two tuning rows are read only when `UPTIME_HEARTBEAT_URL` is
 
 | Variable | Default | Detail |
 |---|---|---|
-| `UPTIME_HEARTBEAT_URL` | empty | The push monitor's address (Uptime Kuma, Healthchecks, Better Stack). Empty registers no runner and makes no request. Treated as a secret, because the monitor's token is in the path or query: it is never logged, shown in the dashboard or put in an error. `https` only, except `http` for this machine or a host listed in `UPSTREAM_ALLOW_PRIVATE`. A monitor on a private address needs that entry too; link-local and cloud metadata addresses are refused even when listed. A value that does not meet this stops the start. |
+| `UPTIME_HEARTBEAT_URL` | empty | The push monitor's address (Uptime Kuma, Healthchecks, Better Stack). Empty registers no runner and makes no request. Treated as a secret, because the monitor's token is in the path or query: it is never logged, shown in the dashboard or put in an error. `https` only, except `http` for this machine or a host listed in `UPSTREAM_ALLOW_PRIVATE`. The monitor's own host is permitted for the ping and for nothing else, so a monitor on this machine or a private network needs no entry to be reached; link-local and cloud metadata addresses are refused regardless. A value that does not meet this stops the start. |
 | `UPTIME_HEARTBEAT_INTERVAL` | `60s` | The time between pings, 10s to 24h. An unreadable or out-of-range value uses the default and says so at start. |
 | `UPTIME_HEARTBEAT_TIMEOUT` | `10s` | How long one ping may take, 1s to 60s, with the same fallback. |
 

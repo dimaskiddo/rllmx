@@ -54,11 +54,7 @@ func (r *Registry) AdmissionWait(seconds float64) {
 	a := &r.admission
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	i := 0
-	for i < len(waitBuckets) && seconds > waitBuckets[i] {
-		i++
-	}
-	a.wait.counts[i]++
+	a.wait.counts[slot(waitBuckets[:], seconds)]++
 	a.wait.sum += seconds
 	a.wait.count++
 }
@@ -83,14 +79,6 @@ func (r *Registry) writeAdmission(out *writer, queued int64) {
 
 	out.family("rllmx_admission_rejections", "counter", "Requests refused admission by scope (ip, key) and reason.", rejected)
 	out.header("rllmx_admission_queue_wait_seconds", "histogram", "Seconds an admitted request waited in a key's line.")
-	var cum uint64
-	for i, b := range waitBuckets {
-		cum += counts[i]
-		out.raw("rllmx_admission_queue_wait_seconds_bucket" + braces(pair("le", num(b))) + " " + strconv.FormatUint(cum, 10) + "\n")
-	}
-	cum += counts[len(waitBuckets)]
-	out.raw("rllmx_admission_queue_wait_seconds_bucket" + braces(pair("le", "+Inf")) + " " + strconv.FormatUint(cum, 10) + "\n")
-	out.raw("rllmx_admission_queue_wait_seconds_sum " + num(sum) + "\n")
-	out.raw("rllmx_admission_queue_wait_seconds_count " + strconv.FormatUint(n, 10) + "\n")
+	out.series("rllmx_admission_queue_wait_seconds", "", waitBuckets[:], counts[:], sum, n)
 	out.family("rllmx_admission_queued", "gauge", "Requests waiting in a key's line right now.", []sample{{value: strconv.FormatInt(queued, 10)}})
 }

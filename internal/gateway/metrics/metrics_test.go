@@ -313,3 +313,12 @@ func TestAdmissionFamiliesAreWrittenAtZeroAndCountOnlyKnownLabels(t *testing.T) 
 	nilReg.Admission("key", "rpm")
 	nilReg.AdmissionWait(1)
 }
+
+func TestAValueOnABoundFallsInThatBucketAndOnePastItInTheNext(t *testing.T) {
+	bounds := []float64{0.25, 0.5, 1}
+	for v, want := range map[float64]int{0: 0, 0.25: 0, 0.2501: 1, 0.5: 1, 1: 2, 1.0001: 3, 1e9: 3} {
+		if got := slot(bounds, v); got != want {
+			t.Errorf("slot(%v) = %d, want %d", v, got, want)
+		}
+	}
+}

@@ -158,7 +158,6 @@
   "guardrails.customEmpty": "No custom rules yet.",
   "guardrails.customHint": "A rule matches a regular expression (RE2 syntax, up to 512 bytes, never empty text) or a keyword, ignoring case. A rule can set its own action. At most 32 rules.",
   "guardrails.detected": "Detected",
-  "guardrails.detector": "Detector",
   "guardrails.enabled": "On",
   "guardrails.exempt": "Not checked, set in the environment:",
   "guardrails.exemptNone": "Every destination is checked. The environment lists GUARDRAIL_ALLOW_PROVIDERS, GUARDRAIL_ALLOW_MODELS and GUARDRAIL_ALLOW_HOSTS name the only exceptions, and they are empty.",

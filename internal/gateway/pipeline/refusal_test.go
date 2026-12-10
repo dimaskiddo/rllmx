@@ -324,3 +324,27 @@ func TestAComboReadsARefusalAndWhatItIsNot(t *testing.T) {
 		}
 	}
 }
+
+func TestAnInStreamRefusalAfterContentIsNotCountedAgainstTheModel(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Chunks: []string{
+		sseChunks()[0],
+		`data: {"error":{"type":"invalid_request_error","message":"the prompt was refused"}}` + "\n\n",
+	}})
+	r.conn(nodeID, "k1")
+	r.do("/v1/chat/completions", `{"model":"`+nodeID+`/m","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if recs := r.hlt.all(); len(recs) != 0 {
+		t.Fatalf("a request-scoped refusal opened the model's breaker: %+v", recs)
+	}
+}
+
+func TestAnInStreamOverloadAfterContentIsCountedAgainstTheModel(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Chunks: []string{
+		sseChunks()[0],
+		`data: {"error":{"type":"overloaded_error","message":"busy"}}` + "\n\n",
+	}})
+	r.conn(nodeID, "k1")
+	r.do("/v1/chat/completions", `{"model":"`+nodeID+`/m","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if recs := r.hlt.all(); len(recs) != 1 || recs[0].ok {
+		t.Fatalf("a model fault was not counted: %+v", recs)
+	}
+}

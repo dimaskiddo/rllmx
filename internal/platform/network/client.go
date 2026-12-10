@@ -144,11 +144,17 @@ func NewClient(o Options) *http.Client {
 			headerBound: o.connectTimeout(),
 		}
 	}
+	return guardedClient(namedTransport{next: transport, bounds: &boundCache{}}, o)
+}
+
+// guardedClient is the client every guarded call goes through: the transport it
+// is given, and the redirect rule of the options.
+func guardedClient(transport http.RoundTripper, o Options) *http.Client {
 	max := o.redirects()
 	return &http.Client{
 		// Every call through this client that names no identity leaves as the
 		// browser rather than as the Go client.
-		Transport: namedTransport{next: transport, bounds: &boundCache{}},
+		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			// via holds the requests already made, so a limit of 3 refuses the
 			// fourth redirect.
@@ -183,10 +189,7 @@ func NewProfiled(o Options, p Profile) *http.Client {
 	if !p.Active() {
 		return NewClient(o)
 	}
-	o.HTTP3 = false
-	base := NewClient(o)
 	guard := NewDialer(o.connectTimeout(), o.Allow)
 	transport := newProfileTransport(o, guard, p.helloID(), o.connectTimeout())
-	base.Transport = namedTransport{next: transport, bounds: &boundCache{}}
-	return base
+	return guardedClient(namedTransport{next: transport, bounds: &boundCache{}}, o)
 }

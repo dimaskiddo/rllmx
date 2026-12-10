@@ -8,6 +8,7 @@ import (
 
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
 
 // What one request may cost to check.
@@ -36,15 +37,6 @@ type Finding struct {
 
 // Findings are what a check found, in the order the rules were first hit.
 type Findings []Finding
-
-// Total is the number of matches.
-func (f Findings) Total() int {
-	n := 0
-	for _, x := range f {
-		n += x.Count
-	}
-	return n
-}
 
 // Blocking is the first finding whose action refuses the request.
 func (f Findings) Blocking() (Finding, bool) {
@@ -158,8 +150,12 @@ func (s *scanner) request(req *translate.Request) error {
 			m.Content[j].Text = out
 		}
 		var err error
-		if m.Reasoning, err = s.text(m.Reasoning, false); err != nil {
-			return err
+		// A signed block is checked by its provider against the exact text, so a
+		// rewrite would make the next turn fail.
+		if m.ReasoningSignature == "" {
+			if m.Reasoning, err = s.text(m.Reasoning, false); err != nil {
+				return err
+			}
 		}
 		if m.MidSystem, err = s.text(m.MidSystem, false); err != nil {
 			return err
@@ -173,6 +169,11 @@ func (s *scanner) request(req *translate.Request) error {
 			return err
 		}
 	}
+	user, err := s.text(req.Params.User, false)
+	if err != nil {
+		return err
+	}
+	req.Params.User = user
 	return s.extra(req.Extra)
 }
 
@@ -207,14 +208,17 @@ func (s *scanner) text(in string, js bool) (string, error) {
 	if in == "" {
 		return in, nil
 	}
+	// A detect-only policy reads what fits and sends the rest on untouched: it
+	// must never shorten what it was only asked to look at.
+	view := in
 	if len(in) > maxField || s.total+len(in) > maxTotal {
 		if s.p.Enforcing() {
 			return in, ErrLimit
 		}
-		in = in[:min(len(in), maxField, max(0, maxTotal-s.total))]
+		view = text.CutBytes(in, min(maxField, max(0, maxTotal-s.total)))
 	}
-	s.total += len(in)
-	hits := s.hits(in)
+	s.total += len(view)
+	hits := s.hits(view, js)
 	if len(hits) == 0 {
 		return in, nil
 	}
@@ -222,8 +226,10 @@ func (s *scanner) text(in string, js bool) (string, error) {
 	last := 0
 	for _, h := range hits {
 		r := s.p.rules[h.rule]
-		if s.replace++; s.replace > maxReplace && s.p.Enforcing() {
-			return in, ErrLimit
+		if r.action != Detect {
+			if s.replace++; s.replace > maxReplace {
+				return in, ErrLimit
+			}
 		}
 		s.add(r, 1)
 		if !s.apply {
@@ -270,10 +276,14 @@ func unjson(span string) string {
 
 // hits is every non-overlapping match in the text, leftmost first, the longer
 // one winning a shared start and the earlier rule a tie.
-func (s *scanner) hits(in string) []hit {
+func (s *scanner) hits(in string, js bool) []hit {
 	var cand []hit
 	var lower string
 	haveLower, digits, haveDigits := false, false, false
+	scan := in
+	if js {
+		scan = blankEscapes(in)
+	}
 	for i := range s.p.rules {
 		r := &s.p.rules[i]
 		if len(r.need) > 0 {
@@ -292,7 +302,7 @@ func (s *scanner) hits(in string) []hit {
 				continue
 			}
 		}
-		cand = s.matches(cand, in, i, r)
+		cand = s.matches(cand, scan, in, i, r)
 		if len(cand) > 4*maxReplace {
 			break
 		}
@@ -321,16 +331,19 @@ func (s *scanner) hits(in string) []hit {
 	return out
 }
 
-func (s *scanner) matches(dst []hit, in string, idx int, r *rule) []hit {
+// matches runs the rule on scan, which has the length of in: a check reads the
+// span of in itself. At most one past the cap is taken, because a rule that
+// runs over it refuses the request anyway.
+func (s *scanner) matches(dst []hit, scan, in string, idx int, r *rule) []hit {
 	if r.group == 0 {
-		for _, loc := range r.re.FindAllStringIndex(in, -1) {
+		for _, loc := range r.re.FindAllStringIndex(scan, 4*maxReplace+1) {
 			if r.check == nil || r.check(in[loc[0]:loc[1]]) {
 				dst = append(dst, hit{loc[0], loc[1], idx})
 			}
 		}
 		return dst
 	}
-	for _, loc := range r.re.FindAllStringSubmatchIndex(in, -1) {
+	for _, loc := range r.re.FindAllStringSubmatchIndex(scan, 4*maxReplace+1) {
 		a, b := loc[2*r.group], loc[2*r.group+1]
 		if a < 0 || (r.check != nil && !r.check(in[a:b])) {
 			continue
@@ -338,6 +351,30 @@ func (s *scanner) matches(dst []hit, in string, idx int, r *rule) []hit {
 		dst = append(dst, hit{a, b, idx})
 	}
 	return dst
+}
+
+// blankEscapes puts spaces over each JSON escape, so a word boundary that the
+// escape hides (the n of a \n sits against the text after it) is seen again. The
+// length is kept, which keeps every offset.
+func blankEscapes(in string) string {
+	b := []byte(in)
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' {
+			continue
+		}
+		n := 1
+		switch {
+		case i+1 < len(b) && b[i+1] == 'u':
+			n = min(6, len(b)-i)
+		case i+1 < len(b) && b[i+1] < 0x80:
+			n = 2
+		}
+		for j := 0; j < n; j++ {
+			b[i+j] = ' '
+		}
+		i += n - 1
+	}
+	return string(b)
 }
 
 func containsAny(s string, subs []string) bool {

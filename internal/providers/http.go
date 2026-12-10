@@ -26,6 +26,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/gateway/health"
 	"github.com/dimaskiddo/rllmx/internal/gateway/metrics"
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
+	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/freebuff"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/github"
@@ -77,6 +78,10 @@ type HTTP struct {
 	Stream *settings.Stream
 	// Upstream is the outbound network setting: connect timeout and allow list.
 	Upstream *settings.Upstream
+	// Browser is the clients of each browser profile, built once: the chat
+	// executor and the media pipeline share them, so a lane that declares a
+	// profile is served by one pool whichever pipeline it reaches.
+	Browser map[network.Profile]executor.Browser
 	// Media is the checked MEDIA_* configuration.
 	Media *settings.Media
 	// Saver is the checked SAVER_* configuration.
@@ -218,6 +223,7 @@ func NewHTTP(app *App) (*HTTP, error) {
 		Inflight:      health.NewInflight(time.Now),
 		Stream:        cfg.Stream,
 		Upstream:      upstreamCfg,
+		Browser:       browserClients(upstreamCfg),
 		Media:         cfg.Media,
 		Saver:         cfg.Saver,
 		Unchecked:     cfg.Guard,
@@ -282,6 +288,11 @@ func sidecarHosts(cfg *settings.Config) string {
 	if cfg.Media != nil {
 		if host := urlHost(cfg.Media.SearxngURL); host != "" {
 			parts = append(parts, "searxng="+host)
+		}
+	}
+	if cfg.Heartbeat != nil {
+		if host := urlHost(cfg.Heartbeat.URL); host != "" {
+			parts = append(parts, "heartbeat="+host)
 		}
 	}
 	return strings.Join(parts, ",")

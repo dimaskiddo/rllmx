@@ -88,11 +88,13 @@ func NewAuthenticator(store *Store, keys *Keys, hasher Hasher, initial string, s
 	}
 }
 
-// AccountKey names an account in the account limiter. The name is lower-cased
-// because sign-in matches it without regard to case, and a name that is no user
-// is counted the same, so a lock never says which names exist.
+// AccountKey names an account in the account limiter. Sign-in matches a name
+// with strings.EqualFold, so the key folds the same way: through upper case, or
+// "ſ" would count as an account of its own and every such letter would double the
+// tries. A name that is no user is counted the same, so a lock never says which
+// names exist.
 func AccountKey(name string) string {
-	return "acct:" + strings.ToLower(strings.TrimSpace(name))
+	return "acct:" + strings.ToLower(strings.ToUpper(strings.TrimSpace(name)))
 }
 
 // SessionInfo names the signed-in caller and their role. The `pv` claim must

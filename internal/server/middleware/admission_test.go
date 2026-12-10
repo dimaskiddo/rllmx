@@ -257,3 +257,20 @@ func TestAClientThatLeavesWhileQueuedCostsNothingAndIsNotAnswered(t *testing.T) 
 		t.Fatalf("%d %q", rig.gate.Queued(), rec.Body.String())
 	}
 }
+
+func TestAPanickingHandlerGivesItsSlotBack(t *testing.T) {
+	rig := newAdmissionRig(t, quota.GateConfig{}, identity.Caller{ID: "k1"})
+	rig.setRate(t, "k1", quota.Rate{Concurrency: 1})
+	r := tests.NewEngine(t)
+	r.Use(Recover(&tests.Log{}))
+	r.Use(func(c *gin.Context) { server.WithCaller(c, identity.Caller{ID: "k1"}) })
+	r.Use(Admission(rig.gate, rig.rates, rig.trust, rig.spy))
+	r.POST("/boom", func(*gin.Context) { panic("a handler fault") })
+	r.POST("/v1/chat/completions", reached)
+	if rec := send(r, http.MethodPost, "/boom", nil, `{}`, "203.0.113.9:5000"); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("the panic answered %d", rec.Code)
+	}
+	if rec := send(r, http.MethodPost, "/v1/chat/completions", nil, `{}`, "203.0.113.9:5000"); rec.Code != http.StatusOK {
+		t.Fatalf("the slot the panic held was never released: %d", rec.Code)
+	}
+}

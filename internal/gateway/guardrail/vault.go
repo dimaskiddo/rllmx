@@ -98,7 +98,10 @@ func (v *Vault) replace(s string, escape bool) string {
 		}
 		b.WriteString(s[:i])
 		s = s[i:]
-		end := strings.Index(s, tokenClose)
+		// Only a token's own length is searched: a longer one is no token, and an
+		// answer full of unclosed openers would otherwise cost a scan of the rest
+		// of the text for each.
+		end := strings.Index(s[:min(len(s), maxToken)], tokenClose)
 		if end < 0 || end+len(tokenClose) > maxToken {
 			b.WriteString(tokenOpen)
 			s = s[len(tokenOpen):]

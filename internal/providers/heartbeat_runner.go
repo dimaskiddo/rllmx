@@ -57,7 +57,7 @@ func newHeartbeatRunner(app *App, h *HTTP) *heartbeatRunner {
 	target := server.HealthTargetOf(h.Settings)
 	return &heartbeatRunner{
 		url: cfg.URL, interval: cfg.Interval, timeout: cfg.Timeout,
-		client: heartbeatClient(h.Upstream.Allow, cfg.Timeout),
+		client: heartbeatClient(heartbeatAllow(h), cfg.Timeout),
 		ready:  app.Data().Gate.Wait,
 		live: func(ctx context.Context) string {
 			store := app.Data().Runner.Store()
@@ -74,6 +74,13 @@ func newHeartbeatRunner(app *App, h *HTTP) *heartbeatRunner {
 		},
 		log: app.Log, now: time.Now, ctx: ctx, cancel: cancel,
 	}
+}
+
+// heartbeatAllow is the provider list with the heartbeat's own host added, for
+// the ping and nothing else. Start-up accepts a clear-text address only for this
+// machine or a host the operator listed, and the guard would refuse the first.
+func heartbeatAllow(h *HTTP) *network.Allow {
+	return h.Upstream.Allow.With(urlHost(h.Heartbeat.URL))
 }
 
 // heartbeatClient follows no redirect, because the token is in the request, and

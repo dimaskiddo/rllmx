@@ -297,3 +297,15 @@ func flatten(v any) []string {
 	}
 	return []string{fmt.Sprint(v)}
 }
+
+func TestAScrubbedLineWithNoSecretIsNotCopied(t *testing.T) {
+	line := "id=7 GET /v1/chat/completions 200 · IN 120 · OUT 48 · ACC main · try 1"
+	if got := Scrub(line); got != line {
+		t.Fatalf("a clean line changed: %q", got)
+	}
+	// Each of the dozen passes used to build a copy, so a copying Scrub costs
+	// dozens of allocations; the race detector adds a few of its own.
+	if n := testing.AllocsPerRun(50, func() { _ = Scrub(line) }); n > 16 {
+		t.Errorf("a clean line cost %v allocations; the passes are copying it", n)
+	}
+}

@@ -171,7 +171,7 @@ func TestRedactMaskAndBlockActOnTheHubRequest(t *testing.T) {
 	t.Run("detect leaves the text and counts", func(t *testing.T) {
 		r := build()
 		f, _ := Apply(r, policy(t, `{"mode":"detect"}`), nil)
-		if !strings.Contains(r.Messages[1].Text(), secret) || f.Total() != 4 || f.Rewrites() {
+		if !strings.Contains(r.Messages[1].Text(), secret) || total(f) != 4 || f.Rewrites() {
 			t.Errorf("%v %s", f, r.Messages[1].Text())
 		}
 	})
@@ -203,7 +203,7 @@ func TestAMatchInAnUnmodeledFieldRefusesAnEnforcingPolicy(t *testing.T) {
 		t.Errorf("redact: %v", err)
 	}
 	f, err := Apply(req, policy(t, `{"mode":"detect"}`), nil)
-	if err != nil || f.Total() != 1 {
+	if err != nil || total(f) != 1 {
 		t.Errorf("detect: %v %v", f, err)
 	}
 }
@@ -297,8 +297,8 @@ func TestParseRefusesWhatItCannotRunSafely(t *testing.T) {
 func TestAMissingModeDetectsAndOffStaysOff(t *testing.T) {
 	for _, doc := range []string{"", `{}`, `{"rules":[]}`} {
 		p, err := Parse([]byte(doc))
-		if err != nil || !p.Active() || p.Mode() != Detect || p.Enforcing() {
-			t.Errorf("%q: active=%v mode=%s enforcing=%v err=%v", doc, p.Active(), p.Mode(), p.Enforcing(), err)
+		if err != nil || !p.Active() || p.mode != Detect || p.Enforcing() {
+			t.Errorf("%q: active=%v mode=%s enforcing=%v err=%v", doc, p.Active(), p.mode, p.Enforcing(), err)
 		}
 	}
 	if p := policy(t, `{"mode":"off"}`); p.Active() {
@@ -531,7 +531,7 @@ func TestAMatchInAnUnmodeledFieldIsReportedAsFoundWhenDetectingAndRefusedWhenRew
 	if _, err := Apply(build(), policy(t, `{"mode":"custom","detectors":{"github_token":{"action":"redact"}}}`), nil); !errors.Is(err, ErrUnsafe) {
 		t.Errorf("an own redact action in the custom mode: %v", err)
 	}
-	if f, err := Apply(build(), policy(t, `{"mode":"detect"}`), nil); err != nil || f.Total() != 1 {
+	if f, err := Apply(build(), policy(t, `{"mode":"detect"}`), nil); err != nil || total(f) != 1 {
 		t.Errorf("detect: %v %v", f, err)
 	}
 }
@@ -576,7 +576,121 @@ func TestAScanOnlyReportsAFindingInAnUnmodeledFieldAndLeavesTheRefusalToTheRewri
 		Extra:    map[string]codec.RawMessage{"k": codec.RawMessage(`"` + secret + `"`)},
 	}
 	f, err := Scan(req, policy(t, `{"mode":"redact"}`))
-	if err != nil || f.Total() != 1 {
+	if err != nil || total(f) != 1 {
 		t.Errorf("scan: %v %v", f, err)
+	}
+}
+
+func requestWith(m translate.Message) *translate.Request {
+	return &translate.Request{Messages: []translate.Message{m}}
+}
+
+func total(f Findings) int {
+	n := 0
+	for _, x := range f {
+		n += x.Count
+	}
+	return n
+}
+
+func TestAnOversizedFieldIsSentOnWhole(t *testing.T) {
+	big := strings.Repeat("é ", maxField)
+	req := requestWith(translate.Message{Role: translate.RoleUser, Content: translate.TextPart(big)})
+	if _, err := Apply(req, policy(t, `{"mode":"detect"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := req.Messages[0].Content[0].Text; got != big {
+		t.Errorf("detect changed the text: %d bytes, was %d", len(got), len(big))
+	}
+}
+
+func TestASecretAfterAJSONEscapeIsFound(t *testing.T) {
+	key := "AKIA" + strings.Repeat("A1", 8)
+	args := `{"content":"x\n` + key + `"}`
+	req := requestWith(translate.Message{Role: translate.RoleAssistant, ToolCalls: []translate.ToolCall{{Name: "write", Arguments: args}}})
+	f, err := Apply(req, policy(t, `{"mode":"redact"}`), nil)
+	if err != nil || total(f) != 1 {
+		t.Fatalf("%v %v", f, err)
+	}
+	if got := req.Messages[0].ToolCalls[0].Arguments; strings.Contains(got, key) || !strings.Contains(got, `x\n[REDACTED:AWS_ACCESS_KEY]`) {
+		t.Errorf("arguments %s", got)
+	}
+}
+
+func TestAnAssignmentInsideEncodedJSONIsFound(t *testing.T) {
+	args := `{"body":"{\"password\":\"Xy9kQ2mP7vLw4RtZ8sNb\"}"}`
+	req := requestWith(translate.Message{Role: translate.RoleAssistant, ToolCalls: []translate.ToolCall{{Name: "post", Arguments: args}}})
+	if f, err := Apply(req, policy(t, `{"mode":"redact"}`), nil); err != nil || total(f) != 1 {
+		t.Errorf("%v %v", f, err)
+	}
+}
+
+func TestADetectedMatchIsNotAReplacement(t *testing.T) {
+	in := strings.Repeat("+14155550123;", maxReplace+100)
+	req := requestWith(translate.Message{Role: translate.RoleUser, Content: translate.TextPart(in)})
+	p := policy(t, `{"mode":"custom","detectors":{"email":{"action":"redact"}}}`)
+	if f, err := Apply(req, p, nil); err != nil || total(f) != maxReplace+100 {
+		t.Errorf("%d %v", total(f), err)
+	}
+}
+
+func TestACredentialAssignmentIsFound(t *testing.T) {
+	_, f, err := Text("DB_CREDENTIAL=q8ZtX2mLw9RvK4nB7sPc", policy(t, `{"mode":"detect"}`))
+	if err != nil || ids(f) != "secret_assignment" {
+		t.Errorf("%v %v", f, err)
+	}
+}
+
+func TestSignedReasoningIsLeftAlone(t *testing.T) {
+	mail := "user" + "@" + "mail.example.com"
+	signed := requestWith(translate.Message{Role: translate.RoleAssistant, Reasoning: "write " + mail, ReasoningSignature: "sig"})
+	if _, err := Apply(signed, policy(t, `{"mode":"redact"}`), nil); err != nil || signed.Messages[0].Reasoning != "write "+mail {
+		t.Errorf("signed: %q %v", signed.Messages[0].Reasoning, err)
+	}
+	plain := requestWith(translate.Message{Role: translate.RoleAssistant, Reasoning: "write " + mail})
+	if _, err := Apply(plain, policy(t, `{"mode":"redact"}`), nil); err != nil || strings.Contains(plain.Messages[0].Reasoning, mail) {
+		t.Errorf("plain: %q %v", plain.Messages[0].Reasoning, err)
+	}
+}
+
+func TestTheUserFieldIsChecked(t *testing.T) {
+	mail := "user" + "@" + "mail.example.com"
+	req := requestWith(translate.Message{Role: translate.RoleUser, Content: translate.TextPart("hi")})
+	req.Params.User = mail
+	if f, err := Apply(req, policy(t, `{"mode":"redact"}`), nil); err != nil || total(f) != 1 || strings.Contains(req.Params.User, mail) {
+		t.Errorf("%v %v %q", f, err, req.Params.User)
+	}
+}
+
+func TestAnUnclosedPlaceholderCostsOnlyItsOwnLength(t *testing.T) {
+	v := NewVault()
+	v.Token("secret")
+	in := strings.Repeat(tokenOpen, 1<<16)
+	if got := v.Replace(in); got != in {
+		t.Error("an unclosed placeholder changed the text")
+	}
+}
+
+func TestABadDocumentIsRememberedAndReportedOnce(t *testing.T) {
+	var e Engine
+	bad := `{"mode":"nonsense"}`
+	if _, err := e.Policy(bad); err == nil {
+		t.Fatal("a bad document compiled")
+	}
+	if !e.FirstFailure(bad) || e.FirstFailure(bad) {
+		t.Error("a failure must be reported once")
+	}
+	if _, err := e.Policy(bad); err == nil || e.FirstFailure(bad) {
+		t.Error("a repeat must fail again and not be reported again")
+	}
+	good, err := e.Policy(`{"mode":"redact"}`)
+	if err != nil || e.Last() != good {
+		t.Fatalf("%v", err)
+	}
+	if _, err := e.Policy(`{"mode":"also-nonsense"}`); err == nil || !e.FirstFailure(`{"mode":"also-nonsense"}`) {
+		t.Error("a different bad document is a new failure")
+	}
+	if e.Last() != good {
+		t.Error("a bad document replaced the last good policy")
 	}
 }

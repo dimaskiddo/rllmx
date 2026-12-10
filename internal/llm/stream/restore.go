@@ -27,9 +27,21 @@ type holdback struct {
 	text      string
 	reasoning string
 	args      map[int]string
+	// custom is the calls whose arguments are raw text: a Responses custom tool
+	// call says so on its first delta only, and its text is no JSON string.
+	custom map[int]bool
 }
 
-func newHoldback(r Restorer) *holdback { return &holdback{r: r, args: map[int]string{}} }
+func newHoldback(r Restorer) *holdback {
+	return &holdback{r: r, args: map[int]string{}, custom: map[int]bool{}}
+}
+
+func (h *holdback) argsReplace(idx int) func(string) string {
+	if h.custom[idx] {
+		return h.r.Replace
+	}
+	return h.r.ReplaceArgs
+}
 
 // apply restores the chunk in place. A chunk that ends the answer carries what
 // was still held.
@@ -38,8 +50,11 @@ func (h *holdback) apply(ch *translate.Chunk) {
 	ch.Reasoning = h.feed(&h.reasoning, ch.Reasoning, h.r.Replace)
 	for i := range ch.ToolCalls {
 		d := &ch.ToolCalls[i]
+		if d.Custom {
+			h.custom[d.Index] = true
+		}
 		pending := h.args[d.Index]
-		d.Arguments = h.feed(&pending, d.Arguments, h.r.ReplaceArgs)
+		d.Arguments = h.feed(&pending, d.Arguments, h.argsReplace(d.Index))
 		h.args[d.Index] = pending
 	}
 	if ch.FinishReason != "" {
@@ -54,9 +69,10 @@ func (h *holdback) drain(ch *translate.Chunk) {
 	h.text, h.reasoning = "", ""
 	for idx, p := range h.args {
 		if p != "" {
-			ch.ToolCalls = append(ch.ToolCalls, translate.ToolCallDelta{Index: idx, Arguments: h.r.ReplaceArgs(p)})
+			ch.ToolCalls = append(ch.ToolCalls, translate.ToolCallDelta{Index: idx, Arguments: h.argsReplace(idx)(p)})
 		}
 		delete(h.args, idx)
+		delete(h.custom, idx)
 	}
 }
 

@@ -23,12 +23,11 @@ const firstTokenSlack = time.Second
 // firstTokenGuard ends one combo member's context when no content has been
 // committed to the client in time. Committing the stream stops it for good.
 type firstTokenGuard struct {
-	timer  *time.Timer
-	done   chan struct{}
-	parent *firstTokenGuard
-	hold   time.Duration
-	once   sync.Once
-	fired  bool
+	timer *time.Timer
+	done  chan struct{}
+	hold  time.Duration
+	once  sync.Once
+	fired bool
 }
 
 // stop disarms this guard and reports whether its timer had already fired.
@@ -46,16 +45,6 @@ func (g *firstTokenGuard) stop() bool {
 	return g.fired
 }
 
-// commit is the answer reaching the client: it disarms this guard and the ones
-// of the combos around it, because a committed answer is nobody's to cancel. It
-// reports whether any had already fired.
-func (g *firstTokenGuard) commit() bool {
-	if g == nil {
-		return false
-	}
-	return g.parent.commit() || g.stop()
-}
-
 // armFirstToken puts the combo's first-token timer on a member that a later
 // member can replace. The last member keeps the gateway's own deadlines, so the
 // setting never makes a combo fail sooner than it would without it.
@@ -69,7 +58,7 @@ func (c *call) armFirstToken(ctx context.Context, p combo.Policy, m routing.Memb
 	}
 	d := time.Duration(p.FirstTokenMS) * time.Millisecond
 	mctx, cancel := context.WithCancelCause(ctx)
-	g := &firstTokenGuard{done: make(chan struct{}), parent: c.firstToken, hold: d + firstTokenSlack}
+	g := &firstTokenGuard{done: make(chan struct{}), hold: d + firstTokenSlack}
 	g.timer = time.AfterFunc(d, func() {
 		cancel(errFirstToken)
 		close(g.done)

@@ -321,3 +321,26 @@ func TestAProfiledClientKeepsWhatEveryGuardedClientDoes(t *testing.T) {
 		t.Fatalf("the redirect cap was lost: %v", err)
 	}
 }
+
+func TestAPlainHTTPCallThroughAProfiledClientIsBoundedByTheHeaderTimeout(t *testing.T) {
+	slow := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-slow:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(slow); srv.Close() })
+	o := loopbackOptions(t)
+	o.ConnectTimeout = 100 * time.Millisecond
+	client := NewProfiled(o, ProfileChromeAuto)
+	start := time.Now()
+	resp, err := client.Get(srv.URL)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("a server that never answered was waited for")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("the plain-http branch waited %v for response headers, want about the 100ms bound", took)
+	}
+}

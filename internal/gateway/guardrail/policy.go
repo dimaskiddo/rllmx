@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
 
 // Action is what a rule does to a match.
@@ -49,7 +51,7 @@ const (
 )
 
 var (
-	namePattern = regexp.MustCompile(`^[a-z0-9_-]{1,48}$`)
+	namePattern = regexp.MustCompile("^[a-z0-9_-]{1," + strconv.Itoa(maxName) + "}$")
 	actions     = map[Action]bool{Detect: true, Redact: true, Mask: true, Block: true}
 )
 
@@ -78,7 +80,6 @@ type rule struct {
 	label    string
 	category string
 	action   Action
-	custom   bool
 	re       *regexp.Regexp
 	// group is the submatch to replace; 0 is the whole match.
 	group int
@@ -125,7 +126,7 @@ func Parse(raw []byte) (*Policy, error) {
 	}
 	for id, d := range c.Detectors {
 		if !known[id] {
-			return nil, fmt.Errorf("unknown detector %q", cut(id))
+			return nil, fmt.Errorf("unknown detector %q", text.CutBytes(id, 32))
 		}
 		if d.Action != "" && !actions[Action(d.Action)] {
 			return nil, fmt.Errorf("detector %s: action must be detect, redact, mask or block", id)
@@ -211,17 +212,10 @@ func (p *Policy) addCustom(rules []ruleConf) error {
 		}
 		p.rules = append(p.rules, rule{
 			id: rc.Name, label: "CUSTOM_" + strings.ToUpper(strings.ReplaceAll(rc.Name, "-", "_")),
-			category: CategoryCustom, custom: true, action: p.actionFor(rc.Action), re: re,
+			category: CategoryCustom, action: p.actionFor(rc.Action), re: re,
 		})
 	}
 	return nil
-}
-
-func cut(s string) string {
-	if len(s) > 32 {
-		return s[:32]
-	}
-	return s
 }
 
 // Active reports whether the policy looks at requests at all.
@@ -230,11 +224,3 @@ func (p *Policy) Active() bool { return p != nil && p.mode != Off && len(p.rules
 // Enforcing reports whether any rule changes or refuses a request. A policy that
 // only detects fails open; an enforcing one fails closed.
 func (p *Policy) Enforcing() bool { return p.Active() && p.enforcing }
-
-// Mode is the policy's global mode.
-func (p *Policy) Mode() Action {
-	if p == nil {
-		return Off
-	}
-	return p.mode
-}
