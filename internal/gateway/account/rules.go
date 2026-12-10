@@ -15,17 +15,31 @@ const (
 // Rule maps an error to a cooldown by a lower-case Text substring or an HTTP
 // Status. A Limit rule reads text only on statuses that can mean a limited
 // account, because on any other 4xx the text may echo the client's own input.
+// A Refuse rule marks a safety or policy block: the provider declined this
+// prompt, which says nothing of the account, whatever the status.
 type Rule struct {
 	Provider string
 	Text     string
 	Status   int
 	Backoff  bool
 	Limit    bool
+	Refuse   bool
 	Cooldown time.Duration
 }
 
 // defaultRules is checked top to bottom: text rules first, then status rules.
 var defaultRules = []Rule{
+	{Text: "content policy", Refuse: true},
+	{Text: "content_policy", Refuse: true},
+	{Text: "content management policy", Refuse: true},
+	{Text: "content_filter", Refuse: true},
+	{Text: "content filtering policy", Refuse: true},
+	{Text: "usage polic", Refuse: true},
+	{Text: "acceptable use policy", Refuse: true},
+	{Text: "safety system", Refuse: true},
+	{Text: "violative", Refuse: true},
+	{Text: "prohibited content", Refuse: true},
+	{Text: "moderation", Refuse: true},
 	{Provider: "codex", Text: "model is not supported when using codex with a chatgpt account", Cooldown: maxReported},
 	{Provider: "codebuddy-intl", Text: "request illegal", Backoff: true},
 	{Provider: "codebuddy-intl", Text: "conversation id missing", Backoff: true},
@@ -83,6 +97,30 @@ type Decision struct {
 // Classify judges a failure with defaultRules.
 func Classify(in Input) Decision { return classify(defaultRules, in) }
 
+// Refusal reports an upstream answer that declined the prompt itself for a
+// safety or policy reason, so no account is to blame and no other credential
+// can be asked to take it.
+func Refusal(status int, text string) bool {
+	if len(text) > maxScanned {
+		text = text[:maxScanned]
+	}
+	return refusal(defaultRules, status, strings.ToLower(text))
+}
+
+// refusal skips 401, 402 and 429: they speak of the credential, its credit and
+// its pace, and a policy word in their text is the provider's own boilerplate.
+func refusal(rules []Rule, status int, lower string) bool {
+	if status < 400 || status >= 500 || status == 401 || status == 402 || status == 429 {
+		return false
+	}
+	for _, r := range rules {
+		if r.Refuse && strings.Contains(lower, r.Text) {
+			return true
+		}
+	}
+	return false
+}
+
 func classify(rules []Rule, in Input) Decision {
 	now := in.Now
 	if now.IsZero() {
@@ -107,9 +145,13 @@ func classify(rules []Rule, in Input) Decision {
 		return Decision{Fallback: true, AccountWide: true, Cooldown: first.Sub(now)}
 	}
 
+	if refusal(rules, in.Status, text) {
+		return Decision{RequestScoped: true}
+	}
+
 	echoable := in.Status >= 400 && in.Status < 500 && in.Status != 401 && in.Status != 402 && in.Status != 403 && in.Status != 429
 	for _, r := range rules {
-		if r.Provider != "" && r.Provider != in.Provider {
+		if r.Refuse || (r.Provider != "" && r.Provider != in.Provider) {
 			continue
 		}
 		if r.Limit && echoable {

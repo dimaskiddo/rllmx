@@ -96,6 +96,9 @@ type collector struct {
 
 func (k *collector) absorb(ch translate.Chunk) error {
 	if ch.Err != nil {
+		if cause := upstreamCause(ch.Err); cause != ErrUpstream {
+			return cause
+		}
 		return ErrStreamFailed
 	}
 	k.total += len(ch.Text) + len(ch.Reasoning) + len(ch.Signature)

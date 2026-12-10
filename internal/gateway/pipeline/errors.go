@@ -41,6 +41,9 @@ type accountFail struct {
 	// mint marks a failure of the token service, not of the provider's own
 	// endpoint, so no breaker hears of it.
 	mint bool
+	// refused marks an upstream that declined this request for its own sake. The
+	// account rules judged it, so no lock was written and no account is to blame.
+	refused bool
 	// firstToken marks a combo member that did not start answering before its
 	// timer: the walk moves on, nothing is locked and the member is held out for
 	// the grace period.
@@ -51,6 +54,10 @@ type accountFail struct {
 const classContentFilter = "content_filter"
 
 func streamClass(err error) string {
+	var named *stream.ChunkFailure
+	if errors.As(err, &named) {
+		return failure.ClassOf(named.Status)
+	}
 	switch {
 	case errors.Is(err, stream.ErrStall):
 		return "stream_stall"

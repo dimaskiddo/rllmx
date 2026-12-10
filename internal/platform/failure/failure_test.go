@@ -509,3 +509,16 @@ func TestARetryAfterIsRoundedUpAndNeverZero(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusOfTypeNamesOnlyClientSideTypes(t *testing.T) {
+	for typ, want := range map[string]int{
+		"invalid_request_error": 400, "INVALID_ARGUMENT": 400, "authentication_error": 401,
+		"billing_error": 402, "permission_error": 403, "PERMISSION_DENIED": 403,
+		"not_found_error": 404, "request_too_large": 413, "rate_limit_error": 429,
+		"RESOURCE_EXHAUSTED": 429, "overloaded_error": 0, "api_error": 0, "": 0,
+	} {
+		if got := StatusOfType(typ); got != want {
+			t.Errorf("%q: %d, want %d", typ, got, want)
+		}
+	}
+}

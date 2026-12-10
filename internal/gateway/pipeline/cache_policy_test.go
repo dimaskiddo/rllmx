@@ -436,7 +436,7 @@ func TestThePolicyCodePathNeverReadsTheRequestText(t *testing.T) {
 // says off, must not store its answer under that key.
 func TestAnOffRuleOnALaterComboMemberStoresNothingUnderTheEarlierMembersKey(t *testing.T) {
 	r, _ := policyRig(t, `[{"model":"forced/fm","mode":"off"}]`,
-		tests.Reply{Status: 400, Body: `{"error":{"message":"bad"}}`},
+		tests.Reply{Status: 500, Body: `{"error":{"message":"bad"}}`},
 		tests.Reply{ContentType: "application/json", Body: okJSON},
 		tests.Reply{ContentType: "application/json", Body: okJSON})
 	r.p.d.Resolver = &routing.Resolver{Registry: r.p.d.Registry, Snapshot: routing.NewSnapshot(source{

@@ -1219,3 +1219,42 @@ func TestALostConnectionIsItsOwnCause(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUpstreamErrorEventThatNamesAClientErrorIsFiledUnderItsStatus(t *testing.T) {
+	for _, tt := range []struct {
+		errType string
+		want    int
+	}{
+		{"invalid_request_error", 400}, {"permission_error", 403}, {"request_too_large", 413},
+		{"overloaded_error", 502}, {"api_error", 502}, {"", 502},
+	} {
+		c := &fakeClient{}
+		body := sseBody("event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"" + tt.errType + "\",\"message\":\"nope\"}}\n\n")
+		res := Run(context.Background(), job(body, "claude", "claude", c))
+		if res.Status != tt.want || !errors.Is(res.Err, ErrUpstream) || !strings.Contains(res.Reason, "nope") {
+			t.Errorf("%q: %+v", tt.errType, res)
+		}
+	}
+}
+
+func TestAnErrorEventOnTheTranslatedPathCarriesTheSameStatus(t *testing.T) {
+	c := &fakeClient{}
+	body := sseBody("data: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"refused\"}}\n\n")
+	res := Run(context.Background(), job(body, "openai", "claude", c))
+	if res.Status != 400 || !errors.Is(res.Err, ErrUpstream) {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestCollectKeepsAClientErrorsStatusAndStaysAStreamFailure(t *testing.T) {
+	body := sseBody("data: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"refused\"}}\n\n")
+	_, err := Collect(context.Background(), body, NewReader(body), "openai", translate.NewCtx("openai", "openai"), Timers{}, 0)
+	if !errors.Is(err, ErrStreamFailed) || Status(err) != 400 || !strings.Contains(ReasonText(err), "refused") {
+		t.Fatalf("%v status %d", err, Status(err))
+	}
+	body = sseBody("data: {\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n")
+	_, err = Collect(context.Background(), body, NewReader(body), "openai", translate.NewCtx("openai", "openai"), Timers{}, 0)
+	if !errors.Is(err, ErrStreamFailed) || Status(err) != 502 {
+		t.Fatalf("%v status %d", err, Status(err))
+	}
+}

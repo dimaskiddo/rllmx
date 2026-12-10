@@ -82,6 +82,11 @@ func (c *call) try(ctx context.Context, conn repository.Connection) (Output, *ac
 	if c.retryable(conn, resp.Status) {
 		first := executor.ReadError(resp.Status, resp.Body)
 		_ = resp.Body.Close()
+		if account.Refusal(first.Status, first.Message) {
+			// A policy block says nothing of the token, and a renewed one would
+			// send the same refused prompt a second time.
+			return Output{}, &accountFail{status: first.Status, text: first.Message, resetAt: first.ResetAt}
+		}
 		fresh, newKey, rerr := c.renew(ctx, conn, key)
 		switch {
 		case errors.Is(rerr, oauth.ErrExpired):

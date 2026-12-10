@@ -48,7 +48,8 @@ func (r *runner) passthrough(ctx context.Context) {
 		r.sawEvent()
 		data := ev.Data
 		if reader.failed(ev.Name, data) {
-			r.fail(ErrUpstream, upstreamReason(reader.errorOf(ev.Name, data)))
+			e := reader.errorOf(ev.Name, data)
+			r.fail(upstreamCause(e), upstreamReason(e))
 			return
 		}
 		if r.j.UpstreamFormat == translate.FormatOpenAI {

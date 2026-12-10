@@ -118,6 +118,7 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 		}
 		if noAuth != nil {
 			// There is no row to lock and no other account to try.
+			f.refused = account.Classify(account.Input{Provider: c.dest.provider, Status: f.status, Text: f.text, Scope: f.scope}).RequestScoped
 			return c.upstreamFail(f), f
 		}
 		if f.expired {
@@ -165,6 +166,7 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 			return c.upstreamFail(f), f
 		}
 		if !res.Fallback {
+			f.refused = res.RequestScoped
 			return c.upstreamFail(f), f
 		}
 		// Only a failure that moved the request on counts against the provider:
@@ -229,11 +231,17 @@ func (c *call) noAccount(ctx context.Context, err error, last *accountFail, sawE
 
 // upstreamFail answers the client with the failure of the last account tried.
 func (c *call) upstreamFail(f *accountFail) Output {
+	status := failure.ClientStatus(f.status)
+	if f.refused && f.status == http.StatusForbidden {
+		// A 403 here is a policy block on the prompt, not a refused key, so the
+		// client is told its request was bad and keeps its credentials.
+		status = http.StatusBadRequest
+	}
 	class := f.class
 	if class == "" {
 		class = failure.ClassOf(f.status)
 	}
-	out := c.fail(failure.ClientStatus(f.status), class, f.text)
+	out := c.fail(status, class, f.text)
 	// A client that is told when to come back stops guessing, and a provider's
 	// own hint is better than a backoff we would invent.
 	if at := f.resetAt; retryable(f.status) && at.After(c.p.d.Now()) {

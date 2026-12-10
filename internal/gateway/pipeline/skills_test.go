@@ -397,7 +397,7 @@ func TestAnAnswerFromASecondAccountIsAFailover(t *testing.T) {
 }
 
 func TestAComboMovingToItsNextMemberIsNotAFailover(t *testing.T) {
-	r := comboRig(t, []string{"wire/short", "forced/fm"}, tests.Reply{Status: 400, Body: `{"error":{"message":"bad parameter"}}`}, codeReply())
+	r := comboRig(t, []string{"wire/short", "forced/fm"}, tests.Reply{Status: 500, Body: `{"error":{"message":"bad parameter"}}`}, codeReply())
 	r.p.d.SkillSessions = conversation.NewSkillSessions(nil)
 	r.conn("forced", "k1")
 	r.conn("wire", "kw")

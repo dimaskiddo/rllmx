@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimaskiddo/rllmx/internal/gateway/combo"
@@ -109,7 +110,7 @@ func (c *call) comboOrder(ctx context.Context, name string) (policy combo.Policy
 // When none does, the answer is the first refusal that blamed the request, else
 // the last failure.
 func (c *call) walkCombo(ctx context.Context, policy combo.Policy, order []routing.Member, chosen stickyChoice) (Output, *accountFail) {
-	var firstRequestScoped, last *comboFailure
+	var firstSkipped, last *comboFailure
 walk:
 	for i, m := range order {
 		if i > 0 && last != nil {
@@ -140,7 +141,7 @@ walk:
 		}
 		if fail != nil {
 			msp.Fail(attemptClass(fail))
-			if chosen.model != "" && combo.MemberKey(m) == chosen.model {
+			if chosen.model != "" && combo.MemberKey(m) == chosen.model && !fail.refused {
 				// The session's choice failed, so it must not lead the next turn.
 				c.p.d.Sticky.Forget(chosen.combo, chosen.session)
 			}
@@ -165,9 +166,14 @@ walk:
 			continue
 		}
 		switch classifyMember(fail) {
-		case memberRequestScoped:
-			if firstRequestScoped == nil {
-				firstRequestScoped = last
+		case memberRefused:
+			// The upstream declined this prompt, and a second model would be sent
+			// the same one. Nothing was locked, so the member stays first in line
+			// for the next request.
+			return c.settle(last), fail
+		case memberSkip:
+			if firstSkipped == nil {
+				firstSkipped = last
 			}
 		case memberRetry:
 			end, stop := c.settleRetry(ctx, fail, out, i == len(order)-1)
@@ -182,8 +188,8 @@ walk:
 			break walk
 		}
 	}
-	if firstRequestScoped != nil {
-		return c.settle(firstRequestScoped), firstRequestScoped.fail
+	if firstSkipped != nil {
+		return c.settle(firstSkipped), firstSkipped.fail
 	}
 	if last != nil {
 		return c.settle(last), last.fail
@@ -582,23 +588,60 @@ type memberClass int
 
 const (
 	memberFallback memberClass = iota
-	memberRequestScoped
+	memberSkip
 	memberRetry
+	memberRefused
 )
 
-// classifyMember sorts one failure: a request-scoped 4xx moves on and is
-// kept as the answer if everything fails; a 502, 503 or 504 with a short reset is
-// waited out, a longer one ends the search; any other failure moves on to the
-// next member.
+// modelFit are the words an upstream uses to say the prompt does not suit this
+// model: too long for its window, or needing a capability it lacks. Another
+// member may take what this one cannot, so these are not a refusal.
+var modelFit = []string{
+	"prompt is too long", "maximum context length", "context_length_exceeded",
+	"context length", "context window", "exceeds the maximum number of tokens",
+	"too many tokens", "does not support image", "does not support vision",
+	"image input is not supported", "does not support tools",
+	"tool use is not supported", "does not support function",
+}
+
+func fitsAnotherModel(text string) bool {
+	text = strings.ToLower(text)
+	for _, w := range modelFit {
+		if strings.Contains(text, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// refusable reports the statuses a refusal may arrive under. A 404 and a 413
+// are about the model, and a 401, 402 or 429 is about the account's credential,
+// credit or pace, even when a Claude login judged one request-scoped.
+func refusable(status int) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusNotFound,
+		http.StatusRequestEntityTooLarge, http.StatusTooManyRequests:
+		return false
+	}
+	return true
+}
+
+// classifyMember sorts one failure: an upstream's refusal of the request ends
+// the walk and is the client's answer; another request-scoped 4xx moves on and
+// is kept as the answer if everything fails; a 502, 503 or 504 with a short
+// reset is waited out, a longer one ends the search; any other failure moves on
+// to the next member.
 func classifyMember(f *accountFail) memberClass {
 	switch {
+	case f.refused && refusable(f.status) && !fitsAnotherModel(f.text):
+		return memberRefused
 	case f.status == http.StatusNotFound:
 		// A member that found no account is not an answer, and the reference
 		// treats a 404 as a fallback rather than a refusal of the request.
 		return memberFallback
 	case f.status >= 400 && f.status <= 499 && f.status != http.StatusUnauthorized &&
 		f.status != http.StatusPaymentRequired && f.status != http.StatusForbidden && f.status != http.StatusTooManyRequests:
-		return memberRequestScoped
+		return memberSkip
 	case f.status == http.StatusBadGateway || f.status == http.StatusServiceUnavailable || f.status == http.StatusGatewayTimeout:
 		return memberRetry
 	}

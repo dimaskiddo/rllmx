@@ -166,15 +166,18 @@ func TestAComboThatNamesItselfIsRefused(t *testing.T) {
 
 func TestAComboReadsAMemberFailure(t *testing.T) {
 	cases := map[int]memberClass{
-		400: memberRequestScoped, 422: memberRequestScoped,
+		400: memberRefused, 422: memberRefused,
 		401: memberFallback, 402: memberFallback, 403: memberFallback, 404: memberFallback, 429: memberFallback,
 		502: memberRetry, 503: memberRetry, 504: memberRetry,
 		500: memberFallback, 505: memberFallback,
 	}
 	for status, want := range cases {
-		if got := classifyMember(&accountFail{status: status}); got != want {
+		if got := classifyMember(&accountFail{status: status, refused: status == 400 || status == 422}); got != want {
 			t.Errorf("%d: class %d, want %d", status, got, want)
 		}
+	}
+	if got := classifyMember(&accountFail{status: 400}); got != memberSkip {
+		t.Errorf("a 400 the router made is class %d, want a skip", got)
 	}
 	if got := classifyMember(&accountFail{status: 404, class: "no_account"}); got != memberFallback {
 		t.Errorf("a member with no account is class %d, want fallback", got)

@@ -315,8 +315,13 @@ func (r *runner) fail(cause error, msg string) {
 func Ended(finish string) bool { return finish != "" && finish != translate.FinishAborted }
 
 // Status is the status a broken stream is filed under: 504 when the upstream
-// went quiet or never started, 502 for any other break.
+// went quiet or never started, the 4xx an upstream error event names, and 502
+// for any other break.
 func Status(cause error) int {
+	var named *ChunkFailure
+	if errors.As(cause, &named) {
+		return named.Status
+	}
 	if errors.Is(cause, ErrStall) || errors.Is(cause, ErrFirstChunk) {
 		return http.StatusGatewayTimeout
 	}
@@ -325,6 +330,10 @@ func Status(cause error) int {
 
 // ReasonText is the fixed message a client sees for each way a stream breaks.
 func ReasonText(cause error) string {
+	var named *ChunkFailure
+	if errors.As(cause, &named) {
+		return named.Reason
+	}
 	switch {
 	case errors.Is(cause, ErrStall):
 		return "The upstream stopped sending data"
@@ -374,6 +383,30 @@ func upstreamReason(e *translate.ChunkError) string {
 		return ReasonText(ErrUpstream) + ": " + d
 	}
 	return ReasonText(ErrUpstream)
+}
+
+// ChunkFailure is an error event whose type names a 4xx: the upstream refused
+// the request, so the stream is filed under that status and carries the
+// upstream's own words.
+type ChunkFailure struct {
+	Status int
+	Reason string
+}
+
+func (e *ChunkFailure) Error() string { return e.Reason }
+
+// Is makes the failure an ErrUpstream and an ErrStreamFailed, which is what it
+// was before it named a status.
+func (e *ChunkFailure) Is(target error) bool {
+	return target == ErrUpstream || target == ErrStreamFailed
+}
+
+// upstreamCause is the error a stream ends with for an upstream error event.
+func upstreamCause(e *translate.ChunkError) error {
+	if status := failure.StatusOfType(e.Type); status != 0 {
+		return &ChunkFailure{Status: status, Reason: upstreamReason(e)}
+	}
+	return ErrUpstream
 }
 
 // cut reports a stream that stopped without a finish, which ended the answer
@@ -461,7 +494,7 @@ func (r *runner) translate(ctx context.Context) {
 		r.track.Feed(ev.Data)
 		for _, ch := range reader.Read(ev.Name, ev.Data) {
 			if ch.Err != nil {
-				r.fail(ErrUpstream, upstreamReason(ch.Err))
+				r.fail(upstreamCause(ch.Err), upstreamReason(ch.Err))
 				return
 			}
 			if !r.chunk(writer, ch) {

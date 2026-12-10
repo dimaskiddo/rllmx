@@ -378,6 +378,24 @@ func ClassOf(status int) string {
 	return "invalid_request"
 }
 
+// statusOfType names the status behind the error type an upstream puts in a
+// stream event. Only the 4xx are listed: a stream that fails with a server
+// type keeps the 502 every broken stream gets.
+var statusOfType = map[string]int{
+	"invalid_request_error": http.StatusBadRequest, "INVALID_ARGUMENT": http.StatusBadRequest,
+	"FAILED_PRECONDITION":  http.StatusBadRequest,
+	"authentication_error": http.StatusUnauthorized, "UNAUTHENTICATED": http.StatusUnauthorized,
+	"billing_error":    http.StatusPaymentRequired,
+	"permission_error": http.StatusForbidden, "PERMISSION_DENIED": http.StatusForbidden,
+	"not_found_error": http.StatusNotFound, "NOT_FOUND": http.StatusNotFound,
+	"request_too_large": http.StatusRequestEntityTooLarge,
+	"rate_limit_error":  http.StatusTooManyRequests, "RESOURCE_EXHAUSTED": http.StatusTooManyRequests,
+}
+
+// StatusOfType is the 4xx an upstream's stream error type stands for, or 0 when
+// the type names no client-side status.
+func StatusOfType(t string) int { return statusOfType[t] }
+
 // StatusClientClosed is the status stored for a client that left. It is not an
 // HTTP status; nothing is written to a connection that is gone.
 const StatusClientClosed = 499
