@@ -725,6 +725,12 @@ h2 + .form-label {
   padding-block-start: 0;
 }
 
+/* A skill row grows tall with its settings, so the switch stays level with the
+   skill name instead of centring against the whole block. */
+.rl-skill-list .rl-list-row:has(> .rl-list-actions) {
+  align-items: flex-start;
+}
+
 .rl-skill-settings {
   display: grid;
   gap: 0.75rem;

@@ -165,6 +165,7 @@ sha256sum -c checksums.txt --ignore-missing
 git clone https://github.com/dimaskiddo/rllmx.git
 cd rllmx
 make build            # binary in dist/rllmx
+make pgo              # refresh the profile-guided optimization profile (optional)
 go run ./cmd/rllmx    # start from source
 rllmx --help      # list the commands
 ```

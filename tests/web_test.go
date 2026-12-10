@@ -4224,3 +4224,30 @@ func TestTheSkillsRowsUseTheTokenSaverSizes(t *testing.T) {
 		t.Error("the skill description is not the Token Saver's hint text")
 	}
 }
+
+// The provider page shows which of its models are sitting out a failure and
+// lets an admin reset one. It reads only the breaker routes, escapes every name
+// it shows, and stops its poll with the page.
+func TestTheProviderPageShowsAndResetsItsBreakers(t *testing.T) {
+	page := readWeb(t, "static/pages/provider.html")
+	script := readWeb(t, "static/js/pages/provider-breaker.js")
+	main := readWeb(t, "static/js/pages/provider.js")
+	for _, want := range []string{`x-t="breaker.title"`, `resetBreaker(b)`, `breakers.items`, `breakerState(model.id)`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("provider.html lacks %q", want)
+		}
+	}
+	for _, want := range []string{`"/api/health/breakers"`, `"/api/health/breakers/reset"`, `clearInterval(this.breakerTimer)`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("provider-breaker.js lacks %q", want)
+		}
+	}
+	for _, want := range []string{"breakerMethods", "this.stopBreakerTimer()", "this.startBreakerTimer()"} {
+		if !strings.Contains(main, want) {
+			t.Errorf("provider.js lacks %q", want)
+		}
+	}
+	if strings.Contains(page+script, "innerHTML") || strings.Contains(page, "x-html") {
+		t.Error("the breaker card writes markup from data")
+	}
+}

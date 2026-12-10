@@ -90,6 +90,8 @@ func webBase(router *gin.Engine, guard *server.Guard, base Base) {
 	guard.Handle(router, server.ClassPublic, http.MethodGet, "/health", health.Root)
 	guard.Handle(router, server.ClassPublic, http.MethodGet, "/api/health", health.Index)
 	guard.Handle(router, server.ClassProtected, http.MethodGet, "/api/health/latency-stream", health.LatencyStream)
+	guard.Handle(router, server.ClassProtected, http.MethodGet, "/api/health/breakers", health.Breakers)
+	guard.Handle(router, server.ClassAlwaysProtected, http.MethodPost, "/api/health/breakers/reset", health.ResetBreaker)
 
 	version := NewVersion(base.Version, base.Commit)
 	guard.Handle(router, server.ClassPublic, http.MethodGet, "/api/version", version.Index)

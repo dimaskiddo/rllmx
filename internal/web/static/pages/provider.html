@@ -138,6 +138,7 @@
                 <span class="badge" x-show="model.source === 'custom'" x-t="models.custom"></span>
                 <span class="badge" x-show="model.source !== 'custom'" x-t="models.builtin"></span>
                 <span class="badge badge-ok" x-show="testFor(model.id) && testFor(model.id).ok" x-t="models.reachable"></span>
+                <span class="badge" x-show="breakerState(model.id)" x-bind:class="breakerState(model.id) === 'half-open' ? 'badge-warn' : 'badge-err'" x-text="breakerState(model.id) === 'half-open' ? label('breaker.halfOpen') : label('breaker.open')"></span>
                 <span class="rl-cap" x-show="model.caps && model.caps.audio" x-tip="models.audio"><span class="rl-icon" x-icon="audio-lines"></span><span class="visually-hidden" x-t="models.audio"></span></span><span class="rl-cap" x-show="model.caps && model.caps.vision" x-tip="models.vision"><span class="rl-icon" x-icon="eye"></span><span class="visually-hidden" x-t="models.vision"></span></span><span class="rl-cap" x-show="model.caps && model.caps.reasoning" x-tip="models.reasoning"><span class="rl-icon" x-icon="brain"></span><span class="visually-hidden" x-t="models.reasoning"></span></span>
               </div>
               <p class="rl-hint" x-text="subtext(model)"></p>
@@ -162,6 +163,32 @@
           </template>
         </ul>
       </div>
+    </div>
+  </section>
+
+  <section class="card" x-show="!loading && !notFound">
+    <div class="card-header rl-card-head">
+      <h2 class="rl-card-title" x-t="breaker.title"></h2>
+    </div>
+    <div class="card-body">
+      <p class="rl-hint" x-t="breaker.hint"></p>
+      <p class="rl-hint" x-show="breakers.items.length === 0" x-t="breaker.none"></p>
+      <ul class="rl-list">
+        <template x-for="b in breakers.items" x-bind:key="b.model">
+          <li class="rl-list-row">
+            <div class="rl-list-main">
+              <div class="rl-list-title">
+                <code class="rl-code" x-text="b.model"></code>
+                <span class="badge" x-bind:class="b.state === 'half-open' ? 'badge-warn' : 'badge-err'" x-text="breakerLabel(b)"></span>
+              </div>
+              <p class="rl-hint"><span x-text="b.consecutiveFails"></span> <span x-t="breaker.fails"></span> <span x-text="breakerWait(b)"></span></p>
+            </div>
+            <div class="rl-list-actions">
+              <button type="button" class="btn btn-sm" x-bind:disabled="busy('breaker:' + b.model)" x-on:click="resetBreaker(b)"><span x-t="breaker.reset"></span></button>
+            </div>
+          </li>
+        </template>
+      </ul>
     </div>
   </section>
 

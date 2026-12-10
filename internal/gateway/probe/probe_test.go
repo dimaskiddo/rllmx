@@ -278,3 +278,70 @@ func TestAProbeNeverStreams(t *testing.T) {
 		t.Fatal("a probe opened a stream")
 	}
 }
+
+// A breaker's trial is one ping of the named model through the named
+// connection, with the pipeline left to record how it went.
+func TestACheckPingsOneModelPinnedToOneConnection(t *testing.T) {
+	var got pipeline.Input
+	h := inputSpy{in: &got}
+	p := newProber(t, h, time.Now)
+	r := p.Check(context.Background(), repository.Connection{ID: "c9", Provider: "demo"}, "m4")
+	if !r.OK || r.Model != "demo/m4" || r.Provider != "demo" {
+		t.Fatalf("%+v", r)
+	}
+	if got.Connection != "c9" || got.Cache != "bypass" || gjson.GetBytes(got.Body, "model").String() != "demo/m4" {
+		t.Fatalf("%+v %s", got, got.Body)
+	}
+	if gjson.GetBytes(got.Body, "stream").Bool() {
+		t.Fatal("a trial asked for a stream")
+	}
+}
+
+func TestACheckOfAFailingModelReportsItsStatus(t *testing.T) {
+	h := &handler{fail: map[string]bool{"demo/m1": true}}
+	r := newProber(t, h, time.Now).Check(context.Background(), repository.Connection{ID: "c1", Provider: "demo"}, "m1")
+	if r.OK || r.Status != 429 || r.Error != "slow down" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestACheckIsNotCached(t *testing.T) {
+	h := &handler{}
+	p := newProber(t, h, time.Now)
+	conn := repository.Connection{ID: "c1", Provider: "demo"}
+	p.Check(context.Background(), conn, "m1")
+	p.Check(context.Background(), conn, "m1")
+	if calls, _, _ := h.state(); len(calls) != 2 {
+		t.Fatalf("%d calls, want each trial to go out: %v", len(calls), calls)
+	}
+}
+
+func TestACheckOfANodeUsesItsPrefix(t *testing.T) {
+	h := &handler{}
+	nodeID := upstream.NodeOpenAIPrefix + "n1"
+	p := New(Options{
+		Pipeline: func() (Handler, error) { return h, nil },
+		Nodes: func() NodeReader {
+			return nodes{nodeID: {ID: nodeID, Type: upstream.NodeTypeOpenAI, Data: `{"prefix":"mine"}`}, "bare": {ID: "bare"}}
+		},
+		Now: time.Now,
+	})
+	if r := p.Check(context.Background(), repository.Connection{ID: "c1", Provider: nodeID}, "a"); r.Model != "mine/a" || !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	missing := p.Check(context.Background(), repository.Connection{ID: "c2", Provider: upstream.NodeOpenAIPrefix + "gone"}, "a")
+	if missing.OK || missing.Error == "" {
+		t.Fatalf("a node that is gone was pinged: %+v", missing)
+	}
+	if calls, _, _ := h.state(); len(calls) != 1 {
+		t.Fatalf("%v", calls)
+	}
+}
+
+// inputSpy keeps the last request it was given.
+type inputSpy struct{ in *pipeline.Input }
+
+func (s inputSpy) Handle(_ context.Context, in pipeline.Input, _ pipeline.Opener) pipeline.Output {
+	*s.in = in
+	return pipeline.Output{Status: 200, Body: []byte(`{"choices":[{"message":{"content":"hi"}}]}`)}
+}

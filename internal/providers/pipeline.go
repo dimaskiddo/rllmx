@@ -118,6 +118,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Peek:           h.Stream.Peek,
 		Log:            log,
 		CacheMeter:     h.Meter,
+		LoopMeter:      h.Meter,
 		Tracer:         tracerFor(h),
 		TracePropagate: h.Trace != nil && h.Trace.PropagateUpstream,
 	})

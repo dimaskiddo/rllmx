@@ -225,6 +225,11 @@ type call struct {
 	// planTurn is the plan text to put back into a body re-read for a combo
 	// member, because a member never reuses the previous one's request.
 	planTurn string
+	// loopNudged marks that the tool-loop note was written into the request,
+	// which the response cache must not answer for or store; loopNote is the
+	// route line's word for what the check did.
+	loopNudged bool
+	loopNote   string
 	// The conversation's skill state, resolved once per call.
 	sessionLoaded bool
 	sessionKey    string
@@ -248,7 +253,13 @@ func (c *call) run(ctx context.Context) Output {
 	if out, ok := c.bypass(ctx); ok {
 		return out
 	}
-	sctx, sp := c.span(ctx, "auto_plan")
+	sctx, sp := c.span(ctx, "tool_loop")
+	out, clear := c.toolLoop(sctx)
+	sp.End()
+	if !clear {
+		return out
+	}
+	sctx, sp = c.span(ctx, "auto_plan")
 	out, planned := c.autoPlan(sctx)
 	sp.End()
 	if planned {

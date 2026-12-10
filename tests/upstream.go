@@ -58,7 +58,7 @@ type Upstream struct {
 }
 
 // NewUpstream starts a fake upstream that serves steps in order.
-func NewUpstream(t *testing.T, steps ...Reply) *Upstream {
+func NewUpstream(t testing.TB, steps ...Reply) *Upstream {
 	t.Helper()
 	u := &Upstream{steps: steps, done: make(chan struct{})}
 	u.Server = httptest.NewServer(http.HandlerFunc(u.serve))

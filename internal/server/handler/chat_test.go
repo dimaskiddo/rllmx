@@ -46,7 +46,7 @@ func (keyed) RequireLogin(context.Context) bool  { return true }
 func (keyed) RequireAPIKey(context.Context) bool { return true }
 
 type chatRig struct {
-	t    *testing.T
+	t    testing.TB
 	up   *tests.Upstream
 	rows *usage.Sink
 	pipe func() (*pipeline.Pipeline, error)
@@ -78,14 +78,14 @@ func newChatRigFor(t *testing.T, caller identity.Caller, limit int64, steps ...t
 	return r
 }
 
-func newChatRig(t *testing.T, limit int64, steps ...tests.Reply) *chatRig {
+func newChatRig(t testing.TB, limit int64, steps ...tests.Reply) *chatRig {
 	t.Helper()
 	return newChatRigWith(t, limit, nil, steps...)
 }
 
 // newChatRigWith is newChatRig with a chance to change the pipeline's
 // dependencies before it is built.
-func newChatRigWith(t *testing.T, limit int64, edit func(*pipeline.Deps), steps ...tests.Reply) *chatRig {
+func newChatRigWith(t testing.TB, limit int64, edit func(*pipeline.Deps), steps ...tests.Reply) *chatRig {
 	t.Helper()
 	up := tests.NewUpstream(t, steps...)
 	st := store.Migrated(t)

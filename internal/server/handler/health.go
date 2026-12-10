@@ -66,6 +66,35 @@ func (r *Health) Root(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
+// maxBreakerName bounds the provider and model a reset names, the same length
+// the tracker keeps.
+const maxBreakerName = 256
+
+// Breakers answers GET /api/health/breakers: the models whose breaker is open or
+// waiting for a trial, with no key, prompt or upstream text.
+func (r *Health) Breakers(c *gin.Context) {
+	list := r.Tracker.Breakers()
+	if list == nil {
+		list = []health.Breaker{}
+	}
+	c.JSON(http.StatusOK, gin.H{"breakers": list})
+}
+
+// ResetBreaker answers POST /api/health/breakers/reset: it closes one model's
+// breaker so the next request tries it again. The route is an admin's.
+func (r *Health) ResetBreaker(c *gin.Context) {
+	var in struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+	}
+	if err := bindJSONCapped(c, &in, 1<<10); err != nil || in.Provider == "" || in.Model == "" ||
+		len(in.Provider) > maxBreakerName || len(in.Model) > maxBreakerName {
+		flat(c, http.StatusBadRequest, "provider and model are required")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "cleared": r.Tracker.Reset(in.Provider, in.Model)})
+}
+
 // LatencyStream answers GET /api/health/latency-stream: the health table as it
 // is, then again whenever it changes, with a comment every 30 s so a proxy
 // keeps the connection open. Unlike the rest of the API it has no write

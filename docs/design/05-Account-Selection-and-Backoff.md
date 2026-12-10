@@ -30,7 +30,7 @@ The list is one snapshot of the active rows, kept for a second (`internal/store/
 
 **Not in the selector:** the Freebuff model-assignment hook. A provider whose data says `noAuth` (today only `opencode`) is served through a virtual `noauth` account that is never stored, selected, counted, locked or reported, so its requests reach the executor with nothing connected; any other provider with no stored connection still answers "No active credentials" (`design doc 8`).
 
-The circuit breaker is not here either, and never can be: it is per provider while `Select` serves one provider, so there is no second candidate to skip to. Combo ordering moves an open provider's members last instead (`design doc 12`).
+The circuit breaker is not here either, and never can be: it is per (provider, model) while `Select` serves one provider, so there is no second candidate to skip to. Combo ordering moves an open model's members last instead (`design doc 12`).
 
 **The Antigravity quota gate is built.** A request carries `Request.Hold`, which names a connection spent for a model and the moment it frees. Such a connection counts as locked until then, and `AllLockedError` reports the earliest lock or hold. The selector reads memory only; `internal/gateway/account` does not import `internal/llm/quota`.
 

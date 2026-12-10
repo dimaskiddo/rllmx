@@ -152,18 +152,19 @@ func TestTheCapableMemberComesFirstWhateverTheStrategy(t *testing.T) {
 	}
 }
 
-func TestAnOpenProvidersMembersGoLastAndAreNeverDropped(t *testing.T) {
+func TestAnOpenModelGoesLastAndIsNeverDropped(t *testing.T) {
 	m := []routing.Member{{Provider: "a", Model: "m1"}, {Provider: "b", Model: "m2"}, {Provider: "a", Model: "m3"}}
-	open := func(provider string) bool { return provider == "a" }
+	open := func(provider, model string) bool { return provider == "a" && model == "m1" }
 	got, ok := Order(context.Background(), Policy{Name: "c", Strategy: StrategyFallback}, m, nil, open, translate.Needs{}, NewRotation(), nil)
 	if !ok || len(got) != 3 {
 		t.Fatalf("%v", names(got))
 	}
-	if got[0].Provider != "b" || got[1].Model != "m1" || got[2].Model != "m3" {
+	// Only a/m1 moves: a/m3 is the same provider and keeps its place.
+	if got[0].Model != "m2" || got[1].Model != "m3" || got[2].Model != "m1" {
 		t.Fatalf("order %v", got)
 	}
-	// Every provider open: the order is the declared one.
-	all, _ := Order(context.Background(), Policy{Name: "c", Strategy: StrategyFallback}, m, nil, func(string) bool { return true }, translate.Needs{}, NewRotation(), nil)
+	// Every model open: the order is the declared one.
+	all, _ := Order(context.Background(), Policy{Name: "c", Strategy: StrategyFallback}, m, nil, func(string, string) bool { return true }, translate.Needs{}, NewRotation(), nil)
 	if names(all)[0] != "m1" || len(all) != 3 {
 		t.Fatalf("order %v", names(all))
 	}
@@ -219,7 +220,7 @@ func TestASmartChoiceCannotOutrankAMemberThatReadsTheTurn(t *testing.T) {
 
 func TestAnOpenBreakerDoesNotCrossTheCapabilityLine(t *testing.T) {
 	m := []routing.Member{{Provider: "vision-p", Model: "vision"}, {Provider: "text-p", Model: "text"}}
-	open := func(provider string) bool { return provider == "vision-p" }
+	open := func(provider, _ string) bool { return provider == "vision-p" }
 	got, _ := Order(context.Background(), Policy{Name: "c", Strategy: StrategyFallback}, m, visionCaps, open, translate.Needs{Vision: true}, NewRotation(), nil)
 	if names(got)[0] != "vision" {
 		t.Fatalf("%v", names(got))

@@ -147,7 +147,7 @@ type Caps func(m routing.Member) upstream.Capability
 // every strategy: a member that cannot read what the turn carries is last, however
 // the strategy would place it. Then the strategy reorders what is left, and a
 // provider whose breaker is open goes to the end.
-func Order(ctx context.Context, p Policy, members []routing.Member, caps Caps, open func(provider string) bool, needs translate.Needs, state *Rotation, smart *Smart) ([]routing.Member, bool) {
+func Order(ctx context.Context, p Policy, members []routing.Member, caps Caps, open func(provider, model string) bool, needs translate.Needs, state *Rotation, smart *Smart) ([]routing.Member, bool) {
 	if len(members) == 0 {
 		return nil, false
 	}
@@ -307,14 +307,14 @@ func byCapability(members []routing.Member, caps Caps, needs translate.Needs) ([
 	return out, capable
 }
 
-// byHealth moves a member whose provider's breaker is open to the end, keeping
-// the order inside both halves. Nothing is dropped: an open provider still
-// answers when it is all that is left.
-func byHealth(members []routing.Member, open func(provider string) bool) []routing.Member {
+// byHealth moves a member whose model's breaker is open to the end, keeping the
+// order inside both halves. Nothing is dropped: an open model still answers
+// when it is all that is left, and the provider's other models keep their place.
+func byHealth(members []routing.Member, open func(provider, model string) bool) []routing.Member {
 	if open == nil {
 		return members
 	}
-	return partition(members, func(m routing.Member) bool { return open(m.Provider) })
+	return partition(members, func(m routing.Member) bool { return m.Provider != "" && open(m.Provider, m.Model) })
 }
 
 // partition keeps the order and sends the members last reports true on to the

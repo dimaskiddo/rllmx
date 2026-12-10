@@ -68,12 +68,13 @@ The status of a feature is not kept here: each design document's `Status` line i
 | `gateway/prefetch` | Remote image URLs turned into inline data, on a guarded client | `pipeline` |
 | `gateway/account` | Account selection, error rules, backoff and locks | `pipeline` |
 | `gateway/combo` | A combo's member order: the strategies, rotation, the smart router's sticky choice and the capability and breaker ordering | `pipeline` |
-| `gateway/health` | The per-provider health table, the circuit breaker and the in-flight counts | `pipeline`, `http` |
+| `gateway/health` | The per-provider health table, the per-model circuit breaker and the in-flight counts | `pipeline`, `providers`, `http` |
 | `gateway/probe` | The model probe, its cache, its background runner and the suggested-model ranking | `providers`, `http` |
 | `gateway/saver` | The token savers: RTK, Headroom, Caveman, Ponytail and the custom prompt | `pipeline` |
 | `gateway/skill` | The skill registry, the two routers, rule hooks and the Studio's validation | `pipeline`, `http` |
 | `gateway/plan` | Auto Plan: the complexity classifier and the plan request | `pipeline` |
 | `gateway/switcher` | The Model Auto-Switcher's rules and the per-task count | `pipeline`, `http` |
+| `gateway/toolloop` | Finds an agent repeating a tool call or trading two calls, from hashes of the latest turns | `pipeline` |
 | `gateway/media` | The embeddings, image, speech, video and search endpoints | `http` |
 | `gateway/metrics` | The counters behind `GET /metrics` | `providers`, `http` |
 | `llm/upstream` | The provider registry, the price table, the capability tables and the synced catalog overlay | the router |
@@ -228,6 +229,7 @@ Refresh by hand: download the new tarball into an empty scratch folder, compare 
 | Security | Validate at a trust boundary: client input, an upstream answer, a data file. Size, count, depth and charset are checked there and nowhere deeper. Randomness is `crypto/rand`, comparison is constant time, and nothing secret reaches a log. |
 | Errors | Wrap with `%w` and a lower-case message naming the operation. A sentinel belongs to a package's contract and is tested with `errors.Is`. `panic` is for a start-up mistake, never for input. |
 | Interfaces | Define one where it is used, with the methods that caller needs. Never for a single implementation, except a fake for a facade. |
+| Build | amd64 builds target `GOAMD64=v1` in the Makefile, the Dockerfile and `.goreleaser.yml`: a newer level makes the compiler emit AVX2 instructions that kill the process with SIGILL on a CPU without them (small VPS nodes, Celeron and Pentium N-series). The dependencies' own SIMD code picks its path at run time, so v1 costs nothing there. `386` and `arm64` ignore the variable. `cmd/rllmx/default.pgo` is a CPU profile of the chat hot path (`BenchmarkChatHotPath`), read by `go build` on its own; after the hot path changes, `make pgo` writes a new one and the maintainer commits it. `tests/build_test.go` fails a build file that names another level or an ignore rule that hides the profile. |
 | Commands | A new command is a file in `cmd/rllmx` that calls `internal/command`; the dispatcher runs only the commands it declares. A destructive command is one of those files and nothing else (`design doc 15`, `design doc 23`). |
 
 ### Package Layout

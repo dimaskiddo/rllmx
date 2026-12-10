@@ -139,7 +139,7 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 			// reached is still the provider's trouble, so its breaker hears of it
 			// once for the request, however many accounts met it.
 			if f.class == "network" && !f.mint && !hurt && c.p.d.Health != nil {
-				c.p.d.Health.Record(c.dest.provider, false, 0)
+				c.p.d.Health.Record(c.dest.provider, c.dest.model, false, 0)
 				hurt = true
 			}
 			exclude[sel.Conn.ID] = true
@@ -168,7 +168,7 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 		// Only a failure that moved the request on counts against the provider:
 		// a request-scoped answer and an empty one are not its fault.
 		if c.p.d.Health != nil {
-			c.p.d.Health.Record(c.dest.provider, false, 0)
+			c.p.d.Health.Record(c.dest.provider, c.dest.model, false, 0)
 		}
 		exclude[sel.Conn.ID] = true
 		last = f

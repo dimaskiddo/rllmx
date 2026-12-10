@@ -130,6 +130,7 @@ func (c *call) routeLine() string {
 		b.WriteString(` · COMBO "` + logName(name) + `"`)
 	}
 	b.WriteString(c.droppedNote())
+	b.WriteString(c.loopNote)
 	b.WriteString(" · ACC " + logName(c.row.ConnectionID))
 	b.WriteString(" · try " + strconv.Itoa(c.attempt))
 	return b.String()

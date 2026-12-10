@@ -133,6 +133,14 @@
       </div>
       <p class="rl-hint" x-t="settings.strictTranslationHint"></p>
 
+      <label class="form-label" for="tool-loop" x-t="settings.toolLoop"></label>
+      <select class="form-select" id="tool-loop" x-bind:value="form.toolLoopMode" x-on:change="setField('form.toolLoopMode', $event)">
+        <option value="off" x-t="settings.toolLoopOff"></option>
+        <option value="nudge" x-t="settings.toolLoopNudge"></option>
+        <option value="block" x-t="settings.toolLoopBlock"></option>
+      </select>
+      <p class="rl-hint" x-t="settings.toolLoopHint"></p>
+
       <div class="rl-actions">
         <button type="button" class="btn btn-primary" x-bind:disabled="busy === true" x-on:click="savedRouting()" x-t="common.save"></button>
       </div>

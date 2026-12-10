@@ -16,14 +16,18 @@ import (
 // refuses (false) a body that is not one JSON object, or that repeats a key at
 // any depth: the codecs read the first of two equal keys and encoding/json the
 // last, so such a body has no single meaning to key on.
-func canonicalBody(raw []byte) ([]byte, bool) {
+func canonicalBody(raw []byte) ([]byte, bool) { return canonicalObject(raw, true) }
+
+// canonicalObject is canonicalBody with the choice of dropping the top-level
+// "stream": a request body ignores it, a tool call's arguments never may.
+func canonicalObject(raw []byte, request bool) ([]byte, bool) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var out bytes.Buffer
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return nil, false
 	}
-	if !writeObject(dec, &out, true) {
+	if !writeObject(dec, &out, request) {
 		return nil, false
 	}
 	if _, err := dec.Token(); err != io.EOF {

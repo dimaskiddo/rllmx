@@ -72,11 +72,11 @@ type Quota interface {
 	Succeeded(account, model string)
 }
 
-// Health tracks how each provider is doing. Record takes one finished attempt;
-// Open says the provider's breaker is currently turned away.
+// Health tracks how each provider and model is doing. Record takes one finished
+// attempt; Open says the model's breaker is currently turned away.
 type Health interface {
-	Record(provider string, ok bool, latency time.Duration)
-	Open(provider string) bool
+	Record(provider, model string, ok bool, latency time.Duration)
+	Open(provider, model string) bool
 }
 
 // Nodes reads a user-defined provider node.
@@ -103,6 +103,12 @@ type Inflight interface {
 // Overrides gives the operator's extra headers for a provider.
 type Overrides interface {
 	Headers(ctx context.Context, provider string) map[string]string
+}
+
+// LoopMeter counts the times the tool-loop check acted, by mode (nudge, block)
+// and kind (repeat, cycle).
+type LoopMeter interface {
+	ToolLoop(mode, kind string)
 }
 
 // CacheMeter counts cache lookups by layer (exact, semantic) and result (hit,
@@ -173,6 +179,8 @@ type Deps struct {
 	// CacheMeter counts what the response cache did for a request; nil counts
 	// nothing.
 	CacheMeter CacheMeter
+	// LoopMeter counts tool-loop interventions; nil counts nothing.
+	LoopMeter LoopMeter
 	// Tracer opens spans for the stages of a request; nil traces nothing.
 	Tracer Tracer
 	// TracePropagate sends the trace context to the upstream. Off by default:

@@ -190,14 +190,14 @@ func (h *Combos) unprobed(ctx context.Context, conns []repository.Connection, p 
 		if len(out) >= limit {
 			break
 		}
-		if h.Tracker != nil && h.Tracker.Open(conn.Provider) {
-			continue
-		}
 		name := conn.Provider
 		if p != nil {
 			if list, err := p.Models(ctx, conn); err == nil && len(list) > 0 {
 				name = list[0]
 			}
+		}
+		if h.Tracker != nil && h.Tracker.Open(conn.Provider, name) {
+			continue
 		}
 		if seen[name] {
 			continue

@@ -93,6 +93,7 @@ The status column shows the v1 target; behavior lands later. Until then the stor
 | `capacityAdapter` | honored: a pool per capability (`vision`, `audioInput`, plus `pdf` and `videoInput`), with its enabled and round-robin switches and its ordered models, prepended when no declared member meets the need (`design doc 3`) |
 | `providerThinking` | honored: `{<provider>: {mode}}` with `mode` one of `none minimal low medium high xhigh max`, read by the pipeline for each destination (design doc 7, D472); written only by `PUT /api/providers/{id}/thinking`, so the generic settings write refuses it |
 | `strictTranslationEnabled` | honored: refuse a request whose content the destination cannot carry instead of dropping it (design doc 07, Fidelity); default false; the importer copies it by its `Enabled` suffix |
+| `toolLoopMode` | honored: `off` (the default, and what any other value reads as), `nudge` or `block`; the pipeline reads it through the same 5 s settings cache (design doc 3, D512). Not in the reference, so never imported and not a stored default row |
 | `autoSwitchEnabled`, `autoSwitchRules` | honored: the Model Auto-Switcher, rules of `{model, target, limit}` (design doc 11, D473); not in the reference, so never imported |
 | `quotaVisibility` | stored; the quota page reads it (`design doc 18`) |
 | `providerOverrides` | honored: read and written by the override routes; applied to an upstream call by the executors |

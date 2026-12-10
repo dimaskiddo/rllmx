@@ -2,6 +2,8 @@ package handler
 
 import (
 	"bufio"
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,8 +11,10 @@ import (
 	"time"
 
 	"github.com/dimaskiddo/rllmx/internal/access/auth"
+	"github.com/dimaskiddo/rllmx/internal/access/identity"
 	"github.com/dimaskiddo/rllmx/internal/gateway/health"
 	"github.com/dimaskiddo/rllmx/internal/server"
+	"github.com/dimaskiddo/rllmx/internal/server/middleware"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
 )
@@ -56,7 +60,7 @@ func TestHealthRevealsNothingAboutTheDeployment(t *testing.T) {
 func TestTheLatencyFeedSendsItsTableThenKeepAlives(t *testing.T) {
 	m := newMgmtRig(t)
 	tr := health.NewTracker(time.Now)
-	tr.Record("openai", true, 120*time.Millisecond)
+	tr.Record("openai", "gpt-x", true, 120*time.Millisecond)
 	hc := &Health{
 		DB:      func() *repository.Store { return m.st.Store },
 		Tracker: tr,
@@ -118,3 +122,138 @@ func TestTheLatencyFeedNeedsASession(t *testing.T) {
 		t.Fatalf("%d for a request with no session", resp.StatusCode)
 	}
 }
+
+// breakerRig mounts the two breaker routes behind the guard the program uses.
+func breakerRig(t *testing.T, guardAuth server.Authenticator, tr *health.Tracker) http.Handler {
+	t.Helper()
+	r := tests.NewEngine(t)
+	g := server.NewGuard(guardAuth, true)
+	tests.Use(r, middleware.RequestID(), middleware.SameOrigin(nil), middleware.Guard(g))
+	h := &Health{Tracker: tr}
+	g.Handle(r, server.ClassProtected, http.MethodGet, "/api/health/breakers", h.Breakers)
+	g.Handle(r, server.ClassAlwaysProtected, http.MethodPost, "/api/health/breakers/reset", h.ResetBreaker)
+	return r
+}
+
+func breakerCall(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:5000"
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func openBreakers(tr *health.Tracker, provider string, models ...string) {
+	for _, m := range models {
+		for range 5 {
+			tr.Record(provider, m, false, 0)
+		}
+	}
+}
+
+func TestTheBreakerListNamesOnlyProviderModelAndState(t *testing.T) {
+	tr := health.NewTracker(time.Now)
+	openBreakers(tr, "openai", "gpt-x")
+	rec := breakerCall(breakerRig(t, signedSession{}, tr), http.MethodGet, "/api/health/breakers", "")
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Breakers []map[string]any `json:"breakers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Breakers) != 1 {
+		t.Fatalf("%v %s", err, rec.Body.String())
+	}
+	b := out.Breakers[0]
+	if b["provider"] != "openai" || b["model"] != "gpt-x" || b["state"] != "open" || len(b) != 5 {
+		t.Fatalf("%v", b)
+	}
+}
+
+func TestAnEmptyBreakerListIsAnArray(t *testing.T) {
+	rec := breakerCall(breakerRig(t, signedSession{}, health.NewTracker(nil)), http.MethodGet, "/api/health/breakers", "")
+	if strings.TrimSpace(rec.Body.String()) != `{"breakers":[]}` {
+		t.Fatalf("%s", rec.Body.String())
+	}
+	rec = breakerCall(breakerRig(t, signedSession{}, nil), http.MethodGet, "/api/health/breakers", "")
+	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"breakers":[]}` {
+		t.Fatalf("a missing tracker answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAnAdminResetsOneModelsBreaker(t *testing.T) {
+	tr := health.NewTracker(time.Now)
+	openBreakers(tr, "openai", "gpt-x", "gpt-y")
+	h := breakerRig(t, signedSession{}, tr)
+	rec := breakerCall(h, http.MethodPost, "/api/health/breakers/reset", `{"provider":"openai","model":"gpt-x"}`)
+	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"cleared":true,"ok":true}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if tr.Open("openai", "gpt-x") || !tr.Open("openai", "gpt-y") {
+		t.Fatal("the reset reached the wrong model")
+	}
+	rec = breakerCall(h, http.MethodPost, "/api/health/breakers/reset", `{"provider":"openai","model":"gpt-x"}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"cleared":false`) {
+		t.Fatalf("a second reset: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAResetNeedsBothNamesAndABoundedBody(t *testing.T) {
+	tr := health.NewTracker(time.Now)
+	openBreakers(tr, "openai", "gpt-x")
+	h := breakerRig(t, signedSession{}, tr)
+	for _, body := range []string{
+		``, `{}`, `{"provider":"openai"}`, `{"model":"gpt-x"}`, `{"provider":"","model":"gpt-x"}`, `not json`,
+		`{"provider":"openai","model":"` + strings.Repeat("m", 300) + `"}`,
+		`{"provider":"openai","model":"gpt-x"} {"x":1}`,
+	} {
+		if rec := breakerCall(h, http.MethodPost, "/api/health/breakers/reset", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%q answered %d", body, rec.Code)
+		}
+	}
+	if !tr.Open("openai", "gpt-x") {
+		t.Fatal("a refused reset still cleared the breaker")
+	}
+}
+
+func TestAStandardUserCannotResetABreaker(t *testing.T) {
+	tr := health.NewTracker(time.Now)
+	openBreakers(tr, "openai", "gpt-x")
+	h := breakerRig(t, signedSession{role: auth.RoleUser, uid: "u1"}, tr)
+	rec := breakerCall(h, http.MethodPost, "/api/health/breakers/reset", `{"provider":"openai","model":"gpt-x"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("a standard user answered %d, want 403", rec.Code)
+	}
+	if !tr.Open("openai", "gpt-x") {
+		t.Fatal("a standard user cleared a breaker")
+	}
+}
+
+func TestBreakerRoutesNeedASession(t *testing.T) {
+	tr := health.NewTracker(time.Now)
+	openBreakers(tr, "openai", "gpt-x")
+	h := breakerRig(t, noSession{}, tr)
+	if rec := breakerCall(h, http.MethodPost, "/api/health/breakers/reset", `{"provider":"openai","model":"gpt-x"}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("reset with no session answered %d", rec.Code)
+	}
+	if rec := breakerCall(h, http.MethodGet, "/api/health/breakers", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("list with no session answered %d", rec.Code)
+	}
+	if !tr.Open("openai", "gpt-x") {
+		t.Fatal("an unauthenticated caller cleared a breaker")
+	}
+}
+
+// noSession is a guard whose caller has neither a session nor a key.
+type noSession struct{}
+
+func (noSession) Session(*http.Request) bool { return false }
+func (noSession) SessionInfo(*http.Request) (auth.Session, bool) {
+	return auth.Session{}, false
+}
+func (noSession) APIKey(*http.Request) identity.KeyResult { return identity.KeyResult{} }
+func (noSession) RequireLogin(context.Context) bool       { return true }
+func (noSession) RequireAPIKey(context.Context) bool      { return true }

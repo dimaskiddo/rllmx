@@ -65,6 +65,7 @@ window.Alpine.data("settingsPage", () => Object.assign({
     comboStrategy: "fallback",
     comboStickyRoundRobinLimit: 1,
     strictTranslationEnabled: false,
+    toolLoopMode: "off",
   },
   cache: cacheForm({}),
   cacheRoutes,
@@ -191,6 +192,7 @@ window.Alpine.data("settingsPage", () => Object.assign({
     const body = {
       routingEnabled: this.form.routingEnabled === true,
       strictTranslationEnabled: this.form.strictTranslationEnabled === true,
+      toolLoopMode: ["nudge", "block"].includes(this.form.toolLoopMode) ? this.form.toolLoopMode : "off",
     };
     // The four global strategy keys are refused while the switch is off; their
     // stored values stay as they are.

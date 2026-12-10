@@ -84,9 +84,9 @@ func (c *call) comboOrder(ctx context.Context, name string) (policy combo.Policy
 	}
 	// Fusion asks every member, so the breaker does not reorder its panel; a
 	// search moves an open provider to the end instead.
-	var open func(string) bool
+	var open func(provider, model string) bool
 	if policy.Strategy != combo.StrategyFusion {
-		open = c.providerOpen
+		open = c.modelOpen
 	}
 	needs := translate.DetectNeeds(c.req)
 	if policy.Strategy == combo.StrategyFusion {
@@ -321,6 +321,7 @@ func (c *call) comboMember(ctx context.Context, m routing.Member, shape func(*tr
 	if c.planTurn != "" {
 		plan.Inject(c.req, c.planTurn)
 	}
+	c.applyLoopNote()
 	c.requested = m.Provider + "/" + m.Model
 	c.comboContext(ctx, dest, t)
 
@@ -440,10 +441,10 @@ func mergeCaps(a, b upstream.Capability) upstream.Capability {
 	return a
 }
 
-// providerOpen reports a provider whose breaker is open, so the member order can
-// try it last.
-func (c *call) providerOpen(provider string) bool {
-	return c.p.d.Health != nil && c.p.d.Health.Open(provider)
+// modelOpen reports a model whose breaker is open, so the member order can try
+// it last. The provider's other models are not affected.
+func (c *call) modelOpen(provider, model string) bool {
+	return c.p.d.Health != nil && c.p.d.Health.Open(provider, model)
 }
 
 // comboPolicy reads one combo's strategy from the settings row, cached for the

@@ -121,6 +121,29 @@ func (p *Prober) All(ctx context.Context, conn repository.Connection) ([]Result,
 	return p.run(ctx, conn, list, true), nil
 }
 
+// Check pings one model through one connection, for a breaker's trial. The
+// pipeline records the outcome, so a good answer closes the breaker and a bad
+// one restarts its wait; the result is not cached, because it is a trial and
+// not a listing.
+func (p *Prober) Check(ctx context.Context, conn repository.Connection, model string) Result {
+	prefix := conn.Provider
+	if upstream.NodeKind(conn.Provider) != "" {
+		node, found, err := p.o.Nodes().Get(ctx, conn.Provider)
+		if err != nil || !found {
+			return Result{Model: model, ModelID: model, Provider: conn.Provider, Error: "The provider node cannot be read"}
+		}
+		// A node answers under its own prefix; one without it cannot be addressed.
+		prefix, _ = node.Doc().GetString("prefix")
+		if prefix == "" {
+			return Result{Model: model, ModelID: model, Provider: conn.Provider, Error: "The provider node has no prefix"}
+		}
+	}
+	start := p.o.Now()
+	r := p.ping(ctx, prefix+"/"+model, conn.ID, model)
+	r.Provider, r.At = conn.Provider, start
+	return r
+}
+
 // Model probes one model name with the normal account selection: the route that
 // asks about a model the caller typed has no connection to pin.
 func (p *Prober) Model(ctx context.Context, model string) Result {

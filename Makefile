@@ -1,4 +1,5 @@
 BUILD_CGO_ENABLED  := 0
+BUILD_GOAMD64      := v1
 BUILD_TAGS         := nomsgpack
 SERVICE_NAME       := rllmx
 REBASE_URL         := "github.com/dimaskiddo/rllmx"
@@ -13,7 +14,7 @@ VERSION     := $(if $(VERSION_GIT),$(VERSION_GIT),dev)
 COMMIT_GIT  := $(shell git rev-parse --short HEAD 2>/dev/null)
 COMMIT      := $(if $(COMMIT_GIT),$(COMMIT_GIT),none)
 
-.PHONY: init init-dist deps deps-download deps-verify tidy release publish build docker-build run fmt vet test test-race test-pg test-docker mutant clean-dist clean-build clean-vendor clean-cache clean commit rebase push pull
+.PHONY: init init-dist deps deps-download deps-verify tidy release publish build pgo docker-build run fmt vet test test-race test-pg test-docker mutant clean-dist clean-build clean-vendor clean-cache clean commit rebase push pull
 
 .SILENT:
 
@@ -54,8 +55,13 @@ publish:
 build:
 	make deps
 	make init-dist
-	CGO_ENABLED=$(BUILD_CGO_ENABLED) go build -ldflags="-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)" -trimpath -a -tags $(BUILD_TAGS) -o dist/$(SERVICE_NAME) ./cmd/rllmx
+	CGO_ENABLED=$(BUILD_CGO_ENABLED) GOAMD64=$(BUILD_GOAMD64) go build -ldflags="-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)" -trimpath -a -tags $(BUILD_TAGS) -o dist/$(SERVICE_NAME) ./cmd/rllmx
 	echo "Build '$(SERVICE_NAME)' complete."
+
+pgo:
+	go test -tags $(BUILD_TAGS) -run '^$$' -bench BenchmarkChatHotPath -benchtime 20s -cpuprofile cmd/rllmx/default.pgo ./internal/server/handler
+	rm -f handler.test
+	echo "Profile 'cmd/rllmx/default.pgo' written, commit it."
 
 docker-build:
 	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t dimaskiddo/rllmx:v$(VERSION) .

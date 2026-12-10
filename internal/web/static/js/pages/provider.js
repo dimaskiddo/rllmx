@@ -8,6 +8,7 @@ import { connectionMethods } from "./provider-connections.js";
 import { loginMethods } from "./provider-login.js";
 import { modelMethods } from "./provider-models.js";
 import { settingsMethods } from "./provider-settings.js";
+import { breakerMethods } from "./provider-breaker.js";
 import { cooldownOf, span } from "./provider-status.js";
 import { effectiveStatus, showsFailure, currentTag } from "./providers.js";
 import { cardMethods } from "./provider-card.js";
@@ -41,6 +42,8 @@ window.Alpine.data("providerPage", () => Object.assign({
   modelAdd: { id: "", name: "", vision: false, reasoning: false, audio: false, editing: false, error: "", busy: false },
   aliasForm: { open: false, model: "", alias: "", error: "" },
   overrides: { rows: [], error: "", busy: false },
+  breakers: { items: [], byModel: {}, error: "" },
+  breakerTimer: null,
   login: {
     open: false, kind: "", busy: false, error: "", state: "", authUrl: "", paste: false, input: "",
     userCode: "", verificationUri: "", variant: "", mode: "",
@@ -62,6 +65,7 @@ window.Alpine.data("providerPage", () => Object.assign({
     this.clearPoll();
     this.login.open = false;
     this.stopTimer();
+    this.stopBreakerTimer();
   },
 
   async load() {
@@ -82,12 +86,13 @@ window.Alpine.data("providerPage", () => Object.assign({
       this.settings = settings;
       this.applyStrategy();
       this.applyThinking();
-      await Promise.all([this.loadModels(), this.loadOverrides()]);
+      await Promise.all([this.loadModels(), this.loadOverrides(), this.loadBreakers()]);
       if (this.gone) {
         return;
       }
       this.pruneSelection();
       this.startTimer();
+      this.startBreakerTimer();
     } catch (err) {
       this.error = err.message;
     } finally {
@@ -130,8 +135,11 @@ window.Alpine.data("providerPage", () => Object.assign({
   visibilityChanged() {
     if (document.hidden) {
       this.stopTimer();
+      this.stopBreakerTimer();
     } else {
       this.startTimer();
+      this.loadBreakers();
+      this.startBreakerTimer();
     }
   },
 
@@ -244,4 +252,4 @@ window.Alpine.data("providerPage", () => Object.assign({
   copyText(text) {
     return copy(text, null);
   },
-}, loginMethods, formatMethods, connectionMethods, settingsMethods, modelMethods, fieldMethods, cardMethods));
+}, loginMethods, formatMethods, connectionMethods, settingsMethods, breakerMethods, modelMethods, fieldMethods, cardMethods));

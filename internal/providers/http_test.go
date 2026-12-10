@@ -156,8 +156,8 @@ func TestRunnersStartWithTheServerAndEndWithItsPasses(t *testing.T) {
 	}
 	app.SetHTTP(h)
 	runners := h.Runners(app)
-	if len(runners) != 7 {
-		t.Fatalf("runners = %d, want the listener and six background passes", len(runners))
+	if len(runners) != 8 {
+		t.Fatalf("runners = %d, want the listener and seven background passes", len(runners))
 	}
 	if _, ok := runners[0].(*server.HTTP); !ok {
 		t.Fatalf("the first runner is %T, not the listener", runners[0])
@@ -184,6 +184,9 @@ func TestRunnersStartWithTheServerAndEndWithItsPasses(t *testing.T) {
 	}
 	if _, ok := runners[6].(*skillStartRunner); !ok {
 		t.Fatalf("the skills settings cleanup is missing: %T", runners[6])
+	}
+	if _, ok := runners[7].(*breakerRunner); !ok {
+		t.Fatalf("the breaker check is missing: %T", runners[7])
 	}
 }
 

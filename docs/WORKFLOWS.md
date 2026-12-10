@@ -415,10 +415,11 @@ Run before a release is tagged. The maintainer owns the release itself; every li
 
 1. **Gate.** `go vet ./... && go test -race ./... && staticcheck ./... && make build`, then `govulncheck ./...` and `deadcode ./...`. Nothing called is vulnerable.
 2. **Storage on PostgreSQL.** `make test-pg` with `TEST_PG_DSN` set. Design doc 15 stays `unverified` until this has run against a real server.
-3. **The image.** `make test-docker`: the image builds, runs as uid 1000 without root on an empty bind mount, and refuses an unwritable one with a message that names the folder.
-4. **Status.** Each design document's `Status` line is true, the index (`docs/design/README.md`) matches, and `ROADMAP.md` says the same in its three words (`go test ./tests`). A feature that is built has its parity row marked and its tests named; one that is not has no row marked built.
-5. **Architecture.** A package added or removed under `internal/` or `pkg/` is in the module map (`docs/ARCHITECTURE.md`), and a command added or removed is in its Terminal Commands table and in `README.md`; `tests/docs_test.go` fails if not.
-6. **Deployment text.** The container's user and the numbers in `README.md` and `docs/MIGRATING.md` are the Dockerfile's (`tests/docker_test.go`); every environment variable the code reads is in `.env.example` and `docs/ENVIRONMENT.md`.
-7. **Known limits.** The limits the design docs name (docs 15, 20, 24 and the per-area docs) still describe what the build does.
-8. **Browser pass.** Sign in, add a provider, route a request, open the Usage and Settings pages in both languages and a narrow window.
-9. **Divergences.** `docs/DIVERGENCES.md` counts match (`go test ./tests -run Divergence`), and a copied reference bug has a row instead.
+3. **The build.** `go version -m dist/rllmx` shows `GOAMD64=v1` and a `-pgo=` setting; `goreleaser release --snapshot --skip=publish` builds `386`, `amd64` and `arm64` for Linux, macOS and Windows. After a change to the chat hot path, `make pgo` and commit `cmd/rllmx/default.pgo`.
+4. **The image.** `make test-docker`: the image builds, runs as uid 1000 without root on an empty bind mount, and refuses an unwritable one with a message that names the folder.
+5. **Status.** Each design document's `Status` line is true, the index (`docs/design/README.md`) matches, and `ROADMAP.md` says the same in its three words (`go test ./tests`). A feature that is built has its parity row marked and its tests named; one that is not has no row marked built.
+6. **Architecture.** A package added or removed under `internal/` or `pkg/` is in the module map (`docs/ARCHITECTURE.md`), and a command added or removed is in its Terminal Commands table and in `README.md`; `tests/docs_test.go` fails if not.
+7. **Deployment text.** The container's user and the numbers in `README.md` and `docs/MIGRATING.md` are the Dockerfile's (`tests/docker_test.go`); every environment variable the code reads is in `.env.example` and `docs/ENVIRONMENT.md`.
+8. **Known limits.** The limits the design docs name (docs 15, 20, 24 and the per-area docs) still describe what the build does.
+9. **Browser pass.** Sign in, add a provider, route a request, open the Usage and Settings pages in both languages and a narrow window.
+10. **Divergences.** `docs/DIVERGENCES.md` counts match (`go test ./tests -run Divergence`), and a copied reference bug has a row instead.

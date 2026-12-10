@@ -115,7 +115,8 @@ type settingsView struct {
 	CustomSkillsEnabled         bool   `json:"customSkillsEnabled"`
 	EccSkillsEnabled            bool   `json:"eccSkillsEnabled"`
 
-	StrictTranslationEnabled bool `json:"strictTranslationEnabled"`
+	StrictTranslationEnabled bool   `json:"strictTranslationEnabled"`
+	ToolLoopMode             string `json:"toolLoopMode"`
 
 	AutoSwitchEnabled bool             `json:"autoSwitchEnabled"`
 	AutoSwitchRules   codec.RawMessage `json:"autoSwitchRules"`
@@ -262,6 +263,7 @@ func (h *Settings) view(d document.Doc) settingsView {
 		ProviderStrategies:           rawObject(d, "providerStrategies", "{}"),
 		ProviderThinking:             rawObject(d, "providerThinking", "{}"),
 		StrictTranslationEnabled:     d.Bool("strictTranslationEnabled", false),
+		ToolLoopMode:                 d.Str("toolLoopMode", "off"),
 		AutoSwitchEnabled:            d.Bool("autoSwitchEnabled", false),
 		AutoSwitchRules:              rawArray(d, "autoSwitchRules", "[]"),
 		CapacityAdapter:              rawObject(d, "capacityAdapter", "{}"),
@@ -380,6 +382,7 @@ var settingsRules = map[string]settingRule{
 	"customPrompt":                    multilineRule(4000),
 	"watermarkStripEnabled":           boolRule,
 	"strictTranslationEnabled":        boolRule,
+	"toolLoopMode":                    enumRule("off", "nudge", "block"),
 	"autoSwitchEnabled":               boolRule,
 	"autoSwitchRules":                 autoSwitchRulesRule,
 	"autoPlanEnabled":                 boolRule,

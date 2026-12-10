@@ -66,6 +66,7 @@ Protected: a session, or a local caller while `requireLogin` is off; cross-site 
 | `GET/POST /api/providers`, `GET/PUT/DELETE /api/providers/{id}` | Connections |
 | `GET/PUT /api/providers/{id}/overrides` | Header overrides (design doc 8) |
 | `PUT /api/providers/{id}/thinking` | One provider's thinking level (design doc 7, D472) |
+| `GET /api/health/breakers`, `POST /api/health/breakers/reset` | The open per-model breakers, and one reset (design doc 12, D511) |
 | `POST /api/providers/{id}/test`, `POST /api/providers/validate`, `GET /api/providers/{id}/models` | Key checks and model lists (design doc 14) |
 | `GET/POST /api/provider-nodes`, `PUT/DELETE /api/provider-nodes/{id}`, `POST /api/provider-nodes/validate` | Custom nodes |
 | `GET/POST /api/skills`, `GET/PUT/DELETE /api/skills/{id}`, `POST /api/skills/sync` | Skills Studio: the list, which says for each skill whether this router may rewrite its folder, the catalog sync and a custom skill's create, read, edit and delete (design doc 11) |
@@ -86,6 +87,7 @@ Protected: a session, or a local caller while `requireLogin` is off; cross-site 
 | Models | A registry provider lists `/api/models` plus its custom models; disabling writes under the provider's alias, and an alias names `provider/model` by provider id. A custom endpoint lists its own models and imports the live list from its first active connection; its page reads `/api/models/alias` too, so its rows take the same alias control, stored against the node id |
 | Overrides | Rows start from the provider's own headers, key request and login together, with the computed beta list and the internal keys left out; a changed row is marked, only changed rows are saved, so an unedited default still follows the router's next version, and Reset clears the stored overrides. The server decides a reserved name or a bad value, and the page shows its error as it is |
 | Thinking | A select in the Models card header, shown when any listed model reasons: Auto plus minimal, low, medium, high, xhigh and max, no Off. It saves at once through `PUT /api/providers/{id}/thinking` and changes nothing else on the page: copied model names stay plain. The level is a provider-wide ask that each model moves to a level it serves (design doc 7, D472) |
+| Circuit breaker | A card between Models and Overrides lists this provider's models whose breaker is open or waiting for a trial, with the failures in a row and the seconds left, and a Reset button each (an admin's route). It reads `GET /api/health/breakers` on load and every 10 s while the tab is visible, stops with the page, and shows the same state as a badge on the model's row. Text only: a name is set with `x-text` |
 | Node writes | Stricter than the reference: prefix matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, is not a built-in id or alias, and is unique; base URL is http or https with a host, no credentials, query or fragment, at most 2048 bytes. Create, update (with its connections) and delete (with its connections) are each one transaction. Rows that break these rules still read and resolve |
 
 ---

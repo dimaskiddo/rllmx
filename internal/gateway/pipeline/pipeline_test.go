@@ -61,6 +61,7 @@ type spy struct {
 // healthRec is one outcome the pipeline gave the tracker.
 type healthRec struct {
 	provider string
+	model    string
 	ok       bool
 	latency  time.Duration
 }
@@ -70,13 +71,13 @@ type healthSpy struct {
 	recs []healthRec
 }
 
-func (h *healthSpy) Record(provider string, ok bool, latency time.Duration) {
+func (h *healthSpy) Record(provider, model string, ok bool, latency time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.recs = append(h.recs, healthRec{provider: provider, ok: ok, latency: latency})
+	h.recs = append(h.recs, healthRec{provider: provider, model: model, ok: ok, latency: latency})
 }
 
-func (h *healthSpy) Open(string) bool { return false }
+func (h *healthSpy) Open(string, string) bool { return false }
 
 func (h *healthSpy) all() []healthRec {
 	h.mu.Lock()

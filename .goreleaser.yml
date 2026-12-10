@@ -23,6 +23,8 @@ builds:
       - 386
       - amd64
       - arm64
+    goamd64:
+      - v1
 archives:
 - replacements:
     darwin: macos

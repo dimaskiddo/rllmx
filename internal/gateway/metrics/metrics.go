@@ -34,7 +34,7 @@ var Families = []string{
 	"rllmx_requests", "rllmx_tokens", "rllmx_cost_usd", "rllmx_cost_unknown_requests",
 	"rllmx_request_duration_seconds", "rllmx_ttfb_seconds", "rllmx_metrics_series_folded",
 	"rllmx_inflight_requests", "rllmx_api_key", "rllmx_account", "rllmx_build",
-	"rllmx_cache_lookups", "rllmx_cache_similarity",
+	"rllmx_cache_lookups", "rllmx_cache_similarity", "rllmx_tool_loop_interventions",
 	"process_start_time_seconds", "go_goroutines", "go_heap_objects_bytes",
 }
 
@@ -80,6 +80,7 @@ type Registry struct {
 	latency  map[histKey]*histogram
 	ttfb     map[histKey]*histogram
 	cache    cacheCounts
+	loops    loopCounts
 }
 
 // New returns an empty registry. A nil now takes time.Now.
@@ -253,6 +254,7 @@ func (r *Registry) Write(w io.Writer, extra Info) error {
 	out.histograms("rllmx_request_duration_seconds", "Request time in seconds, from arrival to the last byte.", latency)
 	out.histograms("rllmx_ttfb_seconds", "Time to the first token in seconds.", ttfb)
 	r.writeCache(out)
+	r.writeLoops(out)
 	out.family("rllmx_metrics_series_folded", "counter", "Tuples folded into \"other\" after the series cap.",
 		[]sample{{value: strconv.FormatUint(folded, 10)}})
 	out.family("rllmx_inflight_requests", "gauge", "Requests running right now.", inflight(extra.Inflight))
