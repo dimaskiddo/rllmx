@@ -97,3 +97,46 @@ func TestAnUnusedTableHasNoErrorProvider(t *testing.T) {
 		t.Fatal("an empty table reports state")
 	}
 }
+
+func TestInFlightSumsEveryModelOfOneAccountAndReturnsToZero(t *testing.T) {
+	f := NewInflight(nil)
+	a := f.Start("openai", "gpt", "c1")
+	b := f.Start("openai", "mini", "c1")
+	c := f.Start("openai", "gpt", "c2")
+	if f.InFlight("c1") != 2 || f.InFlight("c2") != 1 || f.InFlight("none") != 0 {
+		t.Fatalf("c1=%d c2=%d", f.InFlight("c1"), f.InFlight("c2"))
+	}
+	a(false)
+	a(false)
+	if f.InFlight("c1") != 1 {
+		t.Fatalf("a second release moved the count: %d", f.InFlight("c1"))
+	}
+	b(true)
+	c(false)
+	if f.InFlight("c1") != 0 || f.InFlight("c2") != 0 || len(f.byConn) != 0 {
+		t.Fatalf("a count stayed: %v", f.byConn)
+	}
+}
+
+func TestInFlightOfANilTableIsZero(t *testing.T) {
+	var f *Inflight
+	if f.InFlight("c1") != 0 {
+		t.Fatal("a nil table counted a request")
+	}
+}
+
+func TestInFlightBalancesUnderConcurrentStartsAndReleases(t *testing.T) {
+	f := NewInflight(nil)
+	var wg sync.WaitGroup
+	for i := 0; i < 64; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f.Start("p", "m", "c1")(false)
+		}()
+	}
+	wg.Wait()
+	if f.InFlight("c1") != 0 || len(f.byConn) != 0 {
+		t.Fatalf("leaked: %d", f.InFlight("c1"))
+	}
+}

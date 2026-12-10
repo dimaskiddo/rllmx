@@ -69,6 +69,17 @@ type Selection struct {
 	// Locked are the connections that could not serve because a lock was still in
 	// force. A caller that recovers a stale lock may pick again.
 	Locked []repository.Connection
+	// Release gives back the in-flight slot a least-busy pick claimed with the
+	// choice. It is nil for every other pick, which claim nothing.
+	Release func(failed bool)
+}
+
+// Load is the requests each account is serving in this process. A least-busy
+// pick reads it and claims the slot in one step, so a burst cannot all see the
+// same idle account.
+type Load interface {
+	InFlight(connID string) int
+	Start(provider, model, connID string) (release func(failed bool))
 }
 
 // ConnReader is what the selector reads and writes on connections.
@@ -83,7 +94,9 @@ var _ ConnReader = (*repository.ConnectionsRepo)(nil)
 type SelectorOptions struct {
 	Conns    ConnReader
 	Settings SettingsReader
-	Log      redactor.Log
+	// Load feeds the least-busy strategy; nil counts every account as idle.
+	Load Load
+	Log  redactor.Log
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -94,11 +107,19 @@ type SelectorOptions struct {
 type Selector struct {
 	conns    ConnReader
 	settings *settingsCache
+	load     Load
 	log      redactor.Log
 	now      func() time.Time
 
 	mu    sync.Mutex
 	locks map[string]chan struct{}
+
+	// busyMu orders the least-busy picks that read counts and claim a slot. Only
+	// memory is touched under it. picked says which pick last chose an account,
+	// so equal load goes to the one chosen longest ago.
+	busyMu sync.Mutex
+	seq    uint64
+	picked map[string]uint64
 }
 
 // NewSelector returns a Selector.
@@ -110,9 +131,11 @@ func NewSelector(o SelectorOptions) *Selector {
 	return &Selector{
 		conns:    o.Conns,
 		settings: newSettingsCache(o.Settings, now),
+		load:     o.Load,
 		log:      o.Log,
 		now:      now,
 		locks:    map[string]chan struct{}{},
+		picked:   map[string]uint64{},
 	}
 }
 
@@ -220,11 +243,11 @@ func (s *Selector) pick(ctx context.Context, req Request, write bool) (Selection
 		}
 	}
 
-	conn, err := s.choose(ctx, usable, req.Provider, now, write)
+	conn, release, err := s.choose(ctx, usable, req, now, write)
 	if err != nil {
 		return Selection{}, err
 	}
-	return Selection{Conn: conn, Skipped: skipped, More: len(usable) > 1}, nil
+	return Selection{Conn: conn, Skipped: skipped, More: len(usable) > 1, Release: release}, nil
 }
 
 // Expired reports a connection whose refresh token was refused for good.
@@ -278,15 +301,59 @@ func allLocked(locked []repository.Connection, model string, now time.Time, held
 	return &AllLockedError{RetryAt: first, Human: FormatRetryAfter(first, now), LastError: last, LastErrorCode: code}
 }
 
-func (s *Selector) choose(ctx context.Context, usable []repository.Connection, provider string, now time.Time, write bool) (repository.Connection, error) {
+func (s *Selector) choose(ctx context.Context, usable []repository.Connection, req Request, now time.Time, write bool) (repository.Connection, func(bool), error) {
 	settings, err := s.settings.get(ctx)
 	if err != nil {
-		return repository.Connection{}, err
+		return repository.Connection{}, nil, err
 	}
-	if strategyFor(settings, provider) != strategyRound {
-		return usable[0], nil
+	switch strategyFor(settings, req.Provider) {
+	case strategyRound:
+		return s.roundRobin(ctx, usable, stickyLimit(settings, req.Provider), now, write), nil, nil
+	case strategyLeast:
+		conn, release := s.leastBusy(usable, req, write)
+		return conn, release, nil
 	}
-	return s.roundRobin(ctx, usable, stickyLimit(settings, provider), now, write), nil
+	return usable[0], nil, nil
+}
+
+// maxPicked bounds the pick memory; its keys are connection ids from admin
+// rows, so the cap is only a guard against rows that come and go.
+const maxPicked = 4096
+
+// leastBusy takes the account serving the fewest requests. Equal load goes to
+// the one this process chose longest ago, then to the lowest priority number, so
+// an idle router spreads its first requests instead of piling onto one row. A
+// write claims the slot in the same step; a peek reads and claims nothing.
+func (s *Selector) leastBusy(usable []repository.Connection, req Request, write bool) (repository.Connection, func(bool)) {
+	s.busyMu.Lock()
+	defer s.busyMu.Unlock()
+	best, bestLoad := 0, s.busy(usable[0].ID)
+	for i := 1; i < len(usable); i++ {
+		load := s.busy(usable[i].ID)
+		if load < bestLoad || (load == bestLoad && s.picked[usable[i].ID] < s.picked[usable[best].ID]) {
+			best, bestLoad = i, load
+		}
+	}
+	conn := usable[best]
+	if !write {
+		return conn, nil
+	}
+	if len(s.picked) >= maxPicked {
+		clear(s.picked)
+	}
+	s.seq++
+	s.picked[conn.ID] = s.seq
+	if s.load == nil {
+		return conn, nil
+	}
+	return conn, s.load.Start(req.Provider, req.Model, conn.ID)
+}
+
+func (s *Selector) busy(id string) int {
+	if s.load == nil {
+		return 0
+	}
+	return s.load.InFlight(id)
 }
 
 // roundRobin stays on the most recently used connection until it has served

@@ -67,7 +67,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 	}
 
 	settingsRead := settingsFor(store)
-	selector := account.NewSelector(account.SelectorOptions{Conns: store.Connections(), Settings: store.Settings(), Log: log})
+	selector := account.NewSelector(account.SelectorOptions{Conns: store.Connections(), Settings: store.Settings(), Load: h.Inflight, Log: log})
 	// The selector keeps its own settings copy; a dashboard write must reach it
 	// on the next pick rather than at its TTL.
 	store.OnSettingsChange(selector.Changed)

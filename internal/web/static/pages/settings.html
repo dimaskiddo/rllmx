@@ -110,6 +110,7 @@
       <select class="form-select" id="account-strategy" x-bind:value="form.fallbackStrategy" x-on:change="setField('form.fallbackStrategy', $event)">
         <option value="fill-first" x-t="settings.fillFirst"></option>
         <option value="round-robin" x-t="settings.roundRobin"></option>
+        <option value="least-busy" x-t="settings.leastBusy"></option>
       </select>
       <label class="form-label" for="sticky-limit" x-t="settings.stickyLimit"></label>
       <input class="form-control" id="sticky-limit" type="number" min="1" max="100" x-bind:value="form.stickyRoundRobinLimit" x-on:input="setField('form.stickyRoundRobinLimit', $event)">

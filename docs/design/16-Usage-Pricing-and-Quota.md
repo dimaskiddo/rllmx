@@ -28,7 +28,7 @@ When a request completes, the pipeline enqueues one row to the analytics writer.
 - `byApiKey` is keyed by the key's id and shows the masked key, never the key (D362).
 - `last10Minutes`, the recent list's de-duplication and the log line's skills suffix are left out (D366).
 
-**Live.** `internal/gateway/health`'s in-flight table counts every attempt from the moment an account is chosen until its answer, a stream included, is finished. The release is idempotent, so a double end cannot drive another request's count down (D364).
+**Live.** `internal/gateway/health`'s in-flight table counts every attempt from the moment an account is chosen until its answer, a stream included, is finished (a `least-busy` pick takes the slot inside the pick instead, so the count it reads includes the pacing wait; design doc 05, D518). The release is idempotent, so a double end cannot drive another request's count down (D364).
 
 `stats` carries `pending`, `activeRequests`, `recentRequests` and `errorProvider`; `/api/usage/active-providers` counts the providers with a request running.
 

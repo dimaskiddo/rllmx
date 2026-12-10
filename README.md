@@ -15,7 +15,7 @@ It is a Go rewrite of [9Router](https://github.com/decolua/9router) and follows 
 *   **🔌 Single Endpoint:** `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, Gemini `/v1beta` plus `/v1/models`, embeddings, images and audio on one port. Claude Code, Codex and the OpenAI SDKs work against it unchanged.
 *   **🔁 Format Translation:** an OpenAI Chat hub with Claude, Gemini, Responses, Kiro, Cursor and Ollama both ways, streaming.
 *   **🧩 Combos:** an ordered member list with fallback, round-robin, a smart router, a judge-merged fusion panel, and a vision and audio adapter for a model that cannot read the turn. Each row reads the smallest context window and output its members promise.
-*   **♻️ Account Rotation & Cooldown:** many accounts per provider, fill-first or sticky round-robin, per-model locks, exponential backoff on 429.
+*   **♻️ Account Rotation & Cooldown:** many accounts per provider, fill-first, sticky round-robin or least-busy, per-model locks, exponential backoff on 429.
 *   **🔑 OAuth & Tokens:** Claude Code, Codex, GitHub Copilot, Gemini CLI, Kiro; refresh before expiry, on 401 and in the background; plus token and PAT importers for the providers that take one.
 *   **🖼️ Media:** embeddings, image generation, speech, transcription, voice lists, video, web search, page fetch, and the web providers.
 *   **✂️ Token Savers & Skills:** RTK tool-output filters, two built-in prompt styles, a custom prompt, an Allow REA safety-paragraph stripper, an optional Headroom sidecar and a watermark remover that also strips invisible characters from answers. A skill registry with memory, commit and design skills, Skills Studio for declarative rules, and a synced catalog. Skills are data and are never executed as code.

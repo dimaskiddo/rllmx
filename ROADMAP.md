@@ -38,11 +38,12 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 |---|---|
 | Pipeline and the five client formats (OpenAI, Claude, Gemini, Responses, Ollama) | built |
 | Model resolution, aliases and provider prefixes | built |
-| Account selection, per-model locks, cooldown and backoff | built |
+| Account selection (fill-first, round-robin, or least-busy by the requests an account is serving now), per-model locks, cooldown and backoff | built |
 | Format translation, streaming, usage and finish reasons; what a destination cannot carry is named in the route log, and strict mode refuses it with a 400 | built |
 | Executors for the shipped providers | built |
 | Combos and strategies (fallback, round-robin, smart, fusion), with capability badges; a member that fails before content moves the walk on, but an upstream's refusal of the request (a safeguard block, a bad body) ends it and goes to the client; a nested combo runs its own strategy; the smart router asks the provider's choice endpoint; a failed attempt's tokens reach the usage row; a member that is not the last can be given a first-token timeout and is skipped for a grace period after missing it | built |
 | Vision and audio adapter: a per-capability fallback pool tried when no target model can read the turn | built |
+| Uptime heartbeat: a push-monitor ping on a timer while the instance's store and its own listener answer, with the monitor's URL kept out of every log (`UPTIME_HEARTBEAT_URL`, off by default) | built |
 | Response cache, with per-route/model rules (off, exact or similar), an unreadable list that serves nothing, and counters | built |
 | Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover) | built |
 | Skills registry, local and catalog routers, catalog sync and one master switch; Skills Studio, rule hooks, the session cache, cleanup of a removed skill's settings at start and on delete, and the manifest default for a built-in a release adds | built |

@@ -111,6 +111,9 @@ type HTTP struct {
 	// built; nil when tracing is off.
 	Trace  *settings.Trace
 	Tracer *trace.Tracer
+	// Heartbeat is the checked UPTIME_HEARTBEAT_* configuration; nil while no
+	// push monitor is configured.
+	Heartbeat *settings.Heartbeat
 	// Meter holds the counters GET /metrics serves. Every finished request
 	// records into it through the usage sink.
 	Meter *metrics.Registry
@@ -229,6 +232,7 @@ func NewHTTP(app *App) (*HTTP, error) {
 		OAuthSettings: cfg.OAuth,
 		Metrics:       cfg.Metrics,
 		Trace:         cfg.Trace,
+		Heartbeat:     cfg.Heartbeat,
 		Meter:         metrics.New(time.Now),
 	}
 	if h.Tracer, err = newTracer(cfg.Trace, upstreamCfg, app.Log); err != nil {
@@ -441,6 +445,9 @@ func (h *HTTP) Runners(app *App) []Runner {
 	}
 	if h.Tracer != nil {
 		out = append(out, newTraceRunner(app, h.Tracer))
+	}
+	if h.Heartbeat != nil {
+		out = append(out, newHeartbeatRunner(app, h))
 	}
 	return out
 }

@@ -12,16 +12,18 @@ type Config struct {
 	DB       *Store
 	Trace    *Trace
 	Upstream *Upstream
-	Stream   *Stream
-	OAuth    *OAuth
-	Media    *Media
-	Saver    *Saver
-	Guard    *Guardrail
-	Captcha  *Captcha
-	Metrics  *Metrics
-	Schedule *Schedule
-	Catalog  Catalog
-	Logging  Logging
+	// Heartbeat is nil while UPTIME_HEARTBEAT_URL is empty.
+	Heartbeat *Heartbeat
+	Stream    *Stream
+	OAuth     *OAuth
+	Media     *Media
+	Saver     *Saver
+	Guard     *Guardrail
+	Captcha   *Captcha
+	Metrics   *Metrics
+	Schedule  *Schedule
+	Catalog   Catalog
+	Logging   Logging
 }
 
 // App holds the process-wide settings.
@@ -76,6 +78,9 @@ func (c *Config) Warnings() []string {
 	} {
 		out = append(out, n.Warnings...)
 	}
+	if c.Heartbeat != nil {
+		out = append(out, c.Heartbeat.Warnings...)
+	}
 	return out
 }
 
@@ -103,6 +108,9 @@ func Load(env Env) (*Config, error) {
 	c.Logging = Logging{Output: env.String("LOG_OUTPUT", "both"), Level: env.String("LOG_LEVEL", "info")}
 	CheckLogging(env, &c.App.Notices)
 	if c.Upstream, err = LoadUpstream(env); err != nil {
+		return nil, err
+	}
+	if c.Heartbeat, err = LoadHeartbeat(env, c.Upstream.Allow); err != nil {
 		return nil, err
 	}
 	if c.DB, err = LoadStore(env, c.App.DataDir); err != nil {

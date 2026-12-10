@@ -138,6 +138,16 @@ Off by default; every row below is read only when `TRACE_ENABLED` is `true`. `do
 | `TRACE_SERVICE_NAME` | `rllmx` | The service name in a trace. One printable word. |
 | `TRACE_PROPAGATE_UPSTREAM` | `false` | `true` sends `traceparent` and `tracestate` to the upstream too. Off by default, because an upstream is a third party and a request shaped to look like another client's own never carries them. |
 
+## Uptime heartbeat
+
+Off by default; the two tuning rows are read only when `UPTIME_HEARTBEAT_URL` is set. Each ping goes out only while this instance's store answers and its own `GET /api/health` answers, so a monitor that stops hearing from it means the instance, not the network, is the problem.
+
+| Variable | Default | Detail |
+|---|---|---|
+| `UPTIME_HEARTBEAT_URL` | empty | The push monitor's address (Uptime Kuma, Healthchecks, Better Stack). Empty registers no runner and makes no request. Treated as a secret, because the monitor's token is in the path or query: it is never logged, shown in the dashboard or put in an error. `https` only, except `http` for this machine or a host listed in `UPSTREAM_ALLOW_PRIVATE`. A monitor on a private address needs that entry too; link-local and cloud metadata addresses are refused even when listed. A value that does not meet this stops the start. |
+| `UPTIME_HEARTBEAT_INTERVAL` | `60s` | The time between pings, 10s to 24h. An unreadable or out-of-range value uses the default and says so at start. |
+| `UPTIME_HEARTBEAT_TIMEOUT` | `10s` | How long one ping may take, 1s to 60s, with the same fallback. |
+
 ## OAuth logins: client applications
 
 | Variable | Default | Detail |

@@ -349,6 +349,10 @@ func TestStickyLimitReading(t *testing.T) {
 func TestStrategyReading(t *testing.T) {
 	for settings, want := range map[string]string{
 		`{}`: "fill-first", `{"fallbackStrategy":"round-robin"}`: "round-robin", `{"fallbackStrategy":"surprise"}`: "fill-first",
+		`{"fallbackStrategy":"least-busy"}`:                                                               "least-busy",
+		`{"fallbackStrategy":"round-robin","providerStrategies":{"p":"least-busy"}}`:                      "least-busy",
+		`{"providerStrategies":{"p":{"fallbackStrategy":"least-busy"}}}`:                                  "least-busy",
+		`{"routingEnabled":false,"fallbackStrategy":"least-busy"}`:                                        "fill-first",
 		`{"fallbackStrategy":"round-robin","providerStrategies":{"p":{"fallbackStrategy":"fill-first"}}}`: "fill-first",
 		`{"providerStrategies":{"p":{"fallbackStrategy":"round-robin"}}}`:                                 "round-robin",
 		`{"providerStrategies":{"p":{"fallbackStrategy":"nonsense"}},"fallbackStrategy":"round-robin"}`:   "fill-first",
@@ -373,7 +377,7 @@ func TestStrategyReading(t *testing.T) {
 // strategy is never a silent fill-first.
 func TestKnownStrategyIsExactlyWhatTheSelectorActsOn(t *testing.T) {
 	for name, want := range map[string]bool{
-		"fill-first": true, "round-robin": true,
+		"fill-first": true, "round-robin": true, "least-busy": true,
 		"fallback": false, "smart": false, "fusion": false, "": false, "Round-Robin": false,
 	} {
 		if got := KnownStrategy(name); got != want {

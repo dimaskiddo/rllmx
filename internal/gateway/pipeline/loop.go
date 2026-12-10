@@ -23,9 +23,9 @@ func (c *call) serve(ctx context.Context) Output {
 
 // attempted runs one attempt with the account counted as serving the request
 // until the answer, a stream included, is finished.
-func (c *call) attempted(ctx context.Context, conn repository.Connection) (Output, *accountFail) {
+func (c *call) attempted(ctx context.Context, sel account.Selection) (Output, *accountFail) {
 	ctx, sp := c.span(ctx, "attempt", Attr{attrProvider, c.dest.provider}, Attr{attrModel, c.dest.model}, Attr{attrAttempt, c.attempt})
-	out, fail := c.attemptedInflight(ctx, conn)
+	out, fail := c.attemptedInflight(ctx, sel)
 	if fail != nil {
 		sp.Fail(attemptClass(fail))
 	} else {
@@ -52,15 +52,18 @@ func attemptClass(f *accountFail) string {
 	return statusClass(f.status)
 }
 
-func (c *call) attemptedInflight(ctx context.Context, conn repository.Connection) (Output, *accountFail) {
-	if c.p.d.Inflight == nil {
-		return c.try(ctx, conn)
+func (c *call) attemptedInflight(ctx context.Context, sel account.Selection) (Output, *accountFail) {
+	release := sel.Release
+	if release == nil {
+		if c.p.d.Inflight == nil {
+			return c.try(ctx, sel.Conn)
+		}
+		release = c.p.d.Inflight.Start(c.dest.provider, c.dest.model, sel.Conn.ID)
 	}
-	release := c.p.d.Inflight.Start(c.dest.provider, c.dest.model, conn.ID)
 	failed := false
 	// Deferred so a panic in the attempt cannot leave the slot counted for good.
 	defer func() { release(failed) }()
-	out, fail := c.try(ctx, conn)
+	out, fail := c.try(ctx, sel.Conn)
 	failed = fail != nil
 	return out, fail
 }
@@ -110,9 +113,12 @@ func (c *call) serveFail(ctx context.Context) (Output, *accountFail) {
 		c.beginAttempt(sel.Conn.ID, tried > 1)
 		c.logRoute()
 		if out, fail, ok := c.preSend(ctx, sel); !ok {
+			if sel.Release != nil {
+				sel.Release(false)
+			}
 			return out, fail
 		}
-		out, f := c.attempted(ctx, sel.Conn)
+		out, f := c.attempted(ctx, sel)
 		if f == nil {
 			return out, nil
 		}
@@ -286,6 +292,9 @@ func (c *call) nextAccount(ctx context.Context, noAuth *repository.Connection, e
 	if c.in.Connection != "" && found.Conn.ID != c.in.Connection {
 		// The pinned connection is not a candidate, and a pinned request never
 		// spends on another account.
+		if found.Release != nil {
+			found.Release(false)
+		}
 		out := c.fail(http.StatusServiceUnavailable, "no_account",
 			"["+c.dest.provider+"/"+c.dest.model+"] The pinned connection is not available")
 		return account.Selection{}, out, &accountFail{status: http.StatusServiceUnavailable, class: "no_account"}, false

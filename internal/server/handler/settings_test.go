@@ -190,6 +190,8 @@ func TestProviderStrategiesTakeTheSelectorShape(t *testing.T) {
 		// strategy that behaves as fill-first.
 		"combo word in object": `{"providerStrategies":{"openai":{"fallbackStrategy":"smart"}}}`,
 		"combo word bare":      `{"providerStrategies":{"openai":"fallback"}}`,
+		"near miss in object":  `{"providerStrategies":{"openai":{"fallbackStrategy":"busy-ish"}}}`,
+		"near miss bare":       `{"providerStrategies":{"openai":"least_busy"}}`,
 	} {
 		if code, _, raw := m.call(http.MethodPatch, "/api/settings", body, true); code != 400 {
 			t.Errorf("%s: %d %s", name, code, raw)
@@ -197,7 +199,7 @@ func TestProviderStrategiesTakeTheSelectorShape(t *testing.T) {
 	}
 
 	code, _, raw := m.call(http.MethodPatch, "/api/settings",
-		`{"providerStrategies":{"openai":{"fallbackStrategy":"round-robin","stickyRoundRobinLimit":4,"proxyPoolId":"p1"},"gh":"fill-first"}}`, true)
+		`{"providerStrategies":{"openai":{"fallbackStrategy":"round-robin","stickyRoundRobinLimit":4,"proxyPoolId":"p1"},"gh":"fill-first","kiro":"least-busy"}}`, true)
 	if code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
@@ -213,6 +215,7 @@ func TestProviderStrategiesTakeTheSelectorShape(t *testing.T) {
 		"openai.fallbackStrategy": "round-robin",
 		"openai.proxyPoolId":      "p1",
 		"gh":                      "fill-first",
+		"kiro":                    "least-busy",
 	}
 	for path, want := range checks {
 		if got := gjson.Get(raw, path).String(); got != want {
@@ -604,7 +607,7 @@ func TestASettingsWriteStoresTheAccountStrategy(t *testing.T) {
 	m := newMgmtRig(t)
 	seededSettings(t, m)
 	m.settingsRoutes(&Settings{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
-	for _, value := range []string{"round-robin", "fill-first"} {
+	for _, value := range []string{"round-robin", "fill-first", "least-busy"} {
 		code, out, raw := m.call(http.MethodPatch, "/api/settings", `{"fallbackStrategy":"`+value+`"}`, true)
 		if code != 200 {
 			t.Fatalf("%s: %d %s", value, code, raw)
@@ -613,9 +616,11 @@ func TestASettingsWriteStoresTheAccountStrategy(t *testing.T) {
 			t.Fatalf("%s: the view answered %v", value, out["fallbackStrategy"])
 		}
 	}
-	code, _, raw := m.call(http.MethodPatch, "/api/settings", `{"fallbackStrategy":"smart"}`, true)
-	if code != 400 {
-		t.Fatalf("a combo word was stored: %d %s", code, raw)
+	for _, word := range []string{"smart", "busy-ish", "Least-Busy"} {
+		code, _, raw := m.call(http.MethodPatch, "/api/settings", `{"fallbackStrategy":"`+word+`"}`, true)
+		if code != 400 {
+			t.Fatalf("%q was stored: %d %s", word, code, raw)
+		}
 	}
 }
 

@@ -19,6 +19,7 @@ const (
 	defaultSticky = 3
 	strategyFill  = "fill-first"
 	strategyRound = "round-robin"
+	strategyLeast = "least-busy"
 )
 
 // SettingsReader returns the effective settings document.
@@ -72,7 +73,7 @@ func strategyFor(s document.Doc, provider string) string {
 // write refuses any other, because a stored name that only behaves as fill-first
 // looks saved and does nothing.
 func KnownStrategy(name string) bool {
-	return name == strategyFill || name == strategyRound
+	return name == strategyFill || name == strategyRound || name == strategyLeast
 }
 
 // Strategy is the account strategy the router acts on for a stored word: an
@@ -80,8 +81,9 @@ func KnownStrategy(name string) bool {
 func Strategy(name string) string { return known(name) }
 
 func known(name string) string {
-	if name == strategyRound {
-		return strategyRound
+	switch name {
+	case strategyRound, strategyLeast:
+		return name
 	}
 	return strategyFill
 }

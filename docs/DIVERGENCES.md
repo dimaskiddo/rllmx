@@ -12,14 +12,14 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 2 | Authentication & Access | 40 | [02-…](design/02-Authentication-and-Access.md) |
 | 3 | Request Pipeline | 9 | [03-…](design/03-Request-Pipeline.md) |
 | 4 | Model Resolution & Combos | 39 | [04-…](design/04-Model-Resolution-and-Combos.md) |
-| 5 | Account Selection, Error Rules & Backoff | 8 | [05-…](design/05-Account-Selection-and-Backoff.md) |
+| 5 | Account Selection, Error Rules & Backoff | 9 | [05-…](design/05-Account-Selection-and-Backoff.md) |
 | 6 | OAuth & Token Refresh | 34 | [06-…](design/06-OAuth-and-Token-Refresh.md) |
 | 7 | Format Translation | 41 | [07-…](design/07-Format-Translation.md) |
 | 8 | Executors | 62 | [08-…](design/08-Executors.md) |
 | 9 | Streaming | 12 | [09-…](design/09-Streaming.md) |
 | 10 | Token Savers | 11 | [10-…](design/10-Token-Savers.md) |
 | 11 | Skills, Session & Auto Plan | 38 | [11-…](design/11-Skills-Session-and-Auto-Plan.md) |
-| 12 | Health, Circuit Breaker & Probe | 12 | [12-…](design/12-Health-Circuit-Breaker-and-Probe.md) |
+| 12 | Health, Circuit Breaker & Probe | 13 | [12-…](design/12-Health-Circuit-Breaker-and-Probe.md) |
 | 13 | Media Endpoints | 34 | [13-…](design/13-Media-Endpoints.md) |
 | 14 | Outbound Network | 17 | [14-…](design/14-Outbound-Network.md) |
 | 15 | Storage | 13 | [15-…](design/15-Storage.md) |
@@ -32,7 +32,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
 | 25 | Outbound Guardrails | 1 | [25-…](design/25-Outbound-Guardrails.md) |
-| **Total** | | **475** | |
+| **Total** | | **477** | |
 
 ## Kinds
 
@@ -40,15 +40,15 @@ Each row is counted once, by the marker in its Why column.
 
 | Kind | Meaning | Rows |
 |---|---|---|
-| Improvement | Differs from the reference for a stated reason | 410 |
-| New Feature | Something the reference does not have | 14 |
+| Improvement | Differs from the reference for a stated reason | 411 |
+| New Feature | Something the reference does not have | 15 |
 | Trade-Off | A deliberate cost | 18 |
 | Scope Cut | A reference feature not adopted | 23 |
 | Planned | Resolved by a named later change | 0 |
 | Temporary | Stopgap until a named later change | 1 |
 | Retired | A framework choice or a rule that no longer applies, or a behavior now the reference's own; the identifier stays citable | 0 |
 | Built As Planned | Was only a schedule change and is now done | 0 |
-| **Total** | | **460** |
+| **Total** | | **462** |
 
 Each row names its own identifier; the design doc's `Divergences` table is the list.
 

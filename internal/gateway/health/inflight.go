@@ -30,6 +30,7 @@ type Inflight struct {
 	mu     sync.Mutex
 	now    func() time.Time
 	counts map[flightSlot]int
+	byConn map[string]int
 	last   string
 	lastAt time.Time
 
@@ -41,7 +42,18 @@ func NewInflight(now func() time.Time) *Inflight {
 	if now == nil {
 		now = time.Now
 	}
-	return &Inflight{now: now, counts: map[flightSlot]int{}}
+	return &Inflight{now: now, counts: map[flightSlot]int{}, byConn: map[string]int{}}
+}
+
+// InFlight is how many requests one account is serving right now, over every
+// model, so a balancer reads load without walking the whole table.
+func (f *Inflight) InFlight(connID string) int {
+	if f == nil {
+		return 0
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.byConn[connID]
 }
 
 // Start takes one slot. The returned release is safe to call twice and records
@@ -53,6 +65,7 @@ func (f *Inflight) Start(provider, model, connID string) (release func(failed bo
 	key := flightSlot{provider, model, connID}
 	f.mu.Lock()
 	f.counts[key]++
+	f.byConn[connID]++
 	f.mu.Unlock()
 	f.gen.Add(1)
 
@@ -64,6 +77,11 @@ func (f *Inflight) Start(provider, model, connID string) (release func(failed bo
 				delete(f.counts, key)
 			} else {
 				f.counts[key] = n - 1
+			}
+			if n := f.byConn[connID]; n <= 1 {
+				delete(f.byConn, connID)
+			} else {
+				f.byConn[connID] = n - 1
 			}
 			if failed {
 				f.last, f.lastAt = strings.ToLower(provider), f.now()

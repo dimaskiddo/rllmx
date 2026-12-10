@@ -662,7 +662,7 @@ func intRule(min, max int) settingRule {
 	}
 }
 
-// strategyRule accepts the two account strategies the selector acts on. A combo
+// strategyRule accepts the account strategies the selector acts on. A combo
 // word stored here would save and behave as fill-first.
 func strategyRule(raw codec.RawMessage) (string, string) {
 	var s string
@@ -670,7 +670,7 @@ func strategyRule(raw codec.RawMessage) (string, string) {
 		return "", "must be a string"
 	}
 	if !account.KnownStrategy(s) {
-		return "", "must be fill-first or round-robin"
+		return "", "must be fill-first, round-robin or least-busy"
 	}
 	out, _ := codec.Marshal(s)
 	return string(out), ""
