@@ -239,3 +239,21 @@ func TestAMemberTheTablesNeverMentionStaysInTheCapableTier(t *testing.T) {
 		t.Fatalf("%v", names(got))
 	}
 }
+
+func TestAFirstTokenTimeoutIsOffUntilSetAndGraceDefaultsToFiveMinutes(t *testing.T) {
+	p := Read(doc(t, `{"comboStrategies":{"x":{"fallbackStrategy":"fallback"}}}`), "x")
+	if p.FirstTokenMS != 0 || p.GraceMS != DefaultGraceMS {
+		t.Fatalf("%+v", p)
+	}
+	p = Read(doc(t, `{"comboStrategies":{"x":{"firstTokenTimeoutMs":4500,"firstTokenGraceMs":0}}}`), "x")
+	if p.FirstTokenMS != 4500 || p.GraceMS != 0 {
+		t.Fatalf("an explicit zero grace was replaced: %+v", p)
+	}
+}
+
+func TestFusionIgnoresTheFirstTokenSettings(t *testing.T) {
+	p := Read(doc(t, `{"comboStrategies":{"x":{"fallbackStrategy":"fusion","firstTokenTimeoutMs":4500,"firstTokenGraceMs":9000}}}`), "x")
+	if p.FirstTokenMS != 0 || p.GraceMS != DefaultGraceMS {
+		t.Fatalf("%+v", p)
+	}
+}

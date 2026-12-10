@@ -45,8 +45,12 @@ type Auth struct {
 	RefuseDefaultPassword bool
 	SSOAdmin              string
 	MaxUsers              int
-	SessionTTL            time.Duration
-	JWTSecret             string
+	// IPRateRPM and IPConcurrency are the ceilings one client address is held to
+	// across every key it presents; 0 turns each off.
+	IPRateRPM     int
+	IPConcurrency int
+	SessionTTL    time.Duration
+	JWTSecret     string
 }
 
 // Catalog says whether the model catalog is refreshed on a timer.

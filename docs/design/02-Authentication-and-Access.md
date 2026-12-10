@@ -22,6 +22,7 @@ Built: `internal/access/auth/users.go` (the user repository over the Go-only `us
 | Key validity | `identity.Classify` returns `Valid`, `ChecksumMismatch`, `Legacy` or `Malformed`. Only `Malformed` (not `sk-`, outside `[A-Za-z0-9_-]`, under 8 or over 256 bytes) is refused before lookup. The checksum is informational: the reference authenticates by exact row match. A key is valid only with an active `apiKeys` row |
 | Remote caller | Always needs a valid key |
 | Local caller | Needs a valid key while `requireApiKey` is on (default). With it off, passes either way. The guard hands the handler the caller (the key or a stable anonymous-local identity) through `http.CallerFrom` |
+| Admission | After the guard, a client `POST` from a key (not the anonymous-local caller, not a probe) is held to the address ceiling `AUTH_IP_RATE_LIMIT_RPM` / `AUTH_IP_CONCURRENCY` and then the key's own rate limits (`design doc 21`, D514). The address is `ClientAddr` through `auth.Key`, so a forged `X-Forwarded-For` from an untrusted peer changes nothing and an IPv6 address counts as its /64; the limiter key carries its own `ip:` prefix, apart from the key and SSO lockouts. This machine's own address is exempt |
 | Key lookup | `auth.KeyStore`: cache namespace `apikeys`, SHA-256 keyed, 10 s, hits only. Key routes call `Changed`. A database error counts as an invalid key |
 | Key access | A key with `accessRestricted` may call only the combos and resolved `provider/model` pairs in `accessAllow` (design doc 21) |
 

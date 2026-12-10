@@ -34,7 +34,7 @@ The stream half of each format lives in `internal/llm/translate` (`StreamReader`
 
 **Peek failover (built).** While another combo member or account can still answer, the answer is held until a frame carries content (text or a tool call) and the client's stream opens on that frame with everything held written first. Role frames, usage counts and reasoning deltas are not content: a member that reports usage or thinks and then fails moves the walk on (`design doc 4`).
 
-The hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or at 256 KiB of held frames, whichever comes first, and open then rather than losing the answer. A finish the upstream chose (a filtered answer included, and any stop reason in any format) releases the hold at end of stream, so a turn that ends with no text still reaches the client as the turn it is. A stream that never finished opens nothing, so it is an empty answer for the walk. A stream that opened to the client is never retried.
+The hold ends at `STREAM_EMPTY_PEEK_DEADLINE` (45 s) or at 256 KiB of held frames, whichever comes first, and open then rather than losing the answer. A finish the upstream chose (a filtered answer included, and any stop reason in any format) releases the hold at end of stream, so a turn that ends with no text still reaches the client as the turn it is. A stream that never finished opens nothing, so it is an empty answer for the walk. A stream that opened to the client is never retried. A combo member under a first-token timeout holds for that timeout instead (`design doc 4`, D513), so the hold never opens the stream before the timer has decided.
 
 This is the only place a stream is buffered. The upstream stall timer bounds the wait
 

@@ -40,7 +40,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Account selection, per-model locks, cooldown and backoff | built |
 | Format translation, streaming, usage and finish reasons; what a destination cannot carry is named in the route log, and strict mode refuses it with a 400 | built |
 | Executors for the shipped providers | built |
-| Combos and strategies (fallback, round-robin, smart, fusion), with capability badges; a member that fails before content moves the walk on; a nested combo runs its own strategy; the smart router asks the provider's choice endpoint; a failed attempt's tokens reach the usage row | built |
+| Combos and strategies (fallback, round-robin, smart, fusion), with capability badges; a member that fails before content moves the walk on; a nested combo runs its own strategy; the smart router asks the provider's choice endpoint; a failed attempt's tokens reach the usage row; a member that is not the last can be given a first-token timeout and is skipped for a grace period after missing it | built |
 | Vision and audio adapter: a per-capability fallback pool tried when no target model can read the turn | built |
 | Response cache, with per-route/model rules (off, exact or similar), an unreadable list that serves nothing, and counters | built |
 | Token savers (tool-output compaction, Headroom sidecar, built-in and custom prompts, watermark remover) | built |
@@ -70,6 +70,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Login and callback page; dashboard shell, router, theme and locale switch (English and Indonesian), and a sidebar that is a drawer on a phone and a remembered rail on a desktop | built |
 | Endpoint and API keys page (base URL, key guard, keys, access list, budgets with their spend, response cache); a key is shown masked and revealed on request; the session lifetime is `AUTH_SESSION_TTL` | built |
 | Dashboard roles: an admin (`AUTH_ADMIN_USERNAME`, default `admin`), and standard users who see only their assigned keys and those keys' usage; the Users page and key owner select; SSO roles (`AUTH_SSO_ADMIN`, `AUTH_MAX_USERS`) | built |
+| Per-key rate limits (requests and tokens a minute, concurrency) with a first-in-first-out queue, and a per-address ceiling across keys; in memory per instance | built |
 | Dashboard pages: combos with auto-suggest, vision/audio adapters, usage with charts, a live topology and a custom date range of up to 90 days, quota, console log, settings and single sign-on, pricing, skills Studio, auto plan, token savers | built |
 | About page: version and commit, an on-demand release check, a verified self-update (`rllmx upgrade` or the admin action), credits to 9Router, 9Router-Extended and RTK, and the MIT license | built |
 | Provider pages (list, detail, every login flow, custom endpoints, models, aliases, header overrides); provider and model catalog sync with 9router 0.5.128 | built |

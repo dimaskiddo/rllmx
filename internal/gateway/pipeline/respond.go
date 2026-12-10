@@ -260,7 +260,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		_ = resp.Body.Close()
 		return c.internal(ctx, errors.New("no way to open a stream")), nil
 	}
-	lc := &lazyClient{open: c.open}
+	lc := &lazyClient{open: c.open, guard: c.firstToken}
 	var client stream.Client = lc
 	if c.stripInvisible(ctx) {
 		client = stripClient{Client: lc}
@@ -317,6 +317,9 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 // peek is how long an answer is held before it carries content. Only a request
 // another member or account can still answer gains the hold.
 func (c *call) peek() time.Duration {
+	if c.firstToken != nil {
+		return c.firstToken.hold
+	}
 	if c.mayFailover || c.moreAccounts {
 		return c.p.d.Peek
 	}
@@ -362,10 +365,17 @@ type lazyClient struct {
 	client stream.Client
 	opened bool
 	err    error
+	// guard is the combo member's first-token timer. Opening the stream commits
+	// the answer, so it ends the timer, and a timer that has already fired keeps
+	// the stream closed.
+	guard *firstTokenGuard
 }
 
 func (l *lazyClient) start() error {
 	if !l.opened {
+		if l.guard.commit() {
+			return errFirstToken
+		}
 		l.opened = true
 		l.client, l.err = l.open()
 	}

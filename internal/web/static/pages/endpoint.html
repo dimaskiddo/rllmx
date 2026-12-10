@@ -177,6 +177,19 @@
           </tr>
         </tbody>
       </table></div>
+
+      <h3 class="rl-card-title" x-t="keys.rate"></h3>
+      <p class="rl-hint" x-t="keys.rateHint"></p>
+      <div class="rl-rate-grid" x-show="edit">
+        <label class="form-label" for="edit-rpm" x-t="keys.rateRpm"></label>
+        <input class="form-control" id="edit-rpm" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.rpmLimit : ''" x-on:input="setRate('rpmLimit', $event)">
+        <label class="form-label" for="edit-tpm" x-t="keys.rateTpm"></label>
+        <input class="form-control" id="edit-tpm" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.tpmLimit : ''" x-on:input="setRate('tpmLimit', $event)">
+        <label class="form-label" for="edit-concurrency" x-t="keys.rateConcurrency"></label>
+        <input class="form-control" id="edit-concurrency" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.concurrencyLimit : ''" x-on:input="setRate('concurrencyLimit', $event)">
+        <label class="form-label" for="edit-queue" x-t="keys.rateQueue"></label>
+        <input class="form-control" id="edit-queue" x-bind:placeholder="label('keys.rateNoQueue')" inputmode="decimal" x-bind:value="edit ? edit.rate.queueSeconds : ''" x-on:input="setRate('queueSeconds', $event)">
+      </div>
       </fieldset>
 
       <p class="rl-error" x-show="edit && edit.error" x-text="edit ? edit.error : ''"></p>

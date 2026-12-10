@@ -59,6 +59,10 @@ type HTTP struct {
 	// Limits is every key's budget, read from the store and cached; the key API
 	// writes it and the pipelines check it.
 	Limits *quota.Limits
+	// Rates is every key's admission limits and Gate holds the lines and counters
+	// they act on; both are per process.
+	Rates *quota.Rates
+	Gate  *quota.Gate
 	// Registry is the provider registry, validated at the bind: a bad data file
 	// stops the start.
 	Registry *upstream.Registry
@@ -121,6 +125,8 @@ type HTTP struct {
 	// choice; a combo write resets both.
 	Rotation *combo.Rotation
 	Sticky   *combo.Sticky
+	// Grace holds the members that timed out before their first token.
+	Grace *combo.Grace
 	// Inflight counts the requests running now, for the usage feed.
 	Inflight *health.Inflight
 	// Quota answers what is left of each connection's plan, for the dashboard.
@@ -139,6 +145,7 @@ func (h *HTTP) ResetCombo(names ...string) {
 	for _, n := range names {
 		h.Rotation.Reset(n)
 		h.Sticky.Drop(n)
+		h.Grace.Drop(n)
 	}
 }
 
@@ -147,6 +154,7 @@ func (h *HTTP) ResetCombo(names ...string) {
 func (h *HTTP) ResetComboState() {
 	h.Rotation.ResetAll()
 	h.Sticky.DropAll()
+	h.Grace.DropAll()
 }
 
 // NewHTTP wires the engine, the guard and the authenticator from the resolved
@@ -184,11 +192,14 @@ func NewHTTP(app *App) (*HTTP, error) {
 		Snapshot:      NewSnapshotSource(app),
 		Rotation:      combo.NewRotation(),
 		Sticky:        combo.NewSticky(),
+		Grace:         combo.NewGrace(),
 		Settings:      s,
 		Guard:         server.NewGuard(a, s.TrustLoopback),
 		Trust:         trust,
 		Auth:          a,
 		Limits:        quota.NewLimits(db, time.Now),
+		Rates:         quota.NewRates(db, time.Now),
+		Gate:          quota.NewGate(quota.GateConfig{IPRPM: cfg.Auth.IPRateRPM, IPConcurrency: cfg.Auth.IPConcurrency}, time.Now),
 		SSO:           sso.NewClient(upstreamCfg.Allow),
 		Registry:      registry,
 		Checker:       handler.NewChecker(upstreamCfg.Allow),
@@ -240,6 +251,7 @@ func NewHTTP(app *App) (*HTTP, error) {
 		Log:         app.Log,
 		MaxBody:     int64(s.MaxBodyMB) << 20,
 		LoginPolicy: middleware.LoginPolicy(challenge),
+		Admission:   middleware.Admission(h.Gate, h.Rates, h.Trust, h.Meter),
 	})
 	return h, nil
 }

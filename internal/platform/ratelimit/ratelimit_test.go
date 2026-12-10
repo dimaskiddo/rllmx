@@ -104,3 +104,33 @@ func TestTheBucketMapStaysBounded(t *testing.T) {
 		t.Fatalf("%d buckets, want at most %d", len(g.byKey), maxKeys)
 	}
 }
+
+func TestABucketTakesAndGivesWholeAmounts(t *testing.T) {
+	now := time.Unix(1000, 0)
+	b := NewBucket(60, 10, func() time.Time { return now })
+	if _, ok := b.Take(10); !ok {
+		t.Fatal("a full bucket refused its burst")
+	}
+	if wait, ok := b.Take(3); ok || wait != 3*time.Second {
+		t.Fatalf("%v %v", wait, ok)
+	}
+	b.Give(4)
+	if _, ok := b.Take(4); !ok {
+		t.Fatal("tokens given back were not usable")
+	}
+	b.Give(100)
+	if _, ok := b.Take(11); ok {
+		t.Fatal("a refund went past the burst")
+	}
+}
+
+func TestAnOverSpendIsADebtTheRefillPaysFirst(t *testing.T) {
+	now := time.Unix(1000, 0)
+	b := NewBucket(60, 10, func() time.Time { return now })
+	b.Take(10)
+	b.Give(-5)
+	now = now.Add(3 * time.Second)
+	if wait, ok := b.Take(1); ok || wait != 3*time.Second {
+		t.Fatalf("debt was not paid first: %v %v", wait, ok)
+	}
+}

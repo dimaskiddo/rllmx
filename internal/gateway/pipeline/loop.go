@@ -40,6 +40,8 @@ func attemptClass(f *accountFail) string {
 	switch {
 	case f.empty:
 		return "empty"
+	case f.firstToken:
+		return "first_token"
 	case f.class != "":
 		return f.class
 	case f.expired:

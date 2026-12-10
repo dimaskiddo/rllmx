@@ -35,6 +35,7 @@ var Families = []string{
 	"rllmx_request_duration_seconds", "rllmx_ttfb_seconds", "rllmx_metrics_series_folded",
 	"rllmx_inflight_requests", "rllmx_api_key", "rllmx_account", "rllmx_build",
 	"rllmx_cache_lookups", "rllmx_cache_similarity", "rllmx_tool_loop_interventions",
+	"rllmx_admission_rejections", "rllmx_admission_queue_wait_seconds", "rllmx_admission_queued",
 	"process_start_time_seconds", "go_goroutines", "go_heap_objects_bytes",
 }
 
@@ -69,18 +70,19 @@ type histogram struct {
 type Registry struct {
 	start time.Time
 
-	mu       sync.Mutex
-	seen     map[dimsKey]struct{}
-	pairs    map[histKey]struct{}
-	folded   uint64
-	requests map[reqKey]uint64
-	tokens   map[tokKey]uint64
-	cost     map[dimsKey]float64
-	unknown  map[dimsKey]uint64
-	latency  map[histKey]*histogram
-	ttfb     map[histKey]*histogram
-	cache    cacheCounts
-	loops    loopCounts
+	mu        sync.Mutex
+	seen      map[dimsKey]struct{}
+	pairs     map[histKey]struct{}
+	folded    uint64
+	requests  map[reqKey]uint64
+	tokens    map[tokKey]uint64
+	cost      map[dimsKey]float64
+	unknown   map[dimsKey]uint64
+	latency   map[histKey]*histogram
+	ttfb      map[histKey]*histogram
+	cache     cacheCounts
+	loops     loopCounts
+	admission admissionCounts
 }
 
 // New returns an empty registry. A nil now takes time.Now.
@@ -201,6 +203,8 @@ type Info struct {
 	Keys            []KeyInfo
 	Accounts        []AccountInfo
 	Inflight        []Active
+	// Queued is how many requests wait in a key's line now.
+	Queued int64
 }
 
 // KeyInfo names one API key. It never carries the key itself.
@@ -255,6 +259,7 @@ func (r *Registry) Write(w io.Writer, extra Info) error {
 	out.histograms("rllmx_ttfb_seconds", "Time to the first token in seconds.", ttfb)
 	r.writeCache(out)
 	r.writeLoops(out)
+	r.writeAdmission(out, extra.Queued)
 	out.family("rllmx_metrics_series_folded", "counter", "Tuples folded into \"other\" after the series cap.",
 		[]sample{{value: strconv.FormatUint(folded, 10)}})
 	out.family("rllmx_inflight_requests", "gauge", "Requests running right now.", inflight(extra.Inflight))

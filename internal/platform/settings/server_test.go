@@ -246,3 +246,22 @@ func TestTheSessionLifetimeIsReadAndBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAddressCeilingsDefaultToABaselineAndCanBeTurnedOff(t *testing.T) {
+	a, err := LoadAuth(FixedEnv(nil))
+	if err != nil || a.IPRateRPM != 600 || a.IPConcurrency != 32 {
+		t.Fatalf("%d %d %v", a.IPRateRPM, a.IPConcurrency, err)
+	}
+	a, err = LoadAuth(FixedEnv(map[string]string{"AUTH_IP_RATE_LIMIT_RPM": "0", "AUTH_IP_CONCURRENCY": "0"}))
+	if err != nil || a.IPRateRPM != 0 || a.IPConcurrency != 0 {
+		t.Fatalf("an explicit zero did not turn the ceiling off: %d %d %v", a.IPRateRPM, a.IPConcurrency, err)
+	}
+	a, err = LoadAuth(FixedEnv(map[string]string{"AUTH_IP_RATE_LIMIT_RPM": "1200", "AUTH_IP_CONCURRENCY": "100"}))
+	if err != nil || a.IPRateRPM != 1200 || a.IPConcurrency != 100 {
+		t.Fatalf("%d %d %v", a.IPRateRPM, a.IPConcurrency, err)
+	}
+	a, err = LoadAuth(FixedEnv(map[string]string{"AUTH_IP_RATE_LIMIT_RPM": "-5", "AUTH_IP_CONCURRENCY": "lots"}))
+	if err != nil || a.IPRateRPM != 600 || a.IPConcurrency != 32 || len(a.Warnings) != 2 {
+		t.Fatalf("a bad value did not fall back: %d %d %v %v", a.IPRateRPM, a.IPConcurrency, a.Warnings, err)
+	}
+}

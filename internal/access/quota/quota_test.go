@@ -382,3 +382,35 @@ func TestAnEntryFromTheLastPeriodIsNotReusedAfterMidnight(t *testing.T) {
 		t.Fatalf("the new day started refused by the old one's total: %+v %v", r, err)
 	}
 }
+
+func TestARateRoundTripsThroughTheStoreAndIsValidated(t *testing.T) {
+	st := store.Migrated(t)
+	rates := NewRates(func() *repository.Store { return st.Store }, func() time.Time { return now })
+	ctx := context.Background()
+	want := Rate{RPM: 60, TPM: 90000, Concurrency: 2, QueueMS: 5000}
+	if err := rates.Set(ctx, "k1", want); err != nil {
+		t.Fatal(err)
+	}
+	all, err := rates.All(ctx)
+	if err != nil || all["k1"] != want {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if err := rates.Delete(ctx, "k1"); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ = rates.All(ctx); len(all) != 0 {
+		t.Fatalf("%+v", all)
+	}
+	for raw, ok := range map[string]bool{
+		`{}`: true, `{"rpmLimit":0}`: true, `{"rpmLimit":1000000,"queueTimeoutMs":300000}`: true,
+		`{"rpmLimit":1000001}`: false, `{"tpmLimit":1.5}`: false, `{"tpmLimit":-1}`: false,
+		`{"concurrencyLimit":"2"}`: false, `{"queueTimeoutMs":300001}`: false, `{"x":1}`: false, `[]`: false,
+	} {
+		if _, err := ParseRate(raw); (err == nil) != ok {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	if !(Rate{QueueMS: 5000}).Empty() {
+		t.Fatal("a queue timeout alone limits nothing")
+	}
+}

@@ -269,3 +269,47 @@ func TestTheCacheCountersWriteEveryCombinationAndBoundTheLabels(t *testing.T) {
 	nilReg.Lookup("exact", "hit")
 	nilReg.Similarity(0.9)
 }
+
+func TestAdmissionFamiliesAreWrittenAtZeroAndCountOnlyKnownLabels(t *testing.T) {
+	r := New(nil)
+	var b strings.Builder
+	if err := r.Write(&b, Info{Queued: 3}); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{
+		`rllmx_admission_rejections_total{scope="ip",reason="rpm"} 0`,
+		`rllmx_admission_rejections_total{scope="key",reason="queue_timeout"} 0`,
+		`rllmx_admission_queue_wait_seconds_count 0`,
+		"rllmx_admission_queued 3",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	r.Admission("key", "queue_full")
+	r.Admission("key", "queue_full")
+	r.Admission("ip", "not-a-reason")
+	r.Admission("someone's key id", "rpm")
+	r.AdmissionWait(0.2)
+	r.AdmissionWait(40)
+	b.Reset()
+	_ = r.Write(&b, Info{})
+	out = b.String()
+	for _, want := range []string{
+		`rllmx_admission_rejections_total{scope="key",reason="queue_full"} 2`,
+		`rllmx_admission_queue_wait_seconds_bucket{le="0.25"} 1`,
+		`rllmx_admission_queue_wait_seconds_bucket{le="+Inf"} 2`,
+		`rllmx_admission_queue_wait_seconds_count 2`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "someone") || strings.Contains(out, "not-a-reason") {
+		t.Fatal("an invented label reached the output")
+	}
+	var nilReg *Registry
+	nilReg.Admission("key", "rpm")
+	nilReg.AdmissionWait(1)
+}

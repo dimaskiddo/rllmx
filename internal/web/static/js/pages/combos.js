@@ -286,6 +286,22 @@ window.Alpine.data("combosPage", () => Object.assign({
     return this.entryFor(combo).judgeModel || "";
   },
 
+  // The timer and the grace period are stored in milliseconds and shown in
+  // seconds; an empty box means the timer is off and the grace is its default.
+  firstTokenOf(combo) {
+    const ms = this.entryFor(combo).firstTokenTimeoutMs;
+    return ms ? String(ms / 1000) : "";
+  },
+
+  graceOf(combo) {
+    const ms = this.entryFor(combo).firstTokenGraceMs;
+    return typeof ms === "number" ? String(ms / 1000) : "";
+  },
+
+  hasTimer(combo) {
+    return this.strategyOf(combo) !== "fusion" && (this.strategyOf(combo) !== "" || this.globalStrategy !== "fusion");
+  },
+
   // writeEntry merges one combo's entry and drops it when it is empty, so a
   // combo on the global default stores nothing and the selector cannot drift.
   async writeEntry(combo, patch) {
@@ -365,6 +381,34 @@ window.Alpine.data("combosPage", () => Object.assign({
   async setJudge(combo, event) {
     if (!(await this.writeEntry(combo, { judgeModel: event.target.value.trim() }))) {
       this.restore(event, this.judgeOf(combo));
+    }
+  },
+
+  async setFirstToken(combo, event) {
+    const raw = event.target.value.trim();
+    const seconds = Number(raw);
+    if (raw !== "" && (!Number.isFinite(seconds) || seconds < 1 || seconds > 600)) {
+      toast().error(t("combos.firstTokenRange"));
+      this.restore(event, this.firstTokenOf(combo));
+      return;
+    }
+    const ms = raw === "" ? "" : Math.round(seconds * 1000);
+    if (!(await this.writeEntry(combo, { firstTokenTimeoutMs: ms }))) {
+      this.restore(event, this.firstTokenOf(combo));
+    }
+  },
+
+  async setGrace(combo, event) {
+    const raw = event.target.value.trim();
+    const seconds = Number(raw);
+    if (raw !== "" && (!Number.isFinite(seconds) || seconds < 0 || seconds > 86400)) {
+      toast().error(t("combos.graceRange"));
+      this.restore(event, this.graceOf(combo));
+      return;
+    }
+    const ms = raw === "" ? "" : Math.round(seconds * 1000);
+    if (!(await this.writeEntry(combo, { firstTokenGraceMs: ms }))) {
+      this.restore(event, this.graceOf(combo));
     }
   },
 

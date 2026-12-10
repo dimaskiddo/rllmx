@@ -46,7 +46,8 @@ func (t Trust) peerTrusted(r *http.Request) bool {
 
 // ClientAddr is the address of the caller for logs and the login limiter: the
 // last X-Forwarded-For entry that is not itself a trusted proxy when the peer
-// is trusted, else the socket peer. No access decision reads it.
+// is trusted, else the socket peer. It keys logs and limiters only: no access
+// decision reads it.
 func (t Trust) ClientAddr(r *http.Request) string {
 	peer, ok := peerAddr(r)
 	if !ok {

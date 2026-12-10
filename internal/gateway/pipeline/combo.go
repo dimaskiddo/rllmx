@@ -36,7 +36,7 @@ func (c *call) comboRun(ctx context.Context, name string) (Output, *accountFail)
 	if policy.Strategy == combo.StrategyFusion {
 		return c.fusion(ctx, policy, order)
 	}
-	return c.walkCombo(ctx, order, c.stickyChoice(name, policy))
+	return c.walkCombo(ctx, policy, order, c.stickyChoice(name, policy))
 }
 
 // stickyChoice is the member a smart combo's session chose for this request, so
@@ -101,13 +101,14 @@ func (c *call) comboOrder(ctx context.Context, name string) (policy combo.Policy
 	if !found {
 		return policy, nil, c.fail(http.StatusBadRequest, "invalid_request", "The combo names no model"), false
 	}
+	order = c.skipGraced(name, order)
 	return policy, order, Output{}, true
 }
 
 // walkCombo tries the members in order and answers with the first that serves.
 // When none does, the answer is the first refusal that blamed the request, else
 // the last failure.
-func (c *call) walkCombo(ctx context.Context, order []routing.Member, chosen stickyChoice) (Output, *accountFail) {
+func (c *call) walkCombo(ctx context.Context, policy combo.Policy, order []routing.Member, chosen stickyChoice) (Output, *accountFail) {
 	var firstRequestScoped, last *comboFailure
 walk:
 	for i, m := range order {
@@ -129,7 +130,14 @@ walk:
 			c.row.Provider, c.row.Model = "", m.Combo
 		}
 		mctx, msp := c.span(ctx, "combo.member", Attr{attrProvider, m.Provider}, Attr{attrModel, memberName(m)})
+		mctx, disarm := c.armFirstToken(mctx, policy, m, i < len(order)-1)
 		out, fail := c.member(mctx, m, c.memberShape(m))
+		if disarm(ctx, out, fail) {
+			out, fail = c.firstTokenTimedOut()
+			if policy.GraceMS > 0 {
+				c.p.d.Grace.Hold(policy.Name, graceMember(m), c.p.d.Now().Add(time.Duration(policy.GraceMS)*time.Millisecond))
+			}
+		}
 		if fail != nil {
 			msp.Fail(attemptClass(fail))
 			if chosen.model != "" && combo.MemberKey(m) == chosen.model {
@@ -148,7 +156,7 @@ walk:
 			out = c.upstreamFail(fail)
 		}
 		last = &comboFailure{out: out, class: c.errClass, connect: c.row.ConnectionID, member: m, fail: fail}
-		if fail.expired || fail.gated {
+		if fail.expired || fail.gated || fail.firstToken {
 			continue
 		}
 		if fail.empty && i < len(order)-1 {

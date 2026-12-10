@@ -92,6 +92,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Budget:         Budget(h.Limits, runner),
 		Rotation:       h.Rotation,
 		Sticky:         h.Sticky,
+		Grace:          h.Grace,
 		Overrides:      headerOverrides{settings: settingsRead},
 		Settings:       settingsRead,
 		Prefetch:       prefetch.New(),

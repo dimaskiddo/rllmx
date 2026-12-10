@@ -23,6 +23,12 @@ function emptyBudget() {
   return { requests: Object.assign({}, row), tokens: Object.assign({}, row), cost: Object.assign({}, row) };
 }
 
+// emptyRate is the rate form: whole numbers for the limits, and the queue
+// timeout in seconds, which is stored as milliseconds.
+function emptyRate() {
+  return { rpmLimit: "", tpmLimit: "", concurrencyLimit: "", queueSeconds: "" };
+}
+
 window.Alpine.data("endpointPage", () => Object.assign({
   loading: true,
   error: "",
@@ -264,6 +270,40 @@ window.Alpine.data("endpointPage", () => Object.assign({
     return out;
   },
 
+  rateFrom(rate) {
+    const out = emptyRate();
+    for (const name of ["rpmLimit", "tpmLimit", "concurrencyLimit"]) {
+      if (rate && typeof rate[name] === "number" && rate[name] > 0) {
+        out[name] = String(rate[name]);
+      }
+    }
+    if (rate && typeof rate.queueTimeoutMs === "number" && rate.queueTimeoutMs > 0) {
+      out.queueSeconds = String(rate.queueTimeoutMs / 1000);
+    }
+    return out;
+  },
+
+  setRate(name, event) {
+    this.edit.rate[name] = event.target.value;
+  },
+
+  // rateBody is the rate field of the save: a blank box is no limit, and an
+  // empty object is how the API clears them.
+  rateBody() {
+    const out = {};
+    for (const name of ["rpmLimit", "tpmLimit", "concurrencyLimit"]) {
+      const raw = this.edit.rate[name].trim();
+      if (raw !== "") {
+        out[name] = Number(raw);
+      }
+    }
+    const queue = this.edit.rate.queueSeconds.trim();
+    if (queue !== "" && Object.keys(out).length > 0) {
+      out.queueTimeoutMs = Math.round(Number(queue) * 1000);
+    }
+    return out;
+  },
+
   openEdit(key) {
     const access = key.access || { restricted: false, allow: [] };
     this.edit = {
@@ -276,6 +316,7 @@ window.Alpine.data("endpointPage", () => Object.assign({
       allow: (access.allow || []).slice(),
       add: "",
       budget: this.budgetFrom(key.quota),
+      rate: this.rateFrom(key.rate),
       error: "",
       busy: false,
     };
@@ -356,6 +397,7 @@ window.Alpine.data("endpointPage", () => Object.assign({
         responseCache: this.edit.responseCache,
         access: { restricted: this.edit.restricted, allow: this.edit.allow },
         quota: this.quotaFromBudget(),
+        rate: this.rateBody(),
       }
       : { name: this.edit.name };
     try {

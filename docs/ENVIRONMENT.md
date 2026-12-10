@@ -51,6 +51,8 @@ A value that contains a dollar sign must be wrapped in single quotes, because `$
 | Variable | Default | Detail |
 |---|---|---|
 | `AUTH_SSO_ADMIN` | empty | Who signs in as the administrator through the configured identity provider: exact email addresses or `@domain`, comma separated, no wildcards. **Every other account the provider authenticates is admitted as a standard user**, so on a public provider the dashboard is as open as that provider's own registration. Empty gives nobody admin through SSO. An OIDC token without an `email` claim may fall back to `preferred_username`; such an address must already belong to a user, because the claim is editable. |
+| `AUTH_IP_RATE_LIMIT_RPM` | `600` | The most client API requests one address may make a minute, across every API key it presents, so rotating keys does not buy a fresh allowance. `0` is off. The default is a baseline for one person running an agent, or a small team behind one address; raise it for a larger group behind a shared address such as a company gateway. The address is the socket peer, or the right-most `X-Forwarded-For` hop that is not a trusted proxy (`SERVER_TRUSTED_PROXIES`); an IPv6 address counts as its /64. This machine's own address is exempt. In memory per instance. |
+| `AUTH_IP_CONCURRENCY` | `32` | The most client API requests one address may have running at once, across every key. `0` is off. A request over it is refused at once, never queued. Same address rules as above. |
 | `AUTH_MAX_USERS` | `200` | The most standard users the list may hold, whether an admin created them or single sign-on provisioned them. 1 to 100000. |
 
 Both modes are built, and password login keeps working unless SSO-only mode is chosen **and** that SSO is fully set up.

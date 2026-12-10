@@ -33,6 +33,7 @@ const (
 	DefaultMinPanel    = 2
 	DefaultStragglerMS = 8000
 	DefaultPanelMS     = 90000
+	DefaultGraceMS     = 300000
 	// defaultRouterModel is the free model a smart combo asks for a choice when
 	// the combo names none.
 	defaultRouterModel = "oc/jev-1.13-free"
@@ -52,6 +53,11 @@ type Policy struct {
 	MinPanel    int
 	StragglerMS int
 	PanelMS     int
+	// FirstTokenMS is how long a member that is not the last may take before its
+	// answer is committed; zero turns the timer off. GraceMS is how long a member
+	// that missed it is skipped. Neither applies to fusion.
+	FirstTokenMS int
+	GraceMS      int
 	// RotationLimit is how many requests a round-robin start serves before it
 	// advances.
 	RotationLimit int
@@ -63,7 +69,7 @@ type Policy struct {
 func Read(doc document.Doc, name string) Policy {
 	p := Policy{
 		Name: name, Strategy: DefaultStrategy, Sticky: true, Threshold: DefaultThreshold, RouterModel: defaultRouterModel,
-		MinPanel: DefaultMinPanel, StragglerMS: DefaultStragglerMS, PanelMS: DefaultPanelMS,
+		MinPanel: DefaultMinPanel, StragglerMS: DefaultStragglerMS, PanelMS: DefaultPanelMS, GraceMS: DefaultGraceMS,
 	}
 	p.RotationLimit = rotationLimit(doc)
 	if doc.Bool("routingEnabled", true) {
@@ -112,6 +118,14 @@ func Read(doc document.Doc, name string) Policy {
 	}
 	if v := entry.Get("fusionTuning.panelHardTimeoutMs"); v.Type == gjson.Number && v.Int() > 0 {
 		p.PanelMS = int(v.Int())
+	}
+	if p.Strategy != StrategyFusion {
+		if v := entry.Get("firstTokenTimeoutMs"); v.Type == gjson.Number && v.Int() > 0 {
+			p.FirstTokenMS = int(v.Int())
+		}
+		if v := entry.Get("firstTokenGraceMs"); v.Type == gjson.Number && v.Int() >= 0 {
+			p.GraceMS = int(v.Int())
+		}
 	}
 	return p
 }

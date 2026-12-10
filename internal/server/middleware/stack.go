@@ -16,6 +16,9 @@ type Options struct {
 	MaxBody int64
 	// LoginPolicy is the sign-in page's CSP when a CAPTCHA provider is set.
 	LoginPolicy string
+	// Admission holds a client request to its address and key limits; nil lets
+	// every request through.
+	Admission gin.HandlerFunc
 }
 
 // Stack installs the global middleware, outermost first: the recover, request
@@ -34,5 +37,8 @@ func Stack(engine *gin.Engine, o Options) {
 		Guard(o.Guard),
 	} {
 		engine.Use(m)
+	}
+	if o.Admission != nil {
+		engine.Use(o.Admission)
 	}
 }

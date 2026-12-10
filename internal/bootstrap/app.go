@@ -148,7 +148,7 @@ func declareRoutes(app *providers.App, program *App, version, commit string) err
 		base.Metrics = &handler.Metrics{
 			Reg: h.Meter, Token: h.Metrics.Token, Username: h.Metrics.Username, Password: h.Metrics.Password,
 			Inflight: h.Inflight, DB: db, Users: h.Auth.Users, Version: version, Commit: commit,
-			Trust: h.Trust, Limiter: h.Auth.Limiter,
+			Trust: h.Trust, Limiter: h.Auth.Limiter, Queued: h.Gate.Queued,
 		}
 	}
 	base.Keys = keysHandler(app, h, db)
@@ -334,7 +334,7 @@ func (a *App) relaunch(start func(string) error) error {
 func keysHandler(app *providers.App, h *providers.HTTP, db func() *repository.Store) *handler.Keys {
 	cfg := app.Config
 	return &handler.Keys{
-		DB: db, Quota: h.Limits, Codec: identity.NewKeys(cfg.Auth.APIKeySecret),
+		DB: db, Quota: h.Limits, Rates: h.Rates, Codec: identity.NewKeys(cfg.Auth.APIKeySecret),
 		Budget:  providers.Budget(h.Limits, app.Data().Runner),
 		Machine: identity.NewMachine(cfg.Auth.MachineIDSalt),
 		Dir:     cfg.App.DataDir,

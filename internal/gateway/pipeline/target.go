@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dimaskiddo/rllmx/internal/gateway/combo"
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/routing"
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
@@ -75,7 +76,7 @@ func (c *call) resolve(ctx context.Context) (Output, bool) {
 	// tried first, the way a combo with no capable member does.
 	if order, adapters, ok := c.adapterOrder(ctx, []routing.Member{{Provider: t.Provider, Model: t.Model}}, translate.DetectNeeds(c.req)); ok && c.in.Connection == "" {
 		c.adapters = adapters
-		out, _ := c.walkCombo(ctx, order, stickyChoice{})
+		out, _ := c.walkCombo(ctx, combo.Policy{}, order, stickyChoice{})
 		return out, false
 	}
 	dest, out, ok := c.destinationOf(ctx, t)

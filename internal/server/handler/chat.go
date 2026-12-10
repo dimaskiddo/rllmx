@@ -69,11 +69,19 @@ func (h *Chat) Serve(c *gin.Context) {
 		RequestID: server.RequestIDFrom(c), UserAgent: r.UserAgent(), Header: pipeline.PickHeaders(r.Header),
 		AcceptJSON: wantsJSON(r.Header.Get("Accept")),
 		Cache:      cacheMode(r.Header.Get(pipeline.CacheHeader)),
+		Settle:     settleOf(c),
 	}, open)
 	if out.Streamed || out.Status == failure.StatusClientClosed {
 		return
 	}
 	writeAnswer(c.Writer, out)
+}
+
+// settleOf is how the pipeline reports what a request used to the admission that
+// reserved it; nil when the request holds none.
+func settleOf(c *gin.Context) func(int64) {
+	f, _ := server.SettleFrom(c)
+	return f
 }
 
 // rateLimitHeaders puts the key's standing on the response before the pipeline

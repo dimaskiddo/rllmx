@@ -17,6 +17,7 @@ import (
 
 	"github.com/dimaskiddo/rllmx/internal/access/auth"
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
+	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 	"github.com/dimaskiddo/rllmx/internal/platform/logbook"
 	"github.com/dimaskiddo/rllmx/internal/server"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
@@ -992,5 +993,29 @@ func TestTheRoutingSwitchDefaultsOnAndRoundTrips(t *testing.T) {
 	}
 	if _, out, raw := m.call(http.MethodGet, "/api/settings", "", true); out["routingEnabled"] != false {
 		t.Fatalf("%s", raw)
+	}
+}
+
+func TestTheComboRuleChecksTheFirstTokenSettings(t *testing.T) {
+	for _, tc := range []struct {
+		entry string
+		ok    bool
+	}{
+		{`{"firstTokenTimeoutMs":4500,"firstTokenGraceMs":0}`, true},
+		{`{"firstTokenTimeoutMs":0}`, true},
+		{`{"firstTokenTimeoutMs":600000,"firstTokenGraceMs":86400000}`, true},
+		{`{"firstTokenTimeoutMs":999}`, false},
+		{`{"firstTokenTimeoutMs":600001}`, false},
+		{`{"firstTokenTimeoutMs":1500.5}`, false},
+		{`{"firstTokenTimeoutMs":"4500"}`, false},
+		{`{"firstTokenGraceMs":-1}`, false},
+		{`{"firstTokenGraceMs":86400001}`, false},
+		{`{"firstTokenGraceMs":1.5}`, false},
+		{`{"firstTokenGraceMs":null}`, false},
+	} {
+		_, why := comboStrategiesRule(codec.RawMessage(`{"chain":` + tc.entry + `}`))
+		if (why == "") != tc.ok {
+			t.Errorf("%s: ok=%v, got %q", tc.entry, tc.ok, why)
+		}
 	}
 }

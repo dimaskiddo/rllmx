@@ -165,7 +165,10 @@ type Deps struct {
 	Rotation *combo.Rotation
 	// Sticky remembers a smart combo's last choice per session; nil keeps only
 	// the declared order.
-	Sticky    *combo.Sticky
+	Sticky *combo.Sticky
+	// Grace skips a combo member that timed out before its first token; nil
+	// skips none.
+	Grace     *combo.Grace
 	Overrides Overrides
 	Settings  Settings
 	Prefetch  Prefetch

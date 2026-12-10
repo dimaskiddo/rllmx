@@ -34,6 +34,8 @@ type Metrics struct {
 	// Limiter counts refused attempts, so a Basic password cannot be guessed at
 	// line rate. nil skips the count.
 	Limiter *auth.Limiter
+	// Queued reads how many requests wait in a key's line; nil reads zero.
+	Queued func() int64
 	// Now is the clock the limiter reads.
 	Now func() time.Time
 }
@@ -108,6 +110,9 @@ func (h *Metrics) write(w http.ResponseWriter, r *http.Request) {
 func (h *Metrics) info(r *http.Request) metrics.Info {
 	ctx := r.Context()
 	out := metrics.Info{Version: h.Version, Commit: h.Commit}
+	if h.Queued != nil {
+		out.Queued = h.Queued()
+	}
 	if h.Inflight != nil {
 		for _, a := range h.Inflight.Active() {
 			out.Inflight = append(out.Inflight, metrics.Active{

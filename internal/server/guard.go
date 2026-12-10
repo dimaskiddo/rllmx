@@ -31,6 +31,22 @@ func WithCaller(c *gin.Context, caller identity.Caller) {
 	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), callerKey{}, caller))
 }
 
+type settleKey struct{}
+
+// SettleFrom returns the function that settles the admission a request holds,
+// and false when none is held. The handler calls it with the tokens the answer
+// used; the admission stage runs it again with the status when the handler
+// never did.
+func SettleFrom(c *gin.Context) (func(tokens int64), bool) {
+	f, ok := c.Request.Context().Value(settleKey{}).(func(int64))
+	return f, ok
+}
+
+// WithSettle records how a request settles its admission.
+func WithSettle(c *gin.Context, settle func(tokens int64)) {
+	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), settleKey{}, settle))
+}
+
 // Guard decides who may reach which route. Every route is declared through
 // Handle, which records its class; Protect, installed after the recovery and
 // request-id stages, reads the class and the socket peer, never a forwarded client IP.

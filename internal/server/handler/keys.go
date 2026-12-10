@@ -31,6 +31,9 @@ var keyRules = map[string]any{
 type Keys struct {
 	DB    func() *repository.Store
 	Quota *quota.Limits
+	// Rates is every key's admission limits; the admission stage reads them.
+	// Nil leaves the rate field out of every answer and refuses to set one.
+	Rates *quota.Rates
 	// Budget reads what a key spent against its budget. Nil leaves the meters out.
 	Budget  *quota.Quota
 	Codec   identity.Keys
@@ -55,6 +58,8 @@ type keyView struct {
 	Access    accessView `json:"access"`
 	// Quota is the key's budget; absent when it has none.
 	Quota *quota.Limit `json:"quota,omitempty"`
+	// Rate is the key's admission limits; absent when it has none.
+	Rate *quota.Rate `json:"rate,omitempty"`
 	// Spend is what the key used in each budget window; absent when it has no
 	// budget and when the read failed.
 	Spend      map[string]spendView `json:"spend,omitempty"`
@@ -122,6 +127,27 @@ func (h *Keys) limits(c *gin.Context) (map[string]quota.Limit, bool) {
 		return nil, false
 	}
 	return all, true
+}
+
+// rateTable reads every key's admission limits. A failed read leaves the rate
+// out of the answer; the admission stage itself fails closed on the same read.
+func (h *Keys) rateTable(ctx context.Context) map[string]quota.Rate {
+	if h.Rates == nil {
+		return nil
+	}
+	all, err := h.Rates.All(ctx)
+	if err != nil {
+		return nil
+	}
+	return all
+}
+
+// rateOf is one key's admission limits, or nil when it has none.
+func rateOf(all map[string]quota.Rate, id string) *quota.Rate {
+	if r, ok := all[id]; ok {
+		return &r
+	}
+	return nil
 }
 
 // budgetOf is one key's budget, or nil when it has none.
@@ -228,12 +254,15 @@ func (h *Keys) List(c *gin.Context) {
 		storageDown(c)
 		return
 	}
+	rates := h.rateTable(rc)
 	out := make([]keyView, 0, len(rows))
 	for _, k := range rows {
 		if set != nil && !set[k.ID] {
 			continue
 		}
-		out = append(out, masked(k, budgetOf(all, k.ID), cached[k.ID], owners[k.ID]))
+		v := masked(k, budgetOf(all, k.ID), cached[k.ID], owners[k.ID])
+		v.Rate = rateOf(rates, k.ID)
+		out = append(out, v)
 	}
 	h.fillSpend(rc, out)
 	c.JSON(http.StatusOK, gin.H{"keys": out})
@@ -291,6 +320,7 @@ func (h *Keys) view(c *gin.Context, full bool) {
 		build = revealed
 	}
 	one := []keyView{build(k, budgetOf(all, k.ID), cacheOn(rc, h.store(), k.ID), owners[k.ID])}
+	one[0].Rate = rateOf(h.rateTable(rc), k.ID)
 	h.fillSpend(rc, one)
 	c.JSON(http.StatusOK, gin.H{"key": one[0]})
 }
@@ -375,6 +405,7 @@ func (h *Keys) Update(c *gin.Context) {
 		IsActive      *bool            `json:"isActive"`
 		Access        codec.RawMessage `json:"access"`
 		Quota         codec.RawMessage `json:"quota"`
+		Rate          codec.RawMessage `json:"rate"`
 		ResponseCache *bool            `json:"responseCache"`
 		Owner         *string          `json:"owner"`
 	}
@@ -383,7 +414,7 @@ func (h *Keys) Update(c *gin.Context) {
 		return
 	}
 	shape := b
-	shape.Access, shape.Quota = nil, nil
+	shape.Access, shape.Quota, shape.Rate = nil, nil, nil
 	if !server.Check(c, &shape, keyRules, nil) {
 		return
 	}
@@ -398,12 +429,16 @@ func (h *Keys) Update(c *gin.Context) {
 		}
 		// A standard user renames their key and nothing else: pausing it, its
 		// budget, allow-list, cache switch and owner belong to the admin.
-		if b.IsActive != nil || len(b.Access) > 0 || len(b.Quota) > 0 || b.ResponseCache != nil || b.Owner != nil || b.Name == nil {
+		if b.IsActive != nil || len(b.Access) > 0 || len(b.Quota) > 0 || len(b.Rate) > 0 || b.ResponseCache != nil || b.Owner != nil || b.Name == nil {
 			flat(c, http.StatusForbidden, "A standard user may only rename a key")
 			return
 		}
 	}
 	patch, budget, ok := h.checkedUpdate(c, b)
+	if !ok {
+		return
+	}
+	rate, ok := h.checkedRate(c, b.Rate)
 	if !ok {
 		return
 	}
@@ -434,6 +469,12 @@ func (h *Keys) Update(c *gin.Context) {
 			return
 		}
 	}
+	if rate != nil {
+		if err := h.storeRate(rc, id, *rate); err != nil {
+			flat(c, http.StatusInternalServerError, "The key's rate limits could not be stored")
+			return
+		}
+	}
 	if b.ResponseCache != nil {
 		if err := setCacheSwitch(rc, st, id, *b.ResponseCache); err != nil {
 			flat(c, http.StatusInternalServerError, "The key's cache switch could not be stored")
@@ -456,7 +497,35 @@ func (h *Keys) Update(c *gin.Context) {
 		storageDown(c)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"key": masked(row, budgetOf(all, row.ID), cacheOn(rc, st, row.ID), owners[row.ID])})
+	v := masked(row, budgetOf(all, row.ID), cacheOn(rc, st, row.ID), owners[row.ID])
+	v.Rate = rateOf(h.rateTable(rc), row.ID)
+	c.JSON(http.StatusOK, gin.H{"key": v})
+}
+
+// checkedRate validates the rate field before anything is stored. nil with ok
+// means the request carries none.
+func (h *Keys) checkedRate(c *gin.Context, raw codec.RawMessage) (*quota.Rate, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, true
+	}
+	rate, err := quota.ValidateRate(gjson.ParseBytes(raw))
+	if err != nil {
+		flat(c, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:])
+		return nil, false
+	}
+	if h.Rates == nil {
+		storageDown(c)
+		return nil, false
+	}
+	return &rate, true
+}
+
+// storeRate stores a key's rate limits. An empty one is how a client clears them.
+func (h *Keys) storeRate(ctx context.Context, id string, rate quota.Rate) error {
+	if rate.Empty() {
+		return h.Rates.Delete(ctx, id)
+	}
+	return h.Rates.Set(ctx, id, rate)
 }
 
 // ownerRefused turns an assignment the user list refuses into the answer the
@@ -521,6 +590,11 @@ func (h *Keys) Delete(c *gin.Context) {
 			h.Log.Warnf("keys: the budget of a deleted key could not be removed: id=%s: %v", c.Param("id"), err)
 		}
 	}
+	if h.Rates != nil {
+		if err := h.Rates.Delete(rc, c.Param("id")); err != nil && h.Log != nil {
+			h.Log.Warnf("keys: the rate limits of a deleted key could not be removed: id=%s: %v", c.Param("id"), err)
+		}
+	}
 	if err := st.KV().Delete(rc, repository.ScopeResponseCache, c.Param("id")); err != nil && h.Log != nil {
 		h.Log.Warnf("keys: the cache setting of a deleted key could not be removed: id=%s: %v", c.Param("id"), err)
 	}
@@ -553,6 +627,9 @@ func (h *Keys) changed() {
 	if h.Quota != nil {
 		h.Quota.Changed()
 	}
+	if h.Rates != nil {
+		h.Rates.Changed()
+	}
 	if h.Changed != nil {
 		h.Changed()
 	}
@@ -564,6 +641,7 @@ type keyUpdate struct {
 	IsActive      *bool            `json:"isActive"`
 	Access        codec.RawMessage `json:"access"`
 	Quota         codec.RawMessage `json:"quota"`
+	Rate          codec.RawMessage `json:"rate"`
 	ResponseCache *bool            `json:"responseCache"`
 	Owner         *string          `json:"owner"`
 }

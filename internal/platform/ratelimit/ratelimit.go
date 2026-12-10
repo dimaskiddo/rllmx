@@ -51,18 +51,42 @@ func NewBucket(perMinute, burst int, now func() time.Time) *Bucket {
 }
 
 // take removes one token, or reports how long until one is free.
-func (b *Bucket) take() (time.Duration, bool) {
+func (b *Bucket) take() (time.Duration, bool) { return b.Take(1) }
+
+// Take removes n tokens, or reports how long until n are free. A balance below
+// zero, left by Give, is a debt the refill has to pay off first.
+func (b *Bucket) Take(n float64) (time.Duration, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if elapsed := b.now().Sub(b.last); elapsed > 0 {
 		b.tokens = math.Min(b.burst, b.tokens+elapsed.Seconds()*b.rate)
 		b.last = b.last.Add(elapsed)
 	}
-	if b.tokens >= 1 {
-		b.tokens--
+	if b.tokens >= n {
+		b.tokens -= n
 		return 0, true
 	}
-	return time.Duration((1 - b.tokens) / b.rate * float64(time.Second)), false
+	return time.Duration((n - b.tokens) / b.rate * float64(time.Second)), false
+}
+
+// Give adds n tokens back, up to the burst. A negative n charges more than was
+// taken, which an answer that cost more than its estimate does.
+func (b *Bucket) Give(n float64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tokens = math.Min(b.burst, b.tokens+n)
+}
+
+// Level is how many tokens the bucket holds now, refill included; a debt reads
+// as zero.
+func (b *Bucket) Level() float64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if elapsed := b.now().Sub(b.last); elapsed > 0 {
+		b.tokens = math.Min(b.burst, b.tokens+elapsed.Seconds()*b.rate)
+		b.last = b.last.Add(elapsed)
+	}
+	return math.Max(0, b.tokens)
 }
 
 // Group paces calls by key, such as a connection id.

@@ -11,7 +11,7 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 1 | HTTP Server & Routing | 14 | [01-…](design/01-HTTP-Server-and-Routing.md) |
 | 2 | Authentication & Access | 40 | [02-…](design/02-Authentication-and-Access.md) |
 | 3 | Request Pipeline | 9 | [03-…](design/03-Request-Pipeline.md) |
-| 4 | Model Resolution & Combos | 37 | [04-…](design/04-Model-Resolution-and-Combos.md) |
+| 4 | Model Resolution & Combos | 38 | [04-…](design/04-Model-Resolution-and-Combos.md) |
 | 5 | Account Selection, Error Rules & Backoff | 7 | [05-…](design/05-Account-Selection-and-Backoff.md) |
 | 6 | OAuth & Token Refresh | 34 | [06-…](design/06-OAuth-and-Token-Refresh.md) |
 | 7 | Format Translation | 41 | [07-…](design/07-Format-Translation.md) |
@@ -28,10 +28,10 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 18 | Web Dashboard | 24 | [18-…](design/18-Web-Dashboard.md) |
 | 19 | Go Interfaces | 0 | [19-…](design/19-Go-Interfaces.md) |
 | 20 | Cache | 7 | [20-…](design/20-Cache.md) |
-| 21 | API Key Limits | 4 | [21-…](design/21-API-Key-Limits.md) |
+| 21 | API Key Limits | 5 | [21-…](design/21-API-Key-Limits.md) |
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
-| **Total** | | **470** | |
+| **Total** | | **472** | |
 
 ## Kinds
 
@@ -40,14 +40,14 @@ Each row is counted once, by the marker in its Why column.
 | Kind | Meaning | Rows |
 |---|---|---|
 | Improvement | Differs from the reference for a stated reason | 408 |
-| New Feature | Something the reference does not have | 11 |
+| New Feature | Something the reference does not have | 13 |
 | Trade-Off | A deliberate cost | 18 |
 | Scope Cut | A reference feature not adopted | 23 |
 | Planned | Resolved by a named later change | 0 |
 | Temporary | Stopgap until a named later change | 1 |
 | Retired | A framework choice or a rule that no longer applies, or a behavior now the reference's own; the identifier stays citable | 0 |
 | Built As Planned | Was only a schedule change and is now done | 0 |
-| **Total** | | **455** |
+| **Total** | | **457** |
 
 Each row names its own identifier; the design doc's `Divergences` table is the list.
 

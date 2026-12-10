@@ -237,6 +237,7 @@ There is no `migrate:*`, `db:wipe` or `db:seed` command: the schema arrives thro
 | `modelLock_<model>` fields | `src/sse/services/auth.js` | done (written and cleared by `internal/store/repository`, read by `internal/gateway/account`) |
 | `kv` scope `rllmResponseCache` (per-key response-cache flag) | none | done: `KVRepo.ResponseCacheEnabled` reads it, the key API writes it, and a key's delete removes it |
 | `kv` scope `rllmKeyLimits` (a key's budget) | none | done: `quota.Limits` reads, writes and deletes it; the key API sets it |
+| `kv` scope `rllmKeyRates` (a key's admission limits: `rpmLimit`, `tpmLimit`, `concurrencyLimit`, `queueTimeoutMs`) | none | done: `quota.Rates` reads, writes and deletes it; the key API sets it. A database written by the reference ignores the scope |
 | `kv` scope `rllmSkillKeys` (the settings keys each skill owned) | none | done: the start-up skills cleanup reads it, records each installed skill's keys and drops a removed id (divergence 492, design doc 11) |
 | `kv` scopes and key formats | `src/lib/db/repos/*` | done (the four shared scopes; Go-only scopes arrive with their step) |
 | API key, machine id, JWT and bcrypt formats | `src/shared/utils/apiKey.js`, `machineId.js`, `src/lib/auth/dashboardSession.js` | done (`internal/access/identity` golden vectors, `internal/access/auth` `iss`, `method`, `pv`) |

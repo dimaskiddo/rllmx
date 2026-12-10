@@ -821,7 +821,7 @@ func comboStrategiesRule(raw codec.RawMessage) (string, string) {
 		for k := range e.Map() {
 			switch k {
 			case "fallbackStrategy", "smartPolicy", "sessionSticky", "confidenceThreshold",
-				"routerModel", "judgeModel", "fusionTuning":
+				"routerModel", "judgeModel", "fusionTuning", "firstTokenTimeoutMs", "firstTokenGraceMs":
 			default:
 				return "", "has an unknown combo setting"
 			}
@@ -840,6 +840,12 @@ func comboStrategiesRule(raw codec.RawMessage) (string, string) {
 		if v := e.Get("sessionSticky"); v.Exists() && v.Type != gjson.True && v.Type != gjson.False {
 			return "", "has a sessionSticky that is not true or false"
 		}
+		if v := e.Get("firstTokenTimeoutMs"); v.Exists() && !wholeMS(v, 1000, 600000, true) {
+			return "", "has a first-token timeout out of range"
+		}
+		if v := e.Get("firstTokenGraceMs"); v.Exists() && !wholeMS(v, 0, 86400000, false) {
+			return "", "has a first-token grace out of range"
+		}
 		if t := e.Get("fusionTuning"); t.Exists() && !t.IsObject() {
 			return "", "has a fusionTuning that is not an object"
 		}
@@ -852,6 +858,15 @@ func comboStrategiesRule(raw codec.RawMessage) (string, string) {
 		}
 	}
 	return string(raw), ""
+}
+
+// wholeMS reports a whole number of milliseconds in [lo, hi]; zeroOff also
+// accepts 0, the value that turns a timer off.
+func wholeMS(v gjson.Result, lo, hi int64, zeroOff bool) bool {
+	if v.Type != gjson.Number || v.Float() != float64(v.Int()) {
+		return false
+	}
+	return (zeroOff && v.Int() == 0) || (v.Int() >= lo && v.Int() <= hi)
 }
 
 // providerStrategiesRule accepts each provider's strategy either as the bare

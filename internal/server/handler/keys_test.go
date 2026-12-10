@@ -70,6 +70,7 @@ func newKeysRig(t *testing.T, guardAuth server.Authenticator) *keysRig {
 	c := &Keys{
 		DB:      func() *repository.Store { return sq.Store },
 		Quota:   quota.NewLimits(func() *repository.Store { return sq.Store }, nil),
+		Rates:   quota.NewRates(func() *repository.Store { return sq.Store }, nil),
 		Codec:   identity.NewKeys(""),
 		Machine: identity.NewMachine(""),
 		Dir:     dir,
@@ -816,5 +817,97 @@ func TestAKeyUpdateWithABigRawFieldDoesNotMultiplyItsMemory(t *testing.T) {
 	}
 	if used := after.TotalAlloc - before.TotalAlloc; used > uint64(len(body))*64 {
 		t.Fatalf("a %d-byte body allocated %d bytes", len(body), used)
+	}
+}
+
+func rateOfKey(t *testing.T, rig *keysRig, id string) map[string]int64 {
+	t.Helper()
+	rec := rig.call(t, http.MethodGet, "/api/keys/"+id, "", keysLocalPeer)
+	var got struct {
+		Key struct {
+			Rate map[string]int64 `json:"rate"`
+		} `json:"key"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.Key.Rate
+}
+
+func TestAnAdminSetsReadsAndClearsAKeysRateLimits(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, _ := rig.create(t, "laptop")
+	if got := rateOfKey(t, rig, id); got != nil {
+		t.Fatalf("a new key has limits: %v", got)
+	}
+	body := `{"rate":{"rpmLimit":60,"tpmLimit":90000,"concurrencyLimit":2,"queueTimeoutMs":5000}}`
+	if rec := rig.call(t, http.MethodPut, "/api/keys/"+id, body, keysLocalPeer); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	got := rateOfKey(t, rig, id)
+	if got["rpmLimit"] != 60 || got["tpmLimit"] != 90000 || got["concurrencyLimit"] != 2 || got["queueTimeoutMs"] != 5000 {
+		t.Fatalf("%v", got)
+	}
+	if rec := rig.call(t, http.MethodGet, "/api/keys", "", keysLocalPeer); !strings.Contains(rec.Body.String(), `"rpmLimit":60`) {
+		t.Fatalf("the list lacks the limits: %s", rec.Body.String())
+	}
+	if rec := rig.call(t, http.MethodPut, "/api/keys/"+id, `{"rate":{}}`, keysLocalPeer); rec.Code != 200 {
+		t.Fatalf("%d", rec.Code)
+	}
+	if got := rateOfKey(t, rig, id); got != nil {
+		t.Fatalf("an empty rate did not clear: %v", got)
+	}
+}
+
+func TestABadRateIsRefusedWholeAndLeavesTheKeyAlone(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, _ := rig.create(t, "laptop")
+	for _, body := range []string{
+		`{"rate":{"rpmLimit":-1}}`, `{"rate":{"rpmLimit":1.5}}`, `{"rate":{"rpmLimit":"60"}}`,
+		`{"rate":{"queueTimeoutMs":300001}}`, `{"rate":{"concurrencyLimit":10001}}`,
+		`{"rate":{"burst":5}}`, `{"rate":[1]}`, `{"name":"renamed","rate":{"tpmLimit":-5}}`,
+	} {
+		if rec := rig.call(t, http.MethodPut, "/api/keys/"+id, body, keysLocalPeer); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, rec.Code)
+		}
+	}
+	if got := rateOfKey(t, rig, id); got != nil {
+		t.Fatalf("a refused rate was stored: %v", got)
+	}
+	if rec := rig.call(t, http.MethodGet, "/api/keys/"+id, "", keysLocalPeer); strings.Contains(rec.Body.String(), "renamed") {
+		t.Fatal("a refused update renamed the key")
+	}
+}
+
+func TestADeletedKeyTakesItsRateLimitsWithIt(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, _ := rig.create(t, "laptop")
+	rig.call(t, http.MethodPut, "/api/keys/"+id, `{"rate":{"rpmLimit":5}}`, keysLocalPeer)
+	if rec := rig.call(t, http.MethodDelete, "/api/keys/"+id, "", keysLocalPeer); rec.Code != 200 {
+		t.Fatalf("%d", rec.Code)
+	}
+	all, err := rig.keys.Rates.All(t.Context())
+	if err != nil || len(all) != 0 {
+		t.Fatalf("%v %v", all, err)
+	}
+}
+
+func TestAStandardUserCannotSetRateLimits(t *testing.T) {
+	rig := newKeysRig(t, signedSession{role: auth.RoleUser, uid: "u1"})
+	seedUser(t, rig, "u1", "Dimas")
+	mine, err := rig.sq.APIKeys().Create(t.Context(), "mine", "", "sk-live-aaaaaaaaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.users.SetOwner(t.Context(), mine.ID, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"rate":{"rpmLimit":1}}`, `{"name":"x","rate":{"rpmLimit":1}}`} {
+		if rec := rig.call(t, http.MethodPut, "/api/keys/"+mine.ID, body, keysLocalPeer); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	if all, _ := rig.keys.Rates.All(t.Context()); len(all) != 0 {
+		t.Fatalf("a standard user stored limits: %v", all)
 	}
 }

@@ -56,6 +56,10 @@ type Input struct {
 	AcceptJSON bool
 	// Cache is the client's X-Rllm-Cache wish: "use", "bypass" or empty.
 	Cache string
+	// Settle, when set, is told the tokens the request used once it is answered,
+	// so the admission that reserved an estimate can settle against the truth.
+	// A request that never reached an upstream reports 0.
+	Settle func(tokens int64)
 	// Connection pins the request to one connection. Only an internal model
 	// probe sets it: the pinned connection is tried once and no other account
 	// answers in its place.
@@ -118,6 +122,9 @@ func (p *Pipeline) Handle(ctx context.Context, in Input, open Opener) Output {
 	ctx, root := c.rootSpan(ctx)
 	out := c.run(ctx)
 	c.finish(out)
+	if in.Settle != nil {
+		in.Settle(c.row.PromptTokens + c.row.CompletionTokens)
+	}
 	c.endRoot(root, out)
 	return out
 }
@@ -162,6 +169,8 @@ type call struct {
 	// moreAccounts is true while another account of the provider can still
 	// answer this attempt's failure.
 	moreAccounts bool
+	// firstToken is the timer of the combo member now running, or nil.
+	firstToken *firstTokenGuard
 	// spent is what an attempt reported before it failed, added to the one row
 	// the request writes.
 	spent attemptSpend

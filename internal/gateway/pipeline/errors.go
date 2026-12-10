@@ -41,6 +41,10 @@ type accountFail struct {
 	// mint marks a failure of the token service, not of the provider's own
 	// endpoint, so no breaker hears of it.
 	mint bool
+	// firstToken marks a combo member that did not start answering before its
+	// timer: the walk moves on, nothing is locked and the member is held out for
+	// the grace period.
+	firstToken bool
 }
 
 // classContentFilter is the row's class for an answer the upstream's filter cut.

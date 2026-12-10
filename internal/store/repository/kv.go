@@ -46,6 +46,12 @@ const ScopeResponseCache = "rllmResponseCache"
 // key with no row has no budget. A database written by the reference ignores it.
 const ScopeKeyLimits = "rllmKeyLimits"
 
+// ScopeKeyRates is a Go-only scope: key = API key id, value is that key's
+// admission limits ({"rpmLimit":60,"tpmLimit":100000,"concurrencyLimit":2,
+// "queueTimeoutMs":5000}). A key with no row is not limited. A database written
+// by the reference ignores it.
+const ScopeKeyRates = "rllmKeyRates"
+
 // ScopeSkillKeys is a Go-only scope: key = skill id, value = the JSON array of
 // settings keys that skill owned when it was last seen. A skill missing from
 // the settings row cannot be found there once it is gone, so the next start
