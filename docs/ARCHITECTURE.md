@@ -75,6 +75,7 @@ The status of a feature is not kept here: each design document's `Status` line i
 | `gateway/plan` | Auto Plan: the complexity classifier and the plan request | `pipeline` |
 | `gateway/switcher` | The Model Auto-Switcher's rules and the per-task count | `pipeline`, `http` |
 | `gateway/toolloop` | Finds an agent repeating a tool call or trading two calls, from hashes of the latest turns | `pipeline` |
+| `gateway/guardrail` | Finds secrets and personal data in a request, and redacts, masks or refuses it; restores masked values in the answer | `pipeline`, `providers`, `http` |
 | `gateway/media` | The embeddings, image, speech, video and search endpoints | `http` |
 | `gateway/metrics` | The counters behind `GET /metrics` | `providers`, `http` |
 | `llm/upstream` | The provider registry, the price table, the capability tables and the synced catalog overlay | the router |

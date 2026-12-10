@@ -76,6 +76,9 @@ func (c *call) finish(out Output) {
 	r.LatencyMs = c.p.d.Now().Sub(c.start).Milliseconds()
 	c.countCache()
 	r.Savers, r.Skills = featureNames(c.saverStats, c.skillStats)
+	if name := c.guardFeature(); name != "" {
+		r.Savers = joinFeature(r.Savers, name)
+	}
 	if c.p.d.Log != nil {
 		c.p.d.Log.Infof("%s", doneLine(*r))
 	}
@@ -131,6 +134,7 @@ func (c *call) routeLine() string {
 	}
 	b.WriteString(c.droppedNote())
 	b.WriteString(c.loopNote)
+	b.WriteString(c.guard.note)
 	b.WriteString(" · ACC " + logName(c.row.ConnectionID))
 	b.WriteString(" · try " + strconv.Itoa(c.attempt))
 	return b.String()

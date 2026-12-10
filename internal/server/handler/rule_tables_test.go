@@ -19,7 +19,7 @@ func TestEveryRuleTableIsReadableByTheEngine(t *testing.T) {
 		"pricingReset": pricingResetRules, "providerValidate": providerValidateRules, "batch": batchRules,
 		"nodeValidate": nodeValidateRules, "providerCreate": providerCreateRules, "bulkAdd": bulkAddRules,
 		"providerUpdate": providerUpdateRules, "locale": localeRules, "sync": syncRules,
-		"userCreate": userCreateRules, "userUpdate": userUpdateRules,
+		"guardrailTest": guardrailTestRules, "userCreate": userCreateRules, "userUpdate": userUpdateRules,
 	}
 	for name, table := range tables {
 		if _, known := rules.Check(map[string]any{}, table, nil); !known {

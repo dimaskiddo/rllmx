@@ -136,6 +136,7 @@ func declareRoutes(app *providers.App, program *App, version, commit string) err
 	// manifests a request routes with, and a skill it saves is read by the next one.
 	dir := app.Data().Settings.DataDir
 	skills := h.Skills
+	base.Guardrails = &handler.Guardrails{Allow: h.GuardAllow()}
 	base.Settings = &handler.Settings{DB: db, Auth: h.Auth, Skills: skills, Secure: h.Trust.SecureRequest, Reset: h.ResetComboState}
 	base.About = &handler.About{
 		Version: version, Commit: commit,

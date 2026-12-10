@@ -16,6 +16,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/access/oidc"
 	"github.com/dimaskiddo/rllmx/internal/gateway/account"
 	"github.com/dimaskiddo/rllmx/internal/gateway/combo"
+	"github.com/dimaskiddo/rllmx/internal/gateway/guardrail"
 	"github.com/dimaskiddo/rllmx/internal/gateway/pipeline"
 	"github.com/dimaskiddo/rllmx/internal/gateway/plan"
 	"github.com/dimaskiddo/rllmx/internal/gateway/saver/headroom"
@@ -90,6 +91,7 @@ type settingsView struct {
 	ProviderThinking           codec.RawMessage `json:"providerThinking"`
 	CapacityAdapter            codec.RawMessage `json:"capacityAdapter"`
 	ResponseCache              codec.RawMessage `json:"responseCache"`
+	Guardrails                 codec.RawMessage `json:"guardrails"`
 
 	// ClaudeAutoPing and CodexAutoPing are the reference's own values: false, or
 	// an object holding the connections opted in and their schedules.
@@ -268,6 +270,7 @@ func (h *Settings) view(d document.Doc) settingsView {
 		AutoSwitchRules:              rawArray(d, "autoSwitchRules", "[]"),
 		CapacityAdapter:              rawObject(d, "capacityAdapter", "{}"),
 		ResponseCache:                rawObject(d, "responseCache", "{}"),
+		Guardrails:                   rawObject(d, "guardrails", `{"mode":"off"}`),
 		ClaudeAutoPing:               rawPing(d, "claudeAutoPing"),
 		CodexAutoPing:                rawPing(d, "codexAutoPing"),
 		RTKEnabled:                   d.Bool("rtkEnabled", true),
@@ -367,6 +370,7 @@ var settingsRules = map[string]settingRule{
 	"providerStrategies":              providerStrategiesRule,
 	"capacityAdapter":                 capacityAdapterRule,
 	"responseCache":                   responseCacheRule,
+	"guardrails":                      guardrailsRule,
 	"rtkEnabled":                      boolRule,
 	"headroomEnabled":                 boolRule,
 	"headroomUrl":                     urlRule("http", 2048),
@@ -605,6 +609,16 @@ func urlListRule(scheme string, max, maxLen int) settingRule {
 // fields, each inside the bounds the reader enforces. A write that holds one bad
 // rule stores nothing, so the page shows the error instead of a silently shorter
 // list.
+// guardrailsRule is the guardrail package's own validator, so a saved document
+// always compiles on the request path. The error names the field and never the
+// pattern.
+func guardrailsRule(raw codec.RawMessage) (string, string) {
+	if _, err := guardrail.Parse(raw); err != nil {
+		return "", text.CutRunes(text.StripControl(err.Error()), 200)
+	}
+	return string(raw), ""
+}
+
 func autoSwitchRulesRule(raw codec.RawMessage) (string, string) {
 	var in []map[string]codec.RawMessage
 	if err := codec.Unmarshal(raw, &in); err != nil {

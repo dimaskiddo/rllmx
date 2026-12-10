@@ -28,7 +28,7 @@ func fullBase() Base {
 		Keys: &Keys{}, Users: &Users{}, Health: NewHealth(),
 		Combos: &Combos{}, Settings: &Settings{},
 		Pricing: &Pricing{}, Logs: &Logs{}, Usage: &Usage{},
-		Headroom: &Headroom{}, Skills: &Skills{},
+		Headroom: &Headroom{}, Skills: &Skills{}, Guardrails: &Guardrails{},
 	}
 }
 

@@ -30,6 +30,7 @@ One file per area. Each carries its status, the design, its parity table against
 | 22 | [Deferred & Out of Scope](22-Deferred-and-Out-of-Scope.md) | n/a |
 | 23 | [CLI](23-CLI.md) | done |
 | 24 | [Running More Than One Instance](24-Multi-Instance.md) | partial |
+| 25 | [Outbound Guardrails](25-Outbound-Guardrails.md) | done |
 
 **Status values** are defined once, in [`../PARITY.md`](../PARITY.md#3-status-values). A design document's own `Status` line is the one source of a feature's status; this index repeats it and a test fails when the two disagree, while `ROADMAP.md` summarises it in its three words.
 

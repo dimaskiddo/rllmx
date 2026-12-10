@@ -122,6 +122,7 @@ func (p *Pipeline) Handle(ctx context.Context, in Input, open Opener) Output {
 	ctx, root := c.rootSpan(ctx)
 	out := c.run(ctx)
 	c.finish(out)
+	c.guardDone()
 	if in.Settle != nil {
 		in.Settle(c.row.PromptTokens + c.row.CompletionTokens)
 	}
@@ -239,6 +240,8 @@ type call struct {
 	// route line's word for what the check did.
 	loopNudged bool
 	loopNote   string
+	// guard is what the outbound guardrails decided for this request.
+	guard guardState
 	// The conversation's skill state, resolved once per call.
 	sessionLoaded bool
 	sessionKey    string
@@ -264,6 +267,12 @@ func (c *call) run(ctx context.Context) Output {
 	}
 	sctx, sp := c.span(ctx, "tool_loop")
 	out, clear := c.toolLoop(sctx)
+	sp.End()
+	if !clear {
+		return out
+	}
+	sctx, sp = c.span(ctx, "guardrail")
+	out, clear = c.guardrails(sctx)
 	sp.End()
 	if !clear {
 		return out

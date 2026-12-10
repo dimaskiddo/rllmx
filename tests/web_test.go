@@ -3368,7 +3368,7 @@ func TestASkillSwitchNamesItsSkill(t *testing.T) {
 // page a user is on marks its own entry current.
 func TestTheSidebarOrderMatchesTheRouter(t *testing.T) {
 	want := []string{
-		"/dashboard/endpoint", "/dashboard/providers", "/dashboard/combos", "/dashboard/token-saver", "/dashboard/skills",
+		"/dashboard/endpoint", "/dashboard/providers", "/dashboard/combos", "/dashboard/token-saver", "/dashboard/guardrails", "/dashboard/skills",
 		"/dashboard/usage", "/dashboard/quota", "/dashboard/pricing", "/dashboard/users", "/dashboard/settings", "/dashboard/about", "/dashboard/console-log",
 	}
 	shell := readWeb(t, "static/shell.html")

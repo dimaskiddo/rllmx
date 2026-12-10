@@ -65,6 +65,9 @@ type Base struct {
 	About *About
 	// Metrics serves the OpenMetrics scrape; nil leaves its route out.
 	Metrics *Metrics
+	// Guardrails serves the guardrail page's detector list and dry run; nil
+	// leaves its routes out.
+	Guardrails *Guardrails
 }
 
 // Register declares the route tables. Every route goes through guard.Handle, which
@@ -279,6 +282,11 @@ func webDashboard(router *gin.Engine, guard *server.Guard, base Base) {
 		guard.Handle(router, server.ClassAlwaysProtected, http.MethodGet, "/api/settings", s.Show)
 		guard.Handle(router, server.ClassAlwaysProtected, http.MethodPatch, "/api/settings", s.Update)
 		guard.Handle(router, server.ClassPublic, http.MethodPost, "/api/locale", s.Locale)
+	}
+
+	if g := base.Guardrails; g != nil {
+		guard.Handle(router, server.ClassAlwaysProtected, http.MethodGet, "/api/guardrails", g.Detectors)
+		guard.Handle(router, server.ClassAlwaysProtected, http.MethodPost, "/api/guardrails/test", g.Test)
 	}
 
 	if l := base.Logs; l != nil {

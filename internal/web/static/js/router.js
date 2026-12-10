@@ -52,6 +52,7 @@ const navRoots = [
   "/dashboard/providers",
   "/dashboard/combos",
   "/dashboard/token-saver",
+  "/dashboard/guardrails",
   "/dashboard/skills",
   "/dashboard/usage",
   "/dashboard/quota",

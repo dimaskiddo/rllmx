@@ -63,6 +63,10 @@ type Job struct {
 	// Peek holds the answer until it carries content, so a failure before that
 	// point can still be answered by another member. Zero holds nothing.
 	Peek time.Duration
+	// Restore turns masked placeholders back into the secrets they stand for in
+	// every text, reasoning and tool-call delta. It needs the hub chunks, so a
+	// stream with a restorer always goes through the codecs.
+	Restore Restorer
 	// ReasoningAliasFields copies a string `reasoning` into `reasoning_content`
 	// on each passed-through OpenAI delta that carries none of its own.
 	ReasoningAliasFields bool
@@ -101,7 +105,7 @@ func Run(ctx context.Context, j Job) Result {
 		r.peek = time.NewTimer(j.Peek)
 		defer r.peek.Stop()
 	}
-	if j.UpstreamFormat == j.ClientFormat {
+	if j.UpstreamFormat == j.ClientFormat && j.Restore == nil {
 		r.passthrough(ctx)
 	} else {
 		r.translate(ctx)
@@ -127,6 +131,8 @@ type runner struct {
 	// ended records the end marker an OpenAI stream closes with, which finishes
 	// the answer without naming a reason.
 	ended bool
+	// hold restores masked placeholders; nil when the request masked nothing.
+	hold *holdback
 	// keep is the quiet-stream timer; nil when the job asked for none.
 	keep *time.Timer
 	// holding, held and heldBytes are the answer kept back until it carries
@@ -392,6 +398,9 @@ func (r *runner) translate(ctx context.Context) {
 	}
 	reader := up.NewStreamReader(r.j.Ctx)
 	writer := down.NewStreamWriter(r.j.Ctx)
+	if r.j.Restore != nil {
+		r.hold = newHoldback(r.j.Restore)
+	}
 	var usageDeadline <-chan time.Time
 	var timer *time.Timer
 	defer func() {
@@ -415,6 +424,9 @@ func (r *runner) translate(ctx context.Context) {
 		}
 		r.resetKeep()
 		if errors.Is(err, errUsageWait) {
+			if !r.release2(writer) {
+				return
+			}
 			r.send(writer.Close())
 			return
 		}
@@ -427,6 +439,9 @@ func (r *runner) translate(ctx context.Context) {
 				if !r.chunk(writer, ch) {
 					return
 				}
+			}
+			if !r.release2(writer) {
+				return
 			}
 			if !r.releaseHeld() {
 				return
@@ -460,8 +475,23 @@ func (r *runner) translate(ctx context.Context) {
 	}
 }
 
+// release2 writes what the placeholder holdback still keeps, when the stream
+// is over.
+func (r *runner) release2(w translate.StreamWriter) bool {
+	if r.hold == nil {
+		return true
+	}
+	if ch, ok := r.hold.rest(); ok {
+		return r.chunk(w, ch)
+	}
+	return true
+}
+
 // chunk counts one hub chunk and writes what the writer makes of it.
 func (r *runner) chunk(w translate.StreamWriter, ch translate.Chunk) bool {
+	if r.hold != nil {
+		r.hold.apply(&ch)
+	}
 	if ch.Text != "" || len(ch.ToolCalls) > 0 {
 		// The client can read this, so the answer is no longer held.
 		r.sawContent = true

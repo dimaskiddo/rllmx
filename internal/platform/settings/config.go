@@ -16,6 +16,7 @@ type Config struct {
 	OAuth    *OAuth
 	Media    *Media
 	Saver    *Saver
+	Guard    *Guardrail
 	Captcha  *Captcha
 	Metrics  *Metrics
 	Schedule *Schedule
@@ -70,7 +71,7 @@ func (c *Config) Warnings() []string {
 	for _, n := range []*Notices{
 		&c.App.Notices, &c.Auth.Notices, &c.Server.Notices, &c.Cache.Notices, &c.DB.Notices,
 		&c.Trace.Notices, &c.Upstream.Notices, &c.Stream.Notices, &c.OAuth.Notices,
-		&c.Media.Notices, &c.Saver.Notices, &c.Captcha.Notices, &c.Metrics.Notices,
+		&c.Media.Notices, &c.Saver.Notices, &c.Guard.Notices, &c.Captcha.Notices, &c.Metrics.Notices,
 		&c.Schedule.Notices,
 	} {
 		out = append(out, n.Warnings...)
@@ -118,6 +119,9 @@ func Load(env Env) (*Config, error) {
 		return nil, err
 	}
 	if c.Saver, err = LoadSaver(env); err != nil {
+		return nil, err
+	}
+	if c.Guard, err = LoadGuardrail(env); err != nil {
 		return nil, err
 	}
 	if c.Captcha, err = LoadCaptcha(env); err != nil {

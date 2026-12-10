@@ -12,6 +12,8 @@ Built today: `internal/store/analytics` (the usage store, writer, rollups, reten
 
 ### Usage
 
+A request the guardrails refused is filed under the error class `guardrail`, and one they rewrote adds `guardrail` to the row's saver names; neither carries a matched value or a snippet (`design doc 25`).
+
 When a request completes, the pipeline enqueues one row to the analytics writer. There is no switch. Nothing else is stored about the request. Cache hits are rows too (`cached` set, zero cost). The modality (chat, embeddings, images, audio, video, search, fetch) is the `endpoint`.
 
 **Readers.** `/api/usage/{stats,chart,history,logs,request-logs,providers,active-providers,stream}` read only `requests` and the rollups:

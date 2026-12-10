@@ -36,6 +36,7 @@ var Families = []string{
 	"rllmx_inflight_requests", "rllmx_api_key", "rllmx_account", "rllmx_build",
 	"rllmx_cache_lookups", "rllmx_cache_similarity", "rllmx_tool_loop_interventions",
 	"rllmx_admission_rejections", "rllmx_admission_queue_wait_seconds", "rllmx_admission_queued",
+	"rllmx_guardrail_findings", "rllmx_guardrail_refusals",
 	"process_start_time_seconds", "go_goroutines", "go_heap_objects_bytes",
 }
 
@@ -83,6 +84,7 @@ type Registry struct {
 	cache     cacheCounts
 	loops     loopCounts
 	admission admissionCounts
+	guard     guardCounts
 }
 
 // New returns an empty registry. A nil now takes time.Now.
@@ -259,6 +261,7 @@ func (r *Registry) Write(w io.Writer, extra Info) error {
 	out.histograms("rllmx_ttfb_seconds", "Time to the first token in seconds.", ttfb)
 	r.writeCache(out)
 	r.writeLoops(out)
+	r.writeGuardrail(out)
 	r.writeAdmission(out, extra.Queued)
 	out.family("rllmx_metrics_series_folded", "counter", "Tuples folded into \"other\" after the series cap.",
 		[]sample{{value: strconv.FormatUint(folded, 10)}})

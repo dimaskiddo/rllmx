@@ -25,12 +25,32 @@ var sensitiveKeys = []string{
 	"api_key", "apikey", "verifier", "credential", "private_key", "session",
 }
 
-var valuePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}`),
-	regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`),
-	regexp.MustCompile(`eyJ[\w-]+\.[\w-]+\.[\w-]+`),
-	regexp.MustCompile(`AIza[\w-]{20,}`),
+// Pattern is one named secret shape. The id names it for the request
+// guardrail, which holds the same table to its detectors.
+type Pattern struct {
+	ID string
+	Re *regexp.Regexp
 }
+
+// Secrets are the secret shapes recognizable without context, most specific
+// first so a vendor key is named before the generic sk- shape would claim it.
+var Secrets = []Pattern{
+	{"private_key", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\z)`)},
+	{"aws_access_key", regexp.MustCompile(`\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[A-Z0-9]{16}\b`)},
+	{"github_token", regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})`)},
+	{"gitlab_token", regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}`)},
+	{"slack_token", regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`)},
+	{"slack_webhook", regexp.MustCompile(`https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+`)},
+	{"stripe_key", regexp.MustCompile(`\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`)},
+	{"anthropic_key", regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{16,}`)},
+	{"openai_key", regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}`)},
+	{"jwt", regexp.MustCompile(`eyJ[\w-]+\.[\w-]+\.[\w-]+`)},
+	{"gcp_api_key", regexp.MustCompile(`AIza[\w-]{20,}`)},
+}
+
+// bearer is looser than any request detector: a log line is scrubbed on a
+// short token too, where a prompt would read "bearer token" as prose.
+var bearer = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`)
 
 var (
 	queryKey = regexp.MustCompile(`(?i)((?:^|[?&])(?:key|code|code_verifier|access_token|refresh_token|id_token|client_secret)=)[^&\s"]+`)
@@ -55,16 +75,17 @@ func SensitiveName(name string) bool {
 	return false
 }
 
-// Scrub removes the secrets that have a recognizable shape from text: keys,
-// bearer tokens, JWTs, Google API keys, secret query parameters and the
-// credentials in a URL.
+// Scrub removes the secrets that have a recognizable shape from text: the
+// Secrets table, bearer tokens, secret query parameters and the credentials in
+// a URL.
 func Scrub(s string) string {
 	if queryTrace.MatchString(s) {
 		s = sqlLiteral.ReplaceAllString(s, "'"+Redacted+"'")
 	}
-	for _, re := range valuePatterns {
-		s = re.ReplaceAllString(s, Redacted)
+	for _, p := range Secrets {
+		s = p.Re.ReplaceAllString(s, Redacted)
 	}
+	s = bearer.ReplaceAllString(s, Redacted)
 	s = queryKey.ReplaceAllString(s, "${1}"+Redacted)
 	return userInfo.ReplaceAllString(s, "${1}"+Redacted+"@")
 }

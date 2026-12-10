@@ -265,3 +265,33 @@ func TestTheAddressCeilingsDefaultToABaselineAndCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("a bad value did not fall back: %d %d %v %v", a.IPRateRPM, a.IPConcurrency, a.Warnings, err)
 	}
 }
+
+func TestTheGuardrailAllowListsStartEmptyAndRefuseWhatTheyCannotRead(t *testing.T) {
+	g, err := LoadGuardrail(FixedEnv(nil))
+	if err != nil || len(g.Providers)+len(g.Models)+len(g.Hosts)+len(g.Nets) != 0 {
+		t.Fatalf("defaults: %+v %v", g, err)
+	}
+	g, err = LoadGuardrail(FixedEnv(map[string]string{
+		"GUARDRAIL_ALLOW_PROVIDERS": " Ollama-Local , ",
+		"GUARDRAIL_ALLOW_MODELS":    "openai/gpt-4o,llama3",
+		"GUARDRAIL_ALLOW_HOSTS":     "Localhost, 10.0.0.0/8, 192.168.1.20, ::1, ollama.internal",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Providers) != 1 || g.Providers[0] != "ollama-local" || len(g.Models) != 2 ||
+		len(g.Hosts) != 2 || g.Hosts[0] != "localhost" || len(g.Nets) != 3 || g.Nets[0].String() != "10.0.0.0/8" {
+		t.Errorf("%+v", g)
+	}
+	for _, env := range []map[string]string{
+		{"GUARDRAIL_ALLOW_PROVIDERS": "bad name"},
+		{"GUARDRAIL_ALLOW_MODELS": "x;y"},
+		{"GUARDRAIL_ALLOW_HOSTS": "not a host"},
+		{"GUARDRAIL_ALLOW_HOSTS": "10.0.0.0/99"},
+		{"GUARDRAIL_ALLOW_HOSTS": "http://x"},
+	} {
+		if _, err := LoadGuardrail(FixedEnv(env)); err == nil {
+			t.Errorf("%v accepted", env)
+		}
+	}
+}

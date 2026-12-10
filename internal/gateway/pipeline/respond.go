@@ -187,6 +187,9 @@ func (c *call) deliver(ctx context.Context, ans *translate.Response) (Output, *a
 		ans.Model = c.dest.model
 	}
 	down, _ := translate.Lookup(c.format)
+	if c.guardedAnswer() {
+		c.guard.vault.RestoreResponse(ans)
+	}
 	body, err := down.WriteResponse(ans, c.tctx)
 	if err != nil {
 		return c.internal(ctx, err), nil
@@ -277,6 +280,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		OpenWhenQuiet:        !c.mayFailover && !c.moreAccounts,
 		Peek:                 c.peek(),
 		Rewrite:              c.restoreEvent(),
+		Restore:              c.guardRestore(),
 		ReasoningAliasFields: c.dest.entry.Transport.Quirks.ReasoningAliasFields,
 	})
 	if errors.Is(res.Err, stream.ErrClientGone) {

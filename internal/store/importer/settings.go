@@ -46,7 +46,7 @@ var skippedSettings = map[string]bool{
 	"headroomAutoStart": true, "hermesServiceAutoStart": true,
 	"hermes-toolkitEnabled": true, "hermes-toolkitRoutingMode": true, "hermes-toolkit_char_limit": true,
 	"pxpipeEnabled": true, "pxpipeAutoInstall": true, "pxpipeMinChars": true, "pxpipeTimeoutMs": true,
-	"autoSwitchRules": true,
+	"autoSwitchRules": true, "guardrails": true,
 }
 
 // classifySetting says what an import does with a settings key. A key it does

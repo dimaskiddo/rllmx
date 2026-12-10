@@ -184,6 +184,8 @@ type Deps struct {
 	CacheMeter CacheMeter
 	// LoopMeter counts tool-loop interventions; nil counts nothing.
 	LoopMeter LoopMeter
+	// Guard is the outbound guardrail; nil sends every request as it is.
+	Guard *Guardrail
 	// Tracer opens spans for the stages of a request; nil traces nothing.
 	Tracer Tracer
 	// TracePropagate sends the trace context to the upstream. Off by default:

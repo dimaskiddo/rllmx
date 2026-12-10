@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -308,4 +309,20 @@ func TestTheUpstreamSpanClassNamesTheCauseNotAlwaysTheNetwork(t *testing.T) {
 			t.Errorf("%s: class %q, want %q", name, got, tc.want)
 		}
 	}
+}
+
+// dump is every span name and attribute, for a test that looks for text that
+// must not be there.
+func (t *recTracer) dump() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var b strings.Builder
+	for _, s := range t.spans {
+		b.WriteString(s.name + " " + s.failed)
+		for k, v := range s.attrs {
+			b.WriteString(" " + k + "=" + fmt.Sprint(v))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }

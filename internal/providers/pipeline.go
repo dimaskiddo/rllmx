@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimaskiddo/rllmx/internal/gateway/account"
 	"github.com/dimaskiddo/rllmx/internal/gateway/conversation"
+	"github.com/dimaskiddo/rllmx/internal/gateway/guardrail"
 	"github.com/dimaskiddo/rllmx/internal/gateway/metrics"
 	"github.com/dimaskiddo/rllmx/internal/gateway/pipeline"
 	"github.com/dimaskiddo/rllmx/internal/gateway/prefetch"
@@ -120,6 +121,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Log:            log,
 		CacheMeter:     h.Meter,
 		LoopMeter:      h.Meter,
+		Guard:          guardFor(h),
 		Tracer:         tracerFor(h),
 		TracePropagate: h.Trace != nil && h.Trace.PropagateUpstream,
 	})
@@ -307,4 +309,28 @@ func responseCache(app *App, store *repository.Store) *pipeline.ResponseCache {
 		store.OnSettingsChange(rc.Budget.Reset)
 	}
 	return rc
+}
+
+// guardFor builds the pipeline's guardrail from the checked configuration. With
+// no GUARDRAIL_* lists nothing is exempt.
+func guardFor(h *HTTP) *pipeline.Guardrail {
+	h.Meter.GuardrailRules(guardrailIDs())
+	return &pipeline.Guardrail{Engine: h.Guardrails, Meter: h.Meter, Allow: h.GuardAllow()}
+}
+
+// GuardAllow is where a request may go unchecked, as the operator set it.
+func (h *HTTP) GuardAllow() guardrail.Allow {
+	if h.Unchecked == nil {
+		return guardrail.Allow{}
+	}
+	u := h.Unchecked
+	return guardrail.Allow{Providers: u.Providers, Models: u.Models, Hosts: u.Hosts, Nets: u.Nets}
+}
+
+func guardrailIDs() []string {
+	var ids []string
+	for _, d := range guardrail.DetectorIDs() {
+		ids = append(ids, d.ID)
+	}
+	return ids
 }

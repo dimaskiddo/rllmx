@@ -52,13 +52,14 @@ const (
 	attrSwitched     = "rllmx.switched"
 	attrDropped      = "rllmx.dropped"
 	attrLatencyMs    = "rllmx.latency_ms"
+	attrGuardrail    = "rllmx.guardrail"
 )
 
 // AttrKeys lists every key a span may carry, for the test that scans a span for
 // anything else.
 func AttrKeys() []string {
 	return []string{attrProvider, attrModel, attrCombo, attrAttempt, attrStatusClass, attrClientFormat,
-		attrUpstreamFmt, attrStream, attrCached, attrSwitched, attrDropped, attrLatencyMs}
+		attrUpstreamFmt, attrStream, attrCached, attrSwitched, attrDropped, attrLatencyMs, attrGuardrail}
 }
 
 // noSpan is what a stage holds when tracing is off.
@@ -104,7 +105,7 @@ func (c *call) endRoot(sp Span, out Output) {
 		Attr{attrProvider, c.row.Provider}, Attr{attrModel, c.row.Model}, Attr{attrCombo, c.row.ComboName},
 		Attr{attrAttempt, c.attempt}, Attr{attrStatusClass, statusClass(status)}, Attr{attrClientFormat, c.format},
 		Attr{attrUpstreamFmt, c.dest.format}, Attr{attrStream, c.clientStream}, Attr{attrCached, c.row.Cached},
-		Attr{attrSwitched, c.switchedTo != ""}, Attr{attrLatencyMs, c.row.LatencyMs},
+		Attr{attrSwitched, c.switchedTo != ""}, Attr{attrLatencyMs, c.row.LatencyMs}, Attr{attrGuardrail, c.guard.rewrote},
 	)
 	if status >= 500 || status == 0 {
 		sp.Fail(c.row.ErrorClass)

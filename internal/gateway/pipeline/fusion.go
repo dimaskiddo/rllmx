@@ -263,5 +263,6 @@ func (c *call) memberCopy() *call {
 	sub.clientStream = false
 	sub.upStream = false
 	sub.cloakedNames = nil
+	sub.guard.keep = true
 	return &sub
 }

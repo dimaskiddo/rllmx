@@ -166,7 +166,7 @@ func (c *call) keyFlag(ctx context.Context) bool {
 func (c *call) wantsCache() bool {
 	// An injected plan or loop note is not in the key, which hashes the client's
 	// own body, so such a request neither reads nor stores an entry.
-	if c.planInjected || c.loopNudged || c.in.Cache == cacheBypass || c.clientStream || c.in.Caller.Anonymous || c.in.Caller.ID == "" {
+	if c.planInjected || c.loopNudged || c.guardHolds() || c.in.Cache == cacheBypass || c.clientStream || c.in.Caller.Anonymous || c.in.Caller.ID == "" {
 		return false
 	}
 	if len(c.in.Body) > maxCachedRequest {

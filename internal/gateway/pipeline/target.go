@@ -253,6 +253,9 @@ func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 	}
 	c.req.Model, c.req.Stream = c.p.d.Registry.WireModel(d.provider, d.model), c.upStream
 	translate.Prepare(c.req, c.tctx)
+	if out, ok := c.applyGuardrail(d); !ok {
+		return out, false
+	}
 	if c.p.d.Prefetch != nil && (needsInlineImages(d.format) || d.entry.Transport.Quirks.InlineImages) {
 		c.p.d.Prefetch.Inline(ctx, c.req)
 	}

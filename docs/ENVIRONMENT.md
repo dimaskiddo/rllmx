@@ -93,6 +93,16 @@ The permission check runs at connect time on the address actually used, redirect
 |---|---|---|
 | `SAVER_HEADROOM_URL` | empty | The Headroom compression sidecar the router calls when the headroom saver is on, for example `http://localhost:8787`. It is only a default: the settings row's `headroomUrl` wins. Its host is permitted for these calls only, so a sidecar on this machine or your own network needs no `UPSTREAM_ALLOW_PRIVATE` entry. An address stored from the dashboard is not added automatically. The router never installs or starts it. |
 
+## Outbound guardrails
+
+The guardrails check every request for secrets and personal data, a provider on this machine included. What they look for and what they do is set on the Guardrails page. These variables name the only places a request goes unchecked. All three are empty by default, which exempts nothing, and an entry the router cannot read stops the start instead of being skipped.
+
+| Variable | Default | Detail |
+|---|---|---|
+| `GUARDRAIL_ALLOW_PROVIDERS` | empty | Provider ids, comma separated, for example `ollama-local`. A request routed to one of them is sent as it is. |
+| `GUARDRAIL_ALLOW_MODELS` | empty | `provider/model` or a bare model name, comma separated. |
+| `GUARDRAIL_ALLOW_HOSTS` | empty | Upstream host names, addresses or CIDR ranges, comma separated, for example `localhost,10.0.0.0/8`. A host name is compared as written and never resolved, so a name that later points elsewhere is not exempt by its address. |
+
 ## OAuth logins
 
 | Variable | Default | Detail |

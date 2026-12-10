@@ -42,6 +42,7 @@ const failureWords = {
   client_closed: "usage.class.client_closed",
   connection_lost: "usage.class.connection_lost",
   content_filter: "usage.class.content_filter",
+  guardrail: "usage.class.guardrail",
   timeout: "usage.class.timeout",
   stream_stall: "usage.class.stream_stall",
   truncated: "usage.class.truncated",

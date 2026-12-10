@@ -22,6 +22,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/access/saml"
 	"github.com/dimaskiddo/rllmx/internal/access/sso"
 	"github.com/dimaskiddo/rllmx/internal/gateway/combo"
+	"github.com/dimaskiddo/rllmx/internal/gateway/guardrail"
 	"github.com/dimaskiddo/rllmx/internal/gateway/health"
 	"github.com/dimaskiddo/rllmx/internal/gateway/metrics"
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
@@ -80,6 +81,12 @@ type HTTP struct {
 	Media *settings.Media
 	// Saver is the checked SAVER_* configuration.
 	Saver *settings.Saver
+	// Unchecked is the checked GUARDRAIL_* configuration: where a request may go
+	// unchecked.
+	Unchecked *settings.Guardrail
+	// Guardrails caches the compiled guardrail policy for the pipeline and the
+	// dashboard's dry run.
+	Guardrails *guardrail.Engine
 	// OAuth runs account logins. Its listeners stop with the server.
 	OAuth *oauth.Service
 	// Refresher renews the tokens of logged-in accounts.
@@ -210,6 +217,8 @@ func NewHTTP(app *App) (*HTTP, error) {
 		Upstream:      upstreamCfg,
 		Media:         cfg.Media,
 		Saver:         cfg.Saver,
+		Unchecked:     cfg.Guard,
+		Guardrails:    &guardrail.Engine{},
 		OAuth:         login,
 		Refresher:     refresher,
 		Minter:        minter,
