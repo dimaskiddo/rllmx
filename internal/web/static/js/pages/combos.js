@@ -14,7 +14,18 @@ import { invalidateModelChoices, loadModelChoices, modelCapabilities, normalizeM
 const emptyWeights = { reliability: 0.4, latency: 0.3, cost: 0.2, quality: 0.1 };
 
 function emptyForm() {
-  return { mode: "create", id: "", name: "", models: [], add: "", error: "", busy: false };
+  return { mode: "create", id: "", was: "", name: "", models: [], add: "", firstToken: "", grace: "", error: "", busy: false };
+}
+
+// readSeconds turns a box's text into stored milliseconds: "" when the box is
+// empty, null when the text is not a number inside low..high.
+function readSeconds(raw, low, high) {
+  const text = raw.trim();
+  if (text === "") {
+    return "";
+  }
+  const seconds = Number(text);
+  return Number.isFinite(seconds) && seconds >= low && seconds <= high ? Math.round(seconds * 1000) : null;
 }
 
 function emptySuggest() {
@@ -302,6 +313,12 @@ window.Alpine.data("combosPage", () => Object.assign({
     return this.strategyOf(combo) !== "fusion" && (this.strategyOf(combo) !== "" || this.globalStrategy !== "fusion");
   },
 
+  // showsTimer is whether the row has a timer to report: one is set, and the
+  // combo's strategy is one that runs it.
+  showsTimer(combo) {
+    return this.firstTokenOf(combo) !== "" && this.hasTimer(combo);
+  },
+
   // writeEntry merges one combo's entry and drops it when it is empty, so a
   // combo on the global default stores nothing and the selector cannot drift.
   async writeEntry(combo, patch) {
@@ -384,34 +401,6 @@ window.Alpine.data("combosPage", () => Object.assign({
     }
   },
 
-  async setFirstToken(combo, event) {
-    const raw = event.target.value.trim();
-    const seconds = Number(raw);
-    if (raw !== "" && (!Number.isFinite(seconds) || seconds < 1 || seconds > 600)) {
-      toast().error(t("combos.firstTokenRange"));
-      this.restore(event, this.firstTokenOf(combo));
-      return;
-    }
-    const ms = raw === "" ? "" : Math.round(seconds * 1000);
-    if (!(await this.writeEntry(combo, { firstTokenTimeoutMs: ms }))) {
-      this.restore(event, this.firstTokenOf(combo));
-    }
-  },
-
-  async setGrace(combo, event) {
-    const raw = event.target.value.trim();
-    const seconds = Number(raw);
-    if (raw !== "" && (!Number.isFinite(seconds) || seconds < 0 || seconds > 86400)) {
-      toast().error(t("combos.graceRange"));
-      this.restore(event, this.graceOf(combo));
-      return;
-    }
-    const ms = raw === "" ? "" : Math.round(seconds * 1000);
-    if (!(await this.writeEntry(combo, { firstTokenGraceMs: ms }))) {
-      this.restore(event, this.graceOf(combo));
-    }
-  },
-
   openCreate() {
     this.form = emptyForm();
     this.$refs.form.showModal();
@@ -419,7 +408,10 @@ window.Alpine.data("combosPage", () => Object.assign({
   },
 
   openEdit(combo) {
-    this.form = { mode: "edit", id: combo.id, name: combo.name, models: combo.models.map(normalizeModelID), add: "", error: "", busy: false };
+    this.form = Object.assign(emptyForm(), {
+      mode: "edit", id: combo.id, was: combo.name, name: combo.name, models: combo.models.map(normalizeModelID),
+      firstToken: this.firstTokenOf(combo), grace: this.graceOf(combo),
+    });
     this.$refs.form.showModal();
     this.$nextTick(() => this.sortModels());
   },
@@ -441,6 +433,16 @@ window.Alpine.data("combosPage", () => Object.assign({
       this.form.error = t("combos.nameShape");
       return;
     }
+    const firstToken = readSeconds(this.form.firstToken, 1, 600);
+    if (firstToken === null) {
+      this.form.error = t("combos.firstTokenRange");
+      return;
+    }
+    const grace = readSeconds(this.form.grace, 0, 86400);
+    if (grace === null) {
+      this.form.error = t("combos.graceRange");
+      return;
+    }
     this.form.busy = true;
     try {
       const body = { name: name, models: this.form.models.map(normalizeModelID) };
@@ -448,6 +450,18 @@ window.Alpine.data("combosPage", () => Object.assign({
         await api("/api/combos/" + encodeURIComponent(this.form.id), { method: "PUT", body: body });
       } else {
         await api("/api/combos", { method: "POST", body: body });
+      }
+      // The grace period only means something beside a timer, so clearing the
+      // timer clears it too. A combo that never had either stores nothing.
+      const stored = this.entryFor({ name: this.form.was });
+      if (firstToken !== "" || stored.firstTokenTimeoutMs || stored.firstTokenGraceMs !== undefined) {
+        const patch = { firstTokenTimeoutMs: firstToken, firstTokenGraceMs: firstToken === "" ? "" : grace };
+        if (!(await this.writeEntry({ name: name }, patch))) {
+          this.form.error = t("combos.timeoutsNotSaved");
+          this.form.busy = false;
+          await this.load();
+          return;
+        }
       }
       this.closeForm();
       invalidateModelChoices();

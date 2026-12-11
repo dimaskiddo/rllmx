@@ -31,7 +31,7 @@ func cli() (int, *bootstrap.App) {
 
 	root := &cobra.Command{
 		Use:           "rllmx",
-		Short:         "LLM gateway: single endpoint, many providers",
+		Short:         "LLM gateway: single endpoint for every model",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,

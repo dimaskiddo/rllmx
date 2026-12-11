@@ -2380,6 +2380,65 @@ func TestTheComboListShowsTheSmallestLimits(t *testing.T) {
 	}
 }
 
+// A combo's timeouts are set in its dialog, with the other facts about it, and
+// read on the row beside its limits. The row no longer carries two bare number
+// inputs that no label named.
+func TestTheComboTimeoutsAreSetInTheDialogAndShownBesideTheLimits(t *testing.T) {
+	page := readWeb(t, "static/pages/combos.html")
+	js := readWeb(t, "static/js/pages/combos.js")
+	dialog, _, _ := strings.Cut(page[strings.Index(page, `x-ref="form"`):], `x-ref="suggest"`)
+	for _, want := range []string{`form.firstToken`, `form.grace`, `combo-first-token`, `combo-grace`, `combos.timeoutsHint`} {
+		if !strings.Contains(dialog, want) {
+			t.Errorf("the combo dialog lacks %s", want)
+		}
+	}
+	// The section is always there; the hint says which strategies use it. A
+	// gate on the strategy would hide it from a combo the reader is about to
+	// switch.
+	if strings.Contains(dialog, "formTimers") || methodBody(js, "formTimers") != "" {
+		t.Error("the timeouts section is hidden by the strategy")
+	}
+	en := loadTranslations(t, "en")["combos.timeoutsHint"]
+	for _, name := range []string{"Fallback", "Round robin", "Smart router", "Fusion"} {
+		if !strings.Contains(en, name) {
+			t.Errorf("the timeouts hint does not name %s", name)
+		}
+	}
+	for _, gone := range []string{"setFirstToken(combo", "setGrace(combo"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("the combo row still edits a timeout in place: %s", gone)
+		}
+	}
+	line := page[strings.Index(page, `rl-combo-limits`):]
+	line, _, _ = strings.Cut(line, "</p>")
+	for _, want := range []string{"firstTokenOf(combo)", "combos.firstTokenShort", "graceOf(combo)"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the limits line does not show %s", want)
+		}
+	}
+	for _, gone := range []string{"setFirstToken", "setGrace"} {
+		if methodBody(js, gone) != "" {
+			t.Errorf("combos.js keeps %s, which nothing calls", gone)
+		}
+	}
+	save := methodBody(js, "saveForm")
+	for _, want := range []string{"firstTokenTimeoutMs", "firstTokenGraceMs", "writeEntry("} {
+		if !strings.Contains(save, want) {
+			t.Errorf("saveForm does not write the timeouts: missing %s", want)
+		}
+	}
+	// A grace period beside no timer means nothing, so clearing the timer must
+	// clear it as well.
+	for _, want := range []string{"readSeconds(this.form.firstToken, 1, 600)", "readSeconds(this.form.grace, 0, 86400)"} {
+		if !strings.Contains(save, want) {
+			t.Errorf("saveForm does not hold the timeouts to the range the server accepts: missing %s", want)
+		}
+	}
+	if !strings.Contains(save, `firstToken === "" ? "" : grace`) {
+		t.Error("saveForm keeps a grace period after the timer is cleared")
+	}
+}
+
 // Every saver row writes a key the settings write accepts; a key outside the
 // allow list is a switch that answers 400.
 func TestTheSaverKeysAreInTheAllowList(t *testing.T) {

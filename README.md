@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/01-Logo-Optimized.jpeg" alt="Router-LLM logo" width="200"></p>
 
-# 🔀 Router-LLM - Single Endpoint for Every LLM Provider
+# 🔀 Router-LLM - Single Endpoint for Every Model
 
 **Router-LLM** (short name **RLLM**, binary `rllmx`) is an LLM gateway in Go. One base URL routes each request to a configured provider, in the OpenAI, Anthropic, Gemini, Responses and Ollama shapes.
 

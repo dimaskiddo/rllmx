@@ -1537,6 +1537,7 @@ h2 + .form-label {
 }
 
 .rl-combo-row .rl-list-main > .rl-combo-limits {
+  flex-wrap: wrap;
   margin-block-start: 0.75rem;
 }
 
