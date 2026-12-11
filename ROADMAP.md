@@ -14,7 +14,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Per-key model allow-lists and request, token and cost budgets | built |
 | Per-key rate limits with a queue, and a per-address ceiling (in memory per instance) | built |
 | Outbound guardrails: secrets and personal data redacted, masked or refused, with custom rules and a dry run | built |
-| Stalled tool-loop detection: off by default, `nudge` or `block` | built |
+| Stalled tool-loop detection: nudges by default, `off` or `block` | built |
 | Health checks, a per-model circuit breaker and model probes | built |
 | Post-quantum TLS: hybrid `X25519MLKEM768` wherever a peer supports it | built |
 | Browser handshake for web-session providers, and Claude Code's own for Claude's login (live Anthropic check still owed) | built |

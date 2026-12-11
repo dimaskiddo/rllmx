@@ -265,7 +265,7 @@ func (h *Settings) view(d document.Doc) settingsView {
 		ProviderStrategies:           rawObject(d, "providerStrategies", "{}"),
 		ProviderThinking:             rawObject(d, "providerThinking", "{}"),
 		StrictTranslationEnabled:     d.Bool("strictTranslationEnabled", false),
-		ToolLoopMode:                 d.Str("toolLoopMode", "off"),
+		ToolLoopMode:                 d.Str("toolLoopMode", "nudge"),
 		AutoSwitchEnabled:            d.Bool("autoSwitchEnabled", false),
 		AutoSwitchRules:              rawArray(d, "autoSwitchRules", "[]"),
 		CapacityAdapter:              rawObject(d, "capacityAdapter", "{}"),

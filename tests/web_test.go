@@ -2404,6 +2404,20 @@ func TestTheComboTimeoutsAreSetInTheDialogAndShownBesideTheLimits(t *testing.T) 
 			t.Errorf("the timeouts hint does not name %s", name)
 		}
 	}
+	// The timeouts belong to the combo as a whole, not to its member list, and
+	// each box gets a full row so a long hint stays readable.
+	nameAt, firstAt, modelsAt := strings.Index(dialog, `id="combo-name"`), strings.Index(dialog, `id="combo-first-token"`), strings.Index(dialog, `combos.modelsTitle`)
+	if !(nameAt < firstAt && firstAt < modelsAt) {
+		t.Error("the timeouts do not sit between the name and the models")
+	}
+	if strings.Contains(dialog, "rl-fields") {
+		t.Error("the two timeout boxes share a grid instead of stacking")
+	}
+	for _, key := range []string{"combos.timeoutsHint", "combos.firstTokenHint", "combos.graceHint"} {
+		if text := loadTranslations(t, "en")[key]; len(text) > 90 {
+			t.Errorf("%s is %d characters, too long for the dialog", key, len(text))
+		}
+	}
 	for _, gone := range []string{"setFirstToken(combo", "setGrace(combo"} {
 		if strings.Contains(page, gone) {
 			t.Errorf("the combo row still edits a timeout in place: %s", gone)
@@ -2436,6 +2450,19 @@ func TestTheComboTimeoutsAreSetInTheDialogAndShownBesideTheLimits(t *testing.T) 
 	}
 	if !strings.Contains(save, `firstToken === "" ? "" : grace`) {
 		t.Error("saveForm keeps a grace period after the timer is cleared")
+	}
+}
+
+// The tool-loop check sits with the routing switches, and a database that never
+// stored it nudges rather than doing nothing.
+func TestTheToolLoopSettingSitsUnderTheComboSwitchesAndDefaultsToNudge(t *testing.T) {
+	page := readWeb(t, "static/pages/settings.html")
+	comboAt, loopAt, strictAt := strings.Index(page, `id="combo-sticky"`), strings.Index(page, `id="tool-loop"`), strings.Index(page, `id="strict-translation"`)
+	if !(comboAt < loopAt && loopAt < strictAt) {
+		t.Error("the tool-loop setting does not follow the combo switches")
+	}
+	if js := readWeb(t, "static/js/pages/settings.js"); !strings.Contains(js, `toolLoopMode: "nudge"`) {
+		t.Error("the settings form starts the tool-loop setting at off")
 	}
 }
 

@@ -1001,6 +1001,22 @@ func TestTheRoutingSwitchDefaultsOnAndRoundTrips(t *testing.T) {
 	}
 }
 
+func TestTheToolLoopSettingDefaultsToNudgeAndRoundTrips(t *testing.T) {
+	m := newMgmtRig(t)
+	seededSettings(t, m)
+	m.settingsRoutes(&Settings{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
+
+	if code, out, raw := m.call(http.MethodGet, "/api/settings", "", true); code != 200 || out["toolLoopMode"] != "nudge" {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, _, raw := m.call(http.MethodPatch, "/api/settings", `{"toolLoopMode":"off"}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if _, out, raw := m.call(http.MethodGet, "/api/settings", "", true); out["toolLoopMode"] != "off" {
+		t.Fatalf("%s", raw)
+	}
+}
+
 func TestTheComboRuleChecksTheFirstTokenSettings(t *testing.T) {
 	for _, tc := range []struct {
 		entry string

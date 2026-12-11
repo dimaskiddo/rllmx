@@ -65,7 +65,7 @@ window.Alpine.data("settingsPage", () => Object.assign({
     comboStrategy: "fallback",
     comboStickyRoundRobinLimit: 1,
     strictTranslationEnabled: false,
-    toolLoopMode: "off",
+    toolLoopMode: "nudge",
   },
   cache: cacheForm({}),
   cacheRoutes,

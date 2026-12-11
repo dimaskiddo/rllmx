@@ -88,15 +88,21 @@ func TestAnOffSettingLeavesALoopAlone(t *testing.T) {
 			t.Fatalf("%s: off added the note", f.name)
 		}
 	}
-	// No setting at all is the same as off.
-	r := loopRig(t, `{}`)
+	// A value nobody defined is off too.
+	r := loopRig(t, `{"toolLoopMode":"destroy"}`)
 	if out := r.runWith(loopCaller, "/v1/chat/completions", openAILoop("wire/short", 4), nil); out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
-	// And so is a value nobody defined.
-	r = loopRig(t, `{"toolLoopMode":"destroy"}`)
-	if out := r.runWith(loopCaller, "/v1/chat/completions", openAILoop("wire/short", 4), nil); out.Status != 200 {
+}
+
+func TestNoStoredSettingNudgesALoop(t *testing.T) {
+	r := loopRig(t, `{}`)
+	out := r.runWith(loopCaller, "/v1/chat/completions", openAILoop("wire/short", 4), nil)
+	if out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if n := strings.Count(string(r.up.Calls()[0].Body), "repeated the same tool call"); n != 1 {
+		t.Fatalf("a row that never stored the setting added the note %d times", n)
 	}
 }
 

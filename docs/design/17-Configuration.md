@@ -95,7 +95,7 @@ The status column shows the v1 target; behavior lands later. Until then the stor
 | `providerThinking` | honored: `{<provider>: {mode}}` with `mode` one of `none minimal low medium high xhigh max`, read by the pipeline for each destination (design doc 7, D472); written only by `PUT /api/providers/{id}/thinking`, so the generic settings write refuses it |
 | `strictTranslationEnabled` | honored: refuse a request whose content the destination cannot carry instead of dropping it (design doc 07, Fidelity); default false; the importer copies it by its `Enabled` suffix |
 | `guardrails` | honored: `{mode, detectors, rules}` (`detect` by default; `design doc 25`), validated whole by `guardrail.Parse` on write and read through the same 5 s settings cache. Not in the reference, so never imported and not a stored default row |
-| `toolLoopMode` | honored: `off` (the default, and what any other value reads as), `nudge` or `block`; the pipeline reads it through the same 5 s settings cache (design doc 3, D512). Not in the reference, so never imported and not a stored default row |
+| `toolLoopMode` | honored: `nudge` (the default, including a row that never stored it), `off` or `block`; any other value reads as off; the pipeline reads it through the same 5 s settings cache (design doc 3, D512). Not in the reference, so never imported and not a stored default row |
 | `autoSwitchEnabled`, `autoSwitchRules` | honored: the Model Auto-Switcher, rules of `{model, target, limit}` (design doc 11, D473); not in the reference, so never imported |
 | `quotaVisibility` | stored; the quota page reads it (`design doc 18`) |
 | `providerOverrides` | honored: read and written by the override routes; applied to an upstream call by the executors |

@@ -128,12 +128,6 @@
       <p class="rl-hint" x-t="settings.comboStickyHint"></p>
       </fieldset>
 
-      <div class="form-check form-switch rl-switch">
-        <input class="form-check-input" type="checkbox" id="strict-translation" role="switch" x-bind:checked="form.strictTranslationEnabled" x-on:change="setBool('form.strictTranslationEnabled', $event)">
-        <label class="form-check-label" for="strict-translation" x-t="settings.strictTranslation"></label>
-      </div>
-      <p class="rl-hint" x-t="settings.strictTranslationHint"></p>
-
       <label class="form-label" for="tool-loop" x-t="settings.toolLoop"></label>
       <select class="form-select" id="tool-loop" x-bind:value="form.toolLoopMode" x-on:change="setField('form.toolLoopMode', $event)">
         <option value="off" x-t="settings.toolLoopOff"></option>
@@ -141,6 +135,12 @@
         <option value="block" x-t="settings.toolLoopBlock"></option>
       </select>
       <p class="rl-hint" x-t="settings.toolLoopHint"></p>
+
+      <div class="form-check form-switch rl-switch">
+        <input class="form-check-input" type="checkbox" id="strict-translation" role="switch" x-bind:checked="form.strictTranslationEnabled" x-on:change="setBool('form.strictTranslationEnabled', $event)">
+        <label class="form-check-label" for="strict-translation" x-t="settings.strictTranslation"></label>
+      </div>
+      <p class="rl-hint" x-t="settings.strictTranslationHint"></p>
 
       <div class="rl-actions">
         <button type="button" class="btn btn-primary" x-bind:disabled="busy === true" x-on:click="savedRouting()" x-t="common.save"></button>

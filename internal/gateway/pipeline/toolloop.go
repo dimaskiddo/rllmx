@@ -27,10 +27,10 @@ const maxLoopArgs = 16 << 10
 // argument, because the client already has both.
 const loopMessage = "The same tool call was repeated without progress. Change the approach or ask the user."
 
-// loopMode reads the setting. Anything but the two active values is off, so a
-// typo or a failed read leaves a request alone.
+// loopMode reads the setting. A row that never stored it nudges; any value but
+// the two active ones is off, so a typo or a failed read leaves a request alone.
 func loopMode(doc document.Doc) string {
-	switch v := doc.Str("toolLoopMode", loopOff); v {
+	switch v := doc.Str("toolLoopMode", loopNudge); v {
 	case loopNudge, loopBlock:
 		return v
 	}

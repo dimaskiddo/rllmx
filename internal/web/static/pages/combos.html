@@ -175,6 +175,15 @@
       <input class="form-control" id="combo-name" type="text" maxlength="100" x-bind:value="form.name" x-on:input="setField('form.name', $event)">
       <p class="rl-hint" x-t="combos.nameHint"></p>
 
+      <h3 class="rl-card-title" x-t="combos.timeouts"></h3>
+      <p class="rl-hint" x-t="combos.timeoutsHint"></p>
+      <label class="form-label" for="combo-first-token" x-t="combos.firstToken"></label>
+      <input class="form-control" id="combo-first-token" type="number" min="1" max="600" step="0.1" x-bind:value="form.firstToken" x-bind:placeholder="label('combos.firstTokenPlaceholder')" x-on:input="setField('form.firstToken', $event)">
+      <p class="rl-hint" x-t="combos.firstTokenHint"></p>
+      <label class="form-label" for="combo-grace" x-t="combos.grace"></label>
+      <input class="form-control" id="combo-grace" type="number" min="0" max="86400" step="0.1" x-bind:value="form.grace" x-bind:disabled="form.firstToken.trim() === ''" x-bind:placeholder="label('combos.gracePlaceholder')" x-on:input="setField('form.grace', $event)">
+      <p class="rl-hint" x-t="combos.graceHint"></p>
+
       <h3 class="rl-card-title" x-t="combos.modelsTitle"></h3>
       <p class="rl-hint" x-show="form.models.length === 0" x-t="combos.modelsEmpty"></p>
       <ul class="rl-list rl-block-start" x-ref="modelList">
@@ -196,20 +205,6 @@
       <div class="rl-inline">
         <input class="form-control form-control-sm" type="text" list="adapter-choices" x-bind:placeholder="label('combos.addModel')" x-bind:aria-label="label('combos.addModel')" x-bind:value="form.add" x-on:input="setField('form.add', $event)" x-on:paste="pasteModels($event)" x-on:keydown.enter.prevent="addModel()">
         <button type="button" class="btn btn-sm" x-on:click="addModel()"><span class="rl-icon" x-icon="plus"></span><span x-t="common.add"></span></button>
-      </div>
-      <h3 class="rl-card-title rl-block-start" x-t="combos.timeouts"></h3>
-      <p class="rl-hint" x-t="combos.timeoutsHint"></p>
-      <div class="rl-fields">
-        <div>
-          <label class="form-label" for="combo-first-token" x-t="combos.firstToken"></label>
-          <input class="form-control" id="combo-first-token" type="number" min="1" max="600" step="0.1" x-bind:value="form.firstToken" x-bind:placeholder="label('combos.firstTokenPlaceholder')" x-on:input="setField('form.firstToken', $event)">
-          <p class="rl-hint" x-t="combos.firstTokenHint"></p>
-        </div>
-        <div>
-          <label class="form-label" for="combo-grace" x-t="combos.grace"></label>
-          <input class="form-control" id="combo-grace" type="number" min="0" max="86400" step="0.1" x-bind:value="form.grace" x-bind:disabled="form.firstToken.trim() === ''" x-bind:placeholder="label('combos.gracePlaceholder')" x-on:input="setField('form.grace', $event)">
-          <p class="rl-hint" x-t="combos.graceHint"></p>
-        </div>
       </div>
       <p class="rl-error" x-show="form.error" x-text="form.error"></p>
       <div class="rl-dialog-actions">
