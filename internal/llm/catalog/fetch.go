@@ -47,15 +47,28 @@ func kiroFetcher(e upstream.Entry, client *http.Client) Fetcher {
 			return nil, ErrNoCatalog
 		}
 		profile := accountValue(conn, "profileArn")
+		method := accountValue(conn, "authMethod")
+		seed := upstream.KiroSeed{
+			ClientID: accountValue(conn, "clientId"), RefreshToken: accountValue(conn, "refreshToken"),
+			ProfileARN: profile, AccessToken: token,
+		}
+		// An API key is bound to its account and carries no profile, so a
+		// profile in the query makes the service answer "Invalid profileArn".
+		if method == "api_key" {
+			seed.APIKey, seed.AccessToken, profile = token, "", ""
+		}
 		endpoint := joinURL(e.Transport.BaseURL, "/ListAvailableModels?origin=AI_EDITOR")
 		if profile != "" {
 			endpoint += "&profileArn=" + url.QueryEscape(profile)
 		}
-		extra := upstream.KiroIdentity(upstream.KiroSeed{
-			ClientID: accountValue(conn, "clientId"), RefreshToken: accountValue(conn, "refreshToken"),
-			ProfileARN: profile, AccessToken: token,
-		}, upstream.KiroRuntime)
+		extra := upstream.KiroIdentity(seed, upstream.KiroRuntime)
 		extra["x-amzn-kiro-agent-mode"] = "vibe"
+		switch method {
+		case "api_key":
+			extra["TokenType"] = "API_KEY"
+		case "external_idp":
+			extra["TokenType"] = "EXTERNAL_IDP"
+		}
 		raw, err := readGet(ctx, client, endpoint, token, extra)
 		if err != nil {
 			return nil, err

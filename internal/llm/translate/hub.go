@@ -208,12 +208,16 @@ type Chunk struct {
 	Text      string
 	Reasoning string
 	// Signature is a thinking signature a Claude block closed with.
-	Signature    string
-	Images       []Part
-	ToolCalls    []ToolCallDelta
-	FinishReason string
-	Usage        *Usage
-	Err          *ChunkError
+	Signature string
+	// AnotherSignedBlock marks the first delta of a second signed thinking
+	// block. One hub message holds one reasoning text, so the signatures of two
+	// blocks cannot both stand for it.
+	AnotherSignedBlock bool
+	Images             []Part
+	ToolCalls          []ToolCallDelta
+	FinishReason       string
+	Usage              *Usage
+	Err                *ChunkError
 }
 
 // Text joins the text parts of a message.

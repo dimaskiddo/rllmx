@@ -205,3 +205,22 @@ func TestANumericConstraintThatArrivedAsAStringIsCoerced(t *testing.T) {
 		t.Fatalf("a body with no tools changed: %s", plain)
 	}
 }
+
+func TestADefaultFillsOnlyWhatTheClientLeftEmpty(t *testing.T) {
+	rules := []upstream.ParamRule{{Defaults: map[string]string{"metadata.call_source": "vibe_code"}}}
+	for name, tc := range map[string]struct{ in, want string }{
+		"absent":                   {`{"model":"m"}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
+		"empty object":             {`{"model":"m","metadata":{}}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
+		"blank value":              {`{"model":"m","metadata":{"call_source":""}}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
+		"null value":               {`{"model":"m","metadata":{"call_source":null}}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
+		"the client's own wins":    {`{"model":"m","metadata":{"call_source":"mine"}}`, `{"model":"m","metadata":{"call_source":"mine"}}`},
+		"other keys are kept":      {`{"model":"m","metadata":{"a":1}}`, `{"model":"m","metadata":{"a":1,"call_source":"vibe_code"}}`},
+		"a string metadata":        {`{"model":"m","metadata":"x"}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
+		"an array metadata":        {`{"model":"m","metadata":[1]}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
+		"a null metadata":          {`{"model":"m","metadata":null}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
+		"a number is the client's": {`{"model":"m","metadata":{"call_source":5}}`, `{"model":"m","metadata":{"call_source":5}}`},
+		"not an object body":       {`[1]`, `[1]`},
+	} {
+		sameJSON(t, name, ApplyParams([]byte(tc.in), rules), []byte(tc.want))
+	}
+}

@@ -42,6 +42,11 @@ const (
 	// ToolCalls caches tool-call state.
 	ToolCalls Group = "toolcalls"
 
+	// Thinking keeps the signed thinking blocks an upstream issued, which hold the
+	// model's reasoning text and a signature tied to the account, so it never
+	// leaves the process.
+	Thinking Group = "thinking"
+
 	// Connections caches connection rows, which carry credentials.
 	Connections Group = "connections"
 	// Refresh caches in-flight credential refreshes.

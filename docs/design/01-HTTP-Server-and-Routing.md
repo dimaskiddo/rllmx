@@ -105,7 +105,7 @@ Deadlines are set once, at the start of the request, through `http.ResponseContr
 
 ### CORS
 
-`/v1` and `/v1beta` send `Access-Control-Allow-Origin: *` and `Access-Control-Expose-Headers: X-Request-Id, Retry-After, X-Rllm-Cache, X-Rllm-Connection-Id, x-9router-connection-id`, also on errors. `/api/*` sends no CORS headers.
+`/v1` and `/v1beta` send `Access-Control-Allow-Origin: *` and `Access-Control-Expose-Headers: X-Request-Id, Retry-After, X-Rllm-Cache, X-Rllm-Connection-Id, x-9router-connection-id, X-Usage-Prompt-Tokens, X-Usage-Completion-Tokens, X-Usage-Total-Tokens`, also on errors. `/api/*` sends no CORS headers.
 
 | Item | Behavior |
 |---|---|

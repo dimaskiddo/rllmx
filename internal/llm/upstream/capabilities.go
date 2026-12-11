@@ -148,6 +148,10 @@ type ParamRule struct {
 	// schema ("maxItems": "12") back into a number, which an upstream that
 	// otherwise answers a tool call with an empty completion expects.
 	CoerceSchemaNumbers bool `json:"coerceSchemaNumbers,omitempty"`
+	// Defaults maps a dotted body path to the string it takes when the client
+	// left it absent, null or blank. A parent that is not an object is replaced
+	// by one.
+	Defaults map[string]string `json:"defaults,omitempty"`
 }
 
 type paramsFile struct {
@@ -302,7 +306,7 @@ func (c *Capabilities) compileThinking() error {
 // compileParams checks and compiles the parameter rules.
 func (c *Capabilities) compileParams(rules []ParamRule) error {
 	for i, r := range rules {
-		if len(r.Drop) == 0 && len(r.Rename) == 0 && len(r.DropMessageFields) == 0 && !r.FlattenContent && r.CapOutput == 0 {
+		if len(r.Drop) == 0 && len(r.Rename) == 0 && len(r.DropMessageFields) == 0 && !r.FlattenContent && r.CapOutput == 0 && len(r.Defaults) == 0 {
 			return fmt.Errorf("upstream: params.json: rule %d does nothing", i)
 		}
 		if r.CapOutput < 0 {
@@ -314,6 +318,11 @@ func (c *Capabilities) compileParams(rules []ParamRule) error {
 		for _, f := range append(append([]string{}, r.Drop...), r.DropMessageFields...) {
 			if !safeToDrop(f) {
 				return fmt.Errorf("upstream: params.json: rule %d names a credential-shaped field", i)
+			}
+		}
+		for path := range r.Defaults {
+			if path == "" || !safeToDrop(path) {
+				return fmt.Errorf("upstream: params.json: rule %d defaults a credential-shaped or empty field", i)
 			}
 		}
 		pc := paramCompiled{ParamRule: r}

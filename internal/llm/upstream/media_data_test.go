@@ -56,3 +56,33 @@ func TestTheShippedMediaDataLoadsAndIndexes(t *testing.T) {
 		}
 	}
 }
+
+func TestTheShippedGeminiLiveModelsNameTheLiveTransport(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := reg.ByID("gemini")
+	if !ok {
+		t.Fatal("no gemini")
+	}
+	want := map[string]bool{"gemini-3.5-transcribe-live": false, "gemini-2.5-flash-native-audio-preview-09-17": false}
+	for _, m := range e.Models {
+		if _, live := want[m.ID]; live {
+			want[m.ID] = m.Transport == "gemini-live" && m.Kind == KindSTT
+		}
+		if m.Transport == "gemini-live" && m.Kind != KindSTT {
+			t.Errorf("%s: a live transport on a model that is not transcription", m.ID)
+		}
+	}
+	for id, ok := range want {
+		if !ok {
+			t.Errorf("%s is missing or does not name the live transport", id)
+		}
+	}
+	for _, id := range []string{"gemini-3.5-transcribe-live", "gemini/gemini-3.5-transcribe-live"} {
+		if ref, ok := reg.Media(id, KindSTT); !ok || ref.Provider != "gemini" || ref.Model != "gemini-3.5-transcribe-live" {
+			t.Errorf("%s: %+v %v", id, ref, ok)
+		}
+	}
+}

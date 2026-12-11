@@ -69,6 +69,13 @@ func TestClassifyTable(t *testing.T) {
 		{"request illegal elsewhere", Input{Provider: "x", Status: 400, Text: "request illegal"}, false, true, 0, 0},
 		{"nvidia degraded cluster", Input{Provider: "nvidia", Status: 400, Text: "the model cluster is degraded"}, true, false, 15 * time.Minute, 0},
 		{"degraded elsewhere", Input{Provider: "x", Status: 400, Text: "degraded"}, false, true, 0, 0},
+		{"groq per-minute token quota on a 413", Input{Provider: "groq", Status: 413, Text: `{"error":{"code":"rate_limit_exceeded","message":"Limit 6000, Requested 9000"}}`}, true, false, 2 * time.Second, 1},
+		{"tokens per minute on a 413", Input{Status: 413, Text: "Request too large: tokens per minute (TPM) limit"}, true, false, 2 * time.Second, 1},
+		{"requests per minute on a 500", Input{Status: 500, Text: "requests per minute exceeded"}, true, false, 2 * time.Second, 1},
+		{"current quota on the all-locked 503", Input{Status: 503, Text: "You exceeded your current quota, please check your plan"}, true, false, 2 * time.Second, 1},
+		{"a 413 about size stays scoped", Input{Status: 413, Text: "payload too large"}, false, true, 0, 0},
+		{"quota wording echoed in a 400 stays scoped", Input{Status: 400, Text: "my prompt says tokens per minute and rate_limit_exceeded"}, false, true, 0, 0},
+		{"quota wording echoed in a 422 stays scoped", Input{Status: 422, Text: "exceeded your current quota"}, false, true, 0, 0},
 	}
 	for _, c := range cases {
 		c.in.Now = t0

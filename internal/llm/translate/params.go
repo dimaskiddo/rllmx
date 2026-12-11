@@ -37,6 +37,9 @@ func ApplyParams(body []byte, rules []upstream.ParamRule) []byte {
 				body = setTop(body, to, v.Raw)
 			}
 		}
+		for path, value := range rule.Defaults {
+			body = defaultField(body, path, value)
+		}
 		if len(rule.DropMessageFields) > 0 || rule.FlattenContent {
 			body = rewriteMessages(body, rule)
 		}
@@ -54,6 +57,26 @@ func ApplyParams(body []byte, rules []upstream.ParamRule) []byte {
 				}
 			}
 		}
+	}
+	return body
+}
+
+// defaultField sets a dotted path to a string when the client left it absent,
+// null or blank. A parent on the way that is not an object is replaced by one,
+// because the upstream reads the field there or not at all.
+func defaultField(body []byte, path, value string) []byte {
+	if v := gjson.GetBytes(body, path); v.Exists() && v.Type != gjson.Null && (v.Type != gjson.String || strings.TrimSpace(v.String()) != "") {
+		return body
+	}
+	if i := strings.LastIndexByte(path, '.'); i > 0 {
+		if parent := gjson.GetBytes(body, path[:i]); parent.Exists() && !parent.IsObject() {
+			if next, err := sjson.SetRawBytes(body, path[:i], []byte("{}")); err == nil {
+				body = next
+			}
+		}
+	}
+	if next, err := sjson.SetBytes(body, path, value); err == nil {
+		return next
 	}
 	return body
 }

@@ -12,6 +12,9 @@
   },
   "transport": {
     "baseUrl": "https://amr-link.open-design.ai/v1/chat/completions",
+    "quirks": {
+      "reasoningAliasFields": true
+    },
     "timeoutMs": 180000,
     "retry": {
       "502": {

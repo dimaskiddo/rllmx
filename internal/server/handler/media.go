@@ -3,6 +3,7 @@ package handler
 import (
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -139,13 +140,18 @@ func (m *Media) Voices(c *gin.Context) {
 	_, _ = w.Write(out.Body)
 }
 
-// parseUpload reads one multipart file and its fields, bounded in memory.
+// maxFormValues bounds the form fields one upload may carry, repeats included.
+const maxFormValues = 32
+
+// parseUpload reads one multipart file and its fields, bounded in memory. A name
+// an SDK sends with a trailing "[]" is the same field as the bare one.
 func parseUpload(r *http.Request) (*media.Form, int, string) {
 	reader, err := r.MultipartReader()
 	if err != nil {
 		return nil, http.StatusBadRequest, "The request is not multipart form data"
 	}
-	form := &media.Form{Fields: map[string]string{}}
+	form := &media.Form{Fields: map[string]string{}, Repeated: map[string][]string{}}
+	values := 0
 	for {
 		part, err := reader.NextPart()
 		if err == io.EOF {
@@ -168,15 +174,19 @@ func parseUpload(r *http.Request) (*media.Form, int, string) {
 			form.Audio, form.Filename, form.ContentType = audio, part.FileName(), part.Header.Get("Content-Type")
 			continue
 		}
-		name := part.FormName()
+		name := strings.TrimSuffix(part.FormName(), "[]")
 		value, err := io.ReadAll(io.LimitReader(part, 1<<20+1))
 		if err != nil || len(value) > 1<<20 {
 			return nil, http.StatusBadRequest, "A form field is too long"
 		}
-		if len(form.Fields) >= 32 {
+		// Every value counts, so repeating one name is no way around the bound.
+		if values >= maxFormValues {
 			return nil, http.StatusBadRequest, "The request carries too many fields"
 		}
-		form.Fields[name] = string(value)
+		values++
+		text := string(value)
+		form.Fields[name] = text
+		form.Repeated[name] = append(form.Repeated[name], text)
 	}
 	if form.Audio == nil {
 		return nil, http.StatusBadRequest, "The request names no file"

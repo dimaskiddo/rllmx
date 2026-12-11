@@ -217,3 +217,65 @@ func TestABorrowedConnectionServesTheSearch(t *testing.T) {
 		t.Fatalf("header %v", f.header)
 	}
 }
+
+const desearchEntry = `{"id":"desearch","category":"apikey","display":{"name":"Desearch"},
+"media":{"serviceKinds":["webSearch"],
+"searchConfig":{"baseUrl":"@/web","method":"GET","authType":"apikey","authHeader":"authorization","searchTypes":["web"],"defaultMaxResults":5,"maxMaxResults":20,"timeoutMs":10000}}}`
+
+func desearchKey() repository.ConnInput {
+	return repository.ConnInput{Provider: "desearch", AuthType: "apikey", Name: "k", Fields: map[string]string{"apiKey": `"DKEY"`}}
+}
+
+func TestADesearchSearchGoesOutWithTheRawKeyAndComesBackNormalized(t *testing.T) {
+	f := &fakeServer{body: `{"data":[{"title":"A","link":"https://example.com/a","snippet":"first"}]}`}
+	r := newServiceRig(t, f, nil, map[string]string{"desearch": desearchEntry}, desearchKey())
+	out := r.p.Search(context.Background(), media.Input{Path: "/v1/search", Body: []byte(`{"provider":"desearch","query":"hello world","max_results":5,"offset":10}`)})
+	if out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if got := gjson.GetBytes(out.Body, "results.0.url").String(); got != "https://example.com/a" {
+		t.Fatalf("%s", out.Body)
+	}
+	if f.header.Get("Authorization") != "DKEY" {
+		t.Fatalf("the key is sent as it is: %q", f.header.Get("Authorization"))
+	}
+	if len(f.calls) != 1 || !strings.HasPrefix(f.calls[0], "GET /web?") || !strings.Contains(f.calls[0], "query=hello+world") || !strings.Contains(f.calls[0], "start=10") {
+		t.Fatalf("%v", f.calls)
+	}
+}
+
+// The router's own bound on an offset is wide; this provider's is not, and the
+// request is refused as the client's before any call is made.
+func TestADesearchOffsetPastItsLimitIsRefusedBeforeAnyCall(t *testing.T) {
+	f := &fakeServer{body: `{"data":[]}`}
+	r := newServiceRig(t, f, nil, map[string]string{"desearch": desearchEntry}, desearchKey())
+	out := r.p.Search(context.Background(), media.Input{Path: "/v1/search", Body: []byte(`{"provider":"desearch","query":"q","offset":500}`)})
+	if out.Status != http.StatusBadRequest || len(f.calls) != 0 {
+		t.Fatalf("%d after %d calls: %s", out.Status, len(f.calls), out.Body)
+	}
+}
+
+func TestADesearchNewsSearchIsRefusedBecauseItOnlySearchesTheWeb(t *testing.T) {
+	f := &fakeServer{body: `{"data":[]}`}
+	r := newServiceRig(t, f, nil, map[string]string{"desearch": desearchEntry}, desearchKey())
+	out := r.p.Search(context.Background(), media.Input{Path: "/v1/search", Body: []byte(`{"provider":"desearch","query":"q","search_type":"news"}`)})
+	if out.Status != http.StatusBadRequest || len(f.calls) != 0 {
+		t.Fatalf("%d after %d calls", out.Status, len(f.calls))
+	}
+}
+
+func TestTheShippedDesearchEntryIsASearchVendorWithTheRawKey(t *testing.T) {
+	reg, err := upstream.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := reg.ByID("desearch")
+	if !ok || e.Media == nil || e.Media.Search == nil {
+		t.Fatal("desearch declares no search config")
+	}
+	c := e.Media.Search
+	if c.BaseURL != "https://api.desearch.ai/web" || c.AuthType != "apikey" || c.AuthHeader != "authorization" ||
+		c.DefaultResults != 5 || c.MaxResults != 20 || c.TimeoutMs != 10000 || len(c.SearchTypes) != 1 || c.SearchTypes[0] != "web" {
+		t.Fatalf("%+v", c)
+	}
+}

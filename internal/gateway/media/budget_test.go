@@ -172,3 +172,38 @@ func TestASearchRowCarriesTheQueryCost(t *testing.T) {
 		t.Fatalf("%+v", rows)
 	}
 }
+
+// A refused request names the account it would have reached, and a service that
+// bills a key would never have reached a login, even when the login ranks first.
+func TestARefusalNamesTheKeyAKeyOnlyServiceWouldHaveUsedNotALogin(t *testing.T) {
+	entry := strings.ReplaceAll(xaiAudio, "@", "https://api.example")
+	reg, err := upstream.Load(fstest.MapFS{"data/openai.json": {Data: []byte(entry)}}, "data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.Migrated(t)
+	ctx := context.Background()
+	if _, err := st.Connections().Create(ctx, repository.ConnInput{
+		Provider: "openai", AuthType: "oauth", Name: "login", Fields: map[string]string{"accessToken": `"T"`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	key, err := st.Connections().Create(ctx, repository.ConnInput{
+		Provider: "openai", AuthType: "apikey", Name: "key", Fields: map[string]string{"apiKey": `"K"`},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := &usage.Sink{}
+	p := media.New(media.Deps{
+		Registry: reg, Adapters: mux.New(mux.Options{}), Client: media.HTTP{}, Budget: spent(), Usage: rows, Now: time.Now,
+		Selector: account.NewSelector(account.SelectorOptions{Conns: st.Connections(), Settings: st.Settings()}),
+	})
+	out := p.Speech(ctx, media.Input{Path: "/v1/audio/speech", Body: []byte(`{"model":"openai/tts-1/nova","input":"hi"}`), Caller: identity.Caller{ID: "k1"}})
+	if out.Status != http.StatusTooManyRequests {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if got := rows.All(); len(got) != 1 || got[0].ConnectionID != key.ID {
+		t.Fatalf("the refusal named %+v, want the key %s", got, key.ID)
+	}
+}

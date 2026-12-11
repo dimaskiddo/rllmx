@@ -86,7 +86,9 @@
     { "id": "grok-imagine-video", "name": "Grok Imagine Video", "kind": "video", "params": ["duration", "aspect_ratio", "resolution"] }
   ],
     "media": {
-    "serviceKinds": ["llm", "imageToText", "webSearch", "image", "video"],
+    "serviceKinds": ["llm", "imageToText", "webSearch", "image", "video", "tts", "stt"],
+    "sttConfig": { "baseUrl": "https://api.x.ai/v1/stt", "authType": "apikey", "keyOnly": true, "requestStatuses": [400, 413, 415, 422, 504], "authHeader": "bearer", "defaultModel": "grok-voice-transcribe-2.0", "models": [ { "id": "grok-voice-transcribe-2.0", "name": "Grok Voice Transcribe 2.0" } ] },
+    "ttsConfig": { "baseUrl": "https://api.x.ai/v1/tts", "authType": "apikey", "keyOnly": true, "authHeader": "bearer", "defaultModel": "grok-tts", "models": [ { "id": "grok-tts", "name": "Grok Text to Speech" } ] },
     "imageConfig": { "baseUrl": "https://api.x.ai/v1/images/generations", "bodyFields": ["model", "prompt", "n", "response_format"] },
     "videoConfig": { "baseUrl": "https://api.x.ai/v1/videos" },
     "searchViaChat": { "defaultModel": "grok-4.20-reasoning", "endpoint": "https://api.x.ai/v1/responses", "pricingUrl": "https://x.ai/api#pricing" }

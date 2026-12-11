@@ -437,7 +437,7 @@ func TestBrowserClientsFollowTheFingerprintSwitch(t *testing.T) {
 		t.Fatalf("fingerprinting is off and %d browser clients were built", len(got))
 	}
 	on := browserClients(&settings.Upstream{TLSFingerprint: settings.FingerprintAuto, Allow: loopbackList(t)})
-	for _, p := range []network.Profile{network.ProfileChromeAuto, network.ProfileEdgeAuto} {
+	for _, p := range []network.Profile{network.ProfileChromeAuto, network.ProfileEdgeAuto, network.ProfileClaudeCode} {
 		b, ok := on[p]
 		if !ok || b.Client == nil || b.Fresh == nil || b.Client == b.Fresh {
 			t.Errorf("%s: want a pooled client and a distinct replay client, got %+v", p, b)

@@ -56,6 +56,9 @@ type Request struct {
 	// Prefer pins the request to one connection while it is a candidate. A pinned
 	// connection that is locked, excluded or expired falls back to the strategy.
 	Prefer string
+	// AuthType, when set, keeps only the connections made that way ("apikey" or
+	// "oauth"), for a service that bills a key and has no use for a login.
+	AuthType string
 }
 
 // Selection is the connection the selector chose.
@@ -206,7 +209,7 @@ func (s *Selector) pick(ctx context.Context, req Request, write bool) (Selection
 			skipped++
 			continue
 		}
-		if req.Exclude[c.ID] || !ModelEnabled(c, req.RequestedModel) {
+		if req.Exclude[c.ID] || !ModelEnabled(c, req.RequestedModel) || (req.AuthType != "" && c.AuthType != req.AuthType) {
 			continue
 		}
 		if Expired(c) {

@@ -35,9 +35,14 @@ type claudeBlock struct {
 	ToolUseID string           `json:"tool_use_id,omitempty"`
 	Content   any              `json:"content,omitempty"`
 	// IsError is always written on a tool_result: the Zed wire 400s without it.
-	IsError      *bool        `json:"is_error,omitempty"`
-	Thinking     string       `json:"thinking,omitempty"`
-	Signature    string       `json:"signature,omitempty"`
+	IsError *bool `json:"is_error,omitempty"`
+	// Thinking is a pointer so a block with no text still writes the field: the
+	// newest models sign a block that holds none, and the signature covers the
+	// block as Anthropic wrote it.
+	Thinking  *string `json:"thinking,omitempty"`
+	Signature string  `json:"signature,omitempty"`
+	// Data is the payload of a redacted thinking block.
+	Data         string       `json:"data,omitempty"`
 	CacheControl *cacheMarker `json:"cache_control,omitempty"`
 }
 
@@ -59,8 +64,8 @@ type claudeMessage struct {
 func (ClaudeCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte, error) {
 	system, rest := splitSystem(r.Messages)
 	keepMid := keepMidSystem(system, rest, len(r.Tools) > 0, c)
-	msgs := claudeMessages(rest, c, keepMid)
-	msgs, lostThinking := repairClaudeHistory(msgs, c.Official)
+	msgs := claudeMessages(rest, c, keepMid, r.Thinking)
+	msgs, lostThinking := repairClaudeHistory(msgs, c)
 
 	var tools []claudeTool
 	for _, t := range r.Tools {
@@ -359,7 +364,7 @@ func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx
 
 // claudeMessages turns hub turns into Claude turns. A tool result is its own
 // user message directly after the call; other content of one role is merged.
-func claudeMessages(msgs []translate.Message, c *translate.Ctx, keepMid bool) []claudeMessage {
+func claudeMessages(msgs []translate.Message, c *translate.Ctx, keepMid bool, th translate.Thinking) []claudeMessage {
 	var out []claudeMessage
 	var role string
 	var cur []claudeBlock
@@ -380,7 +385,7 @@ func claudeMessages(msgs []translate.Message, c *translate.Ctx, keepMid bool) []
 		if m.Role == translate.RoleUser || m.Role == translate.RoleTool {
 			newRole = "user"
 		}
-		blocks := claudeBlocks(m, c)
+		blocks := claudeBlocks(m, c, th)
 		if m.Role == translate.RoleTool {
 			flush()
 			role = ""
@@ -432,7 +437,7 @@ func keepMidSystem(system []string, rest []translate.Message, hasTools bool, c *
 	return false
 }
 
-func claudeBlocks(m translate.Message, c *translate.Ctx) []claudeBlock {
+func claudeBlocks(m translate.Message, c *translate.Ctx, th translate.Thinking) []claudeBlock {
 	if m.Role == translate.RoleTool {
 		content := m.Text()
 		var inner []claudeBlock
@@ -457,9 +462,13 @@ func claudeBlocks(m translate.Message, c *translate.Ctx) []claudeBlock {
 		return []claudeBlock{b}
 	}
 	var blocks []claudeBlock
-	if m.Role == translate.RoleAssistant && m.Reasoning != "" {
-		blocks = append(blocks, claudeBlock{Type: "thinking", Thinking: m.Reasoning, Signature: m.ReasoningSignature})
+	if m.Role == translate.RoleAssistant && (m.Reasoning != "" || m.ReasoningSignature != "") {
+		blocks = append(blocks, claudeBlock{Type: "thinking", Thinking: &m.Reasoning, Signature: m.ReasoningSignature})
 	}
+	restored, first := restoredThinking(m, c, th)
+	// A thinking turn opens with its thinking, so the blocks that came before the
+	// first call go ahead of the text the client sent back beside it.
+	blocks = append(blocks, restored[first]...)
 	for _, p := range m.Content {
 		switch p.Type {
 		case translate.PartText:
@@ -481,9 +490,80 @@ func claudeBlocks(m translate.Message, c *translate.Ctx) []claudeBlock {
 		if !codec.Valid(input) || len(input) == 0 {
 			input = codec.RawMessage("{}")
 		}
+		if tc.ID != first {
+			blocks = append(blocks, restored[tc.ID]...)
+		}
 		blocks = append(blocks, claudeBlock{Type: "tool_use", ID: tc.ID, Name: tc.Name, Input: input})
 	}
 	return blocks
+}
+
+// restoredThinking puts back the signed blocks the upstream issued ahead of the
+// tool calls of an assistant turn whose client could not send them (it read the
+// reasoning as text). It does so only where Anthropic will take them: on its own
+// API, with thinking asked for, for the account they were issued to, and never
+// over a block the client did send, which is its own to get right. The result
+// maps a tool call id to the blocks to place before it, and names the first call
+// that has any, whose blocks open the turn.
+func restoredThinking(m translate.Message, c *translate.Ctx, th translate.Thinking) (map[string][]claudeBlock, string) {
+	if m.Role != translate.RoleAssistant || len(m.ToolCalls) == 0 || m.ReasoningSignature != "" || m.Reasoning != "" ||
+		!c.Official || c.Signed == nil || c.Connection == "" || !thinkingAsked(th) {
+		return nil, ""
+	}
+	ids := make([]string, 0, len(m.ToolCalls))
+	for _, tc := range m.ToolCalls {
+		ids = append(ids, tc.ID)
+	}
+	segs, ok := c.Signed.Restore(ids, c.Connection)
+	if !ok {
+		return nil, ""
+	}
+	out := map[string][]claudeBlock{}
+	first := ""
+	for _, seg := range segs {
+		var blocks []claudeBlock
+		for _, b := range seg.Blocks {
+			text := b.Text
+			blocks = append(blocks, claudeBlock{Type: b.Type, Thinking: thinkingText(b, &text), Signature: b.Signature, Data: b.Data})
+		}
+		if len(blocks) > 0 && hasCall(m, seg.ToolUseID) {
+			out[seg.ToolUseID] = blocks
+			c.Restored = append(c.Restored, seg.ToolUseID)
+		}
+	}
+	for _, tc := range m.ToolCalls {
+		if len(out[tc.ID]) > 0 {
+			first = tc.ID
+			break
+		}
+	}
+	return out, first
+}
+
+func thinkingText(b translate.ThinkingBlock, text *string) *string {
+	if b.Type != "thinking" {
+		return nil
+	}
+	return text
+}
+
+func hasCall(m translate.Message, id string) bool {
+	for _, tc := range m.ToolCalls {
+		if tc.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// thinkingAsked reports a request that asked for thinking: replaying a block
+// into a request that did not is not something Claude emitted.
+func thinkingAsked(th translate.Thinking) bool {
+	switch th.Mode {
+	case "level", "budget", "auto":
+		return true
+	}
+	return false
 }
 
 // imageSource is an image as Claude reads it: inline base64 or a URL. A data
@@ -578,7 +658,8 @@ func markCaches(system []claudeBlock, tools []claudeTool, msgs []claudeMessage) 
 // own API only with one it could have issued, so a foreign or unsigned one is
 // dropped. Empty messages go. It also reports a tool turn that lost every
 // thinking block, which Anthropic cannot accept with thinking on.
-func repairClaudeHistory(msgs []claudeMessage, official bool) ([]claudeMessage, bool) {
+func repairClaudeHistory(msgs []claudeMessage, c *translate.Ctx) ([]claudeMessage, bool) {
+	official := c.Official
 	var out []claudeMessage
 	lost := false
 	for _, m := range msgs {
@@ -586,7 +667,14 @@ func repairClaudeHistory(msgs []claudeMessage, official bool) ([]claudeMessage, 
 		dropped, kept := false, false
 		for _, b := range m.Content {
 			if b.Type == "thinking" {
-				if b.Signature == "" || strings.TrimSpace(b.Thinking) == "" || (official && !claudeSignature(b.Signature)) {
+				// Anthropic takes a block with no text when its signature is one it
+				// issued, so only its own API can vouch for a blank one.
+				blank := b.Thinking == nil || strings.TrimSpace(*b.Thinking) == ""
+				genuine := official && (claudeSignature(b.Signature) || c.Vouches(b.Signature))
+				if b.Signature == "" || (blank && !genuine) || (official && !genuine) {
+					if official && b.Signature != "" {
+						c.NoteDropped(b.Signature)
+					}
 					dropped = true
 					continue
 				}
@@ -663,7 +751,7 @@ func (ClaudeCodec) WriteResponse(r *translate.Response, c *translate.Ctx) ([]byt
 	// A Claude-wire upstream signs its reasoning; another wire's reasoning has no
 	// signature Anthropic signed, so a block built from it would be replayed by
 	// the client and dropped, and it names a model the client did not choose.
-	if r.Message.Reasoning != "" && c.TargetFormat == translate.FormatClaude {
+	if (r.Message.Reasoning != "" || r.Message.ReasoningSignature != "") && c.TargetFormat == translate.FormatClaude {
 		blocks = append(blocks, translate.Obj{"type": "thinking", "thinking": r.Message.Reasoning, "signature": r.Message.ReasoningSignature})
 	}
 	for _, p := range r.Message.Content {

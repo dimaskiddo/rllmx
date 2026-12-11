@@ -369,6 +369,7 @@ func (c *call) comboContext(ctx context.Context, dest destination, t routing.Tar
 		c.tctx.Calls = store
 	}
 	c.tctx.Thinking = c.resolveThinking(ctx, dest, t.Thinking, caps, c.tctx.Levels)
+	c.bindThinking(dest)
 	c.upStream = c.clientStream || dest.entry.ForceStream
 }
 

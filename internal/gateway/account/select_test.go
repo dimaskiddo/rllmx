@@ -842,3 +842,49 @@ func TestByLastUseOrdersByInstantNotBytes(t *testing.T) {
 		t.Fatalf("most recent first = %s, want late", got[0].ID)
 	}
 }
+
+func (r *rig) addOAuth(t *testing.T, provider, name string) repository.Connection {
+	t.Helper()
+	c, err := r.st.Connections().Create(context.Background(), repository.ConnInput{
+		Provider: provider, AuthType: "oauth", Name: name, Fields: map[string]string{"accessToken": `"t"`},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// A service that bills a key and has no login of its own (xAI speech) must never
+// be served by a login that happens to belong to the same provider.
+func TestAnAuthTypeRequestSkipsEveryOtherKindOfConnection(t *testing.T) {
+	r := newRig(t, `{}`)
+	login := r.addOAuth(t, "p", "login")
+	key := r.add(t, "p", "key", nil)
+	if got := r.pick(t, Request{Provider: "p"}); got.ID != login.ID {
+		t.Fatalf("without a restriction the first by priority serves: %s", got.Name)
+	}
+	if got := r.pick(t, Request{Provider: "p", AuthType: "apikey"}); got.ID != key.ID {
+		t.Fatalf("an apikey request was served by %s", got.Name)
+	}
+	if got := r.pick(t, Request{Provider: "p", AuthType: "oauth"}); got.ID != login.ID {
+		t.Fatalf("an oauth request was served by %s", got.Name)
+	}
+}
+
+func TestAnAuthTypeRequestWithOnlyOtherKindsFindsNoConnection(t *testing.T) {
+	r := newRig(t, `{}`)
+	r.addOAuth(t, "p", "login")
+	if _, err := r.sel.Select(context.Background(), Request{Provider: "p", AuthType: "apikey"}); !errors.Is(err, ErrNoConnections) {
+		t.Fatalf("err %v, want no connections: a login must not answer for a key", err)
+	}
+}
+
+func TestAnAuthTypeRequestAlsoRestrictsAPeek(t *testing.T) {
+	r := newRig(t, `{}`)
+	r.addOAuth(t, "p", "login")
+	key := r.add(t, "p", "key", nil)
+	sel, err := r.sel.Peek(context.Background(), Request{Provider: "p", AuthType: "apikey"})
+	if err != nil || sel.Conn.ID != key.ID {
+		t.Fatalf("%v %s", err, sel.Conn.Name)
+	}
+}

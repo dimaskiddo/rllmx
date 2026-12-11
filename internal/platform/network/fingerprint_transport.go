@@ -95,33 +95,50 @@ func newProfileTransport(o Options, guard *Guard, hello utls.ClientHelloID, head
 // dial opens the guarded socket and runs the browser handshake on it, returning
 // the connection with the protocol the server chose.
 func (p *profileTransport) dial(ctx context.Context, addr string) (net.Conn, string, error) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, p.handshake)
-	defer cancel()
-	raw, err := p.guard.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return nil, "", err
-	}
 	// No session cache on purpose: the Chrome preset carries no pre-shared-key
 	// extension, so a cached TLS 1.3 session could never be offered and every
 	// call would pay for a cache that resumes nothing. The presets that do carry
 	// one are older Chrome versions, which would change the fingerprint.
-	cfg := &utls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	if p.tls != nil {
-		cfg.RootCAs = p.tls.RootCAs
-		if p.tls.ServerName != "" {
-			cfg.ServerName = p.tls.ServerName
-		}
-	}
-	conn := utls.UClient(raw, cfg, p.hello)
-	if err := conn.HandshakeContext(ctx); err != nil {
-		_ = raw.Close()
+	conn, err := dialUTLS(ctx, p.guard, p.tls, p.hello, nil, p.handshake, addr)
+	if err != nil {
 		return nil, "", err
 	}
 	return conn, conn.ConnectionState().NegotiatedProtocol, nil
+}
+
+// dialUTLS opens a guarded socket and runs a uTLS handshake on it. A spec, when
+// given, is applied on top of HelloCustom; it is built per connection because uTLS
+// writes key shares into the extensions it is handed.
+func dialUTLS(ctx context.Context, guard *Guard, pin *tls.Config, hello utls.ClientHelloID, spec func() *utls.ClientHelloSpec, timeout time.Duration, addr string) (*utls.UConn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	raw, err := guard.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &utls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if pin != nil {
+		cfg.RootCAs = pin.RootCAs
+		if pin.ServerName != "" {
+			cfg.ServerName = pin.ServerName
+		}
+	}
+	conn := utls.UClient(raw, cfg, hello)
+	if spec != nil {
+		if err := conn.ApplyPreset(spec()); err != nil {
+			_ = raw.Close()
+			return nil, err
+		}
+	}
+	if err := conn.HandshakeContext(ctx); err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 func (p *profileTransport) dialHTTP2(ctx context.Context, _, addr string, _ *tls.Config) (net.Conn, error) {

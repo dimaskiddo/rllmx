@@ -191,23 +191,25 @@ func TestTheCapabilityLoaderRefusesBadTables(t *testing.T) {
 		over map[string]string
 		want string
 	}{
-		"unknown field":           {map[string]string{"cap": `{"models":{"m":{"vison":true}}}`}, "unknown field"},
-		"negative limit":          {map[string]string{"cap": `{"models":{"m":{"maxOutput":-1}}}`}, "negative"},
-		"inverted range":          {map[string]string{"cap": `{"models":{"m":{"thinkingMin":9,"thinkingMax":1}}}`}, "inverted"},
-		"empty pattern":           {map[string]string{"cap": `{"patterns":[{"pattern":"","set":{}}]}`}, "empty"},
-		"pattern set unknown key": {map[string]string{"cap": `{"patterns":[{"pattern":"a*","set":{"x":1}}]}`}, "unknown field"},
-		"thinking rule no levels": {map[string]string{"think": `{"base":["a"],"rules":[{"pattern":"a"}],"claudeSignature":"a","geminiSignature":"b","geminiCliSignature":"c","antigravitySignature":"d","vertexSignature":"e"}`}, "levels"},
-		"budget out of range":     {map[string]string{"think": `{"base":["a"],"budgets":{"x":-5},"claudeSignature":"a","geminiSignature":"b","geminiCliSignature":"c","antigravitySignature":"d","vertexSignature":"e"}`}, "range"},
-		"no placeholder":          {map[string]string{"think": `{"base":["a"],"claudeSignature":"","geminiSignature":"b"}`}, "signatures"},
-		"no google signature":     {map[string]string{"think": `{"base":["a"],"claudeSignature":"a","geminiSignature":"b","geminiCliSignature":"c","antigravitySignature":"","vertexSignature":"e"}`}, "Antigravity"},
-		"vision no patterns":      {map[string]string{"vision": `{"not":[],"name":["v"]}`}, "no patterns"},
-		"vision bad regexp":       {map[string]string{"vision": `{"not":["("],"name":["v"]}`}, "compile"},
-		"param rule does nothing": {map[string]string{"params": `{"rules":[{"pattern":"a*"}]}`}, "does nothing"},
-		"param negative cap":      {map[string]string{"params": `{"rules":[{"pattern":"a*","capOutput":-1}]}`}, "negative"},
-		"exclude without pattern": {map[string]string{"params": `{"rules":[{"exclude":"a*","drop":["x"]}]}`}, "exclusion"},
-		"credential-shaped field": {map[string]string{"params": `{"rules":[{"drop":["api_key"]}]}`}, "credential"},
-		"two values":              {map[string]string{"cap": `{}{}`}, "more than one"},
-		"not json":                {map[string]string{"params": `[`}, "valid JSON"},
+		"unknown field":             {map[string]string{"cap": `{"models":{"m":{"vison":true}}}`}, "unknown field"},
+		"negative limit":            {map[string]string{"cap": `{"models":{"m":{"maxOutput":-1}}}`}, "negative"},
+		"inverted range":            {map[string]string{"cap": `{"models":{"m":{"thinkingMin":9,"thinkingMax":1}}}`}, "inverted"},
+		"empty pattern":             {map[string]string{"cap": `{"patterns":[{"pattern":"","set":{}}]}`}, "empty"},
+		"pattern set unknown key":   {map[string]string{"cap": `{"patterns":[{"pattern":"a*","set":{"x":1}}]}`}, "unknown field"},
+		"thinking rule no levels":   {map[string]string{"think": `{"base":["a"],"rules":[{"pattern":"a"}],"claudeSignature":"a","geminiSignature":"b","geminiCliSignature":"c","antigravitySignature":"d","vertexSignature":"e"}`}, "levels"},
+		"budget out of range":       {map[string]string{"think": `{"base":["a"],"budgets":{"x":-5},"claudeSignature":"a","geminiSignature":"b","geminiCliSignature":"c","antigravitySignature":"d","vertexSignature":"e"}`}, "range"},
+		"no placeholder":            {map[string]string{"think": `{"base":["a"],"claudeSignature":"","geminiSignature":"b"}`}, "signatures"},
+		"no google signature":       {map[string]string{"think": `{"base":["a"],"claudeSignature":"a","geminiSignature":"b","geminiCliSignature":"c","antigravitySignature":"","vertexSignature":"e"}`}, "Antigravity"},
+		"vision no patterns":        {map[string]string{"vision": `{"not":[],"name":["v"]}`}, "no patterns"},
+		"vision bad regexp":         {map[string]string{"vision": `{"not":["("],"name":["v"]}`}, "compile"},
+		"param rule does nothing":   {map[string]string{"params": `{"rules":[{"pattern":"a*"}]}`}, "does nothing"},
+		"param negative cap":        {map[string]string{"params": `{"rules":[{"pattern":"a*","capOutput":-1}]}`}, "negative"},
+		"exclude without pattern":   {map[string]string{"params": `{"rules":[{"exclude":"a*","drop":["x"]}]}`}, "exclusion"},
+		"credential-shaped field":   {map[string]string{"params": `{"rules":[{"drop":["api_key"]}]}`}, "credential"},
+		"credential-shaped default": {map[string]string{"params": `{"rules":[{"defaults":{"api_key":"x"}}]}`}, "credential"},
+		"empty default path":        {map[string]string{"params": `{"rules":[{"defaults":{"":"x"}}]}`}, "credential"},
+		"two values":                {map[string]string{"cap": `{}{}`}, "more than one"},
+		"not json":                  {map[string]string{"params": `[`}, "valid JSON"},
 	}
 	for name, c := range cases {
 		err := build(c.over)
@@ -505,8 +507,8 @@ func TestTheCapabilitiesOfTheSyncAreResolved(t *testing.T) {
 		provider, model string
 		want            Capability
 	}{
-		"glm 5.4 keeps the 1M window and forced thinking": {"glm", "glm-5.4", Capability{Reasoning: true, ThinkingFormat: "zai", ThinkingEffortSupported: true, ThinkingCanOff: false, ContextWindow: 1000000, MaxOutput: 128000}},
-		"a hyphenated glm id reaches the same row":        {"glm", "glm-5-4", Capability{Reasoning: true, ThinkingFormat: "zai", ThinkingEffortSupported: true, ThinkingCanOff: false, ContextWindow: 1000000, MaxOutput: 128000}},
+		"glm 5.4 keeps the 1M window and forced thinking": {"glm", "glm-5.4", Capability{Vision: true, VideoInput: true, PDF: true, Reasoning: true, ThinkingFormat: "zai", ThinkingEffortSupported: true, ThinkingCanOff: false, ContextWindow: 1000000, MaxOutput: 128000}},
+		"a hyphenated glm id reaches the same row":        {"glm", "glm-5-4", Capability{Vision: true, VideoInput: true, PDF: true, Reasoning: true, ThinkingFormat: "zai", ThinkingEffortSupported: true, ThinkingCanOff: false, ContextWindow: 1000000, MaxOutput: 128000}},
 		"nvidia's miniMax m3.1 flash":                     {"nvidia", "minimaxai/minimax-m3.1-flash", Capability{Vision: true, Tools: true, Reasoning: true, ThinkingFormat: "openai", ThinkingCanOff: false, ContextWindow: 262144, MaxOutput: 131072}},
 		"kiro's auto is vision capable":                   {"kiro", "auto", Capability{Vision: true}},
 	} {
@@ -516,6 +518,9 @@ func TestTheCapabilitiesOfTheSyncAreResolved(t *testing.T) {
 		}
 		if tc.want.ThinkingFormat != "" && got.ThinkingCanOff != tc.want.ThinkingCanOff {
 			t.Errorf("%s: thinkingCanOff %v, want %v", name, got.ThinkingCanOff, tc.want.ThinkingCanOff)
+		}
+		if tc.want.VideoInput != got.VideoInput || tc.want.PDF != got.PDF {
+			t.Errorf("%s: video %v pdf %v, want video %v pdf %v", name, got.VideoInput, got.PDF, tc.want.VideoInput, tc.want.PDF)
 		}
 		if tc.want.Tools && !got.Tools {
 			t.Errorf("%s: tools off", name)
@@ -632,6 +637,22 @@ func TestModelNamesAddTheDottedGLMVersionInAnyCaseAndOnlyForGLM(t *testing.T) {
 		got := modelNames(model)
 		if !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", model, got, want)
+		}
+	}
+}
+
+func TestMistralFillsTheVibeCallSource(t *testing.T) {
+	c := caps(t)
+	var found bool
+	for _, r := range c.ParamRules("mistral", "mistral-large-latest") {
+		found = found || r.Defaults["metadata.call_source"] == "vibe_code"
+	}
+	if !found {
+		t.Error("a Mistral request does not carry the Vibe call source")
+	}
+	for _, r := range c.ParamRules("openai", "gpt-5") {
+		if len(r.Defaults) > 0 {
+			t.Error("another provider gets a default field")
 		}
 	}
 }

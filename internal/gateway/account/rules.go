@@ -52,6 +52,10 @@ var defaultRules = []Rule{
 	{Text: "rate limit", Backoff: true, Limit: true},
 	{Text: "too many requests", Backoff: true, Limit: true},
 	{Text: "quota exceeded", Backoff: true, Limit: true},
+	{Text: "exceeded your current quota", Backoff: true, Limit: true},
+	{Text: "rate_limit_exceeded", Backoff: true, Limit: true},
+	{Text: "tokens per minute", Backoff: true, Limit: true},
+	{Text: "requests per minute", Backoff: true, Limit: true},
 	{Text: "insufficient credit", Backoff: true},
 	{Text: "credit balance is too low", Backoff: true},
 	{Text: "capacity", Backoff: true, Limit: true},
@@ -149,7 +153,9 @@ func classify(rules []Rule, in Input) Decision {
 		return Decision{RequestScoped: true}
 	}
 
-	echoable := in.Status >= 400 && in.Status < 500 && in.Status != 401 && in.Status != 402 && in.Status != 403 && in.Status != 429
+	// A 413 is the one 4xx whose body is the provider's own words: Groq answers a
+	// per-minute token quota with it, and the text is about size, not the prompt.
+	echoable := in.Status >= 400 && in.Status < 500 && in.Status != 401 && in.Status != 402 && in.Status != 403 && in.Status != 413 && in.Status != 429
 	for _, r := range rules {
 		if r.Refuse || (r.Provider != "" && r.Provider != in.Provider) {
 			continue

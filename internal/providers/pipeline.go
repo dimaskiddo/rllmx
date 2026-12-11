@@ -106,6 +106,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		SkillSessions:  conversation.NewSkillSessions(nil),
 		Signatures:     signatureCache(app),
 		Replay:         signatureCache(app),
+		Thinking:       thinkingBudgets(),
 		Refresher:      h.Refresher,
 		Minter:         h.Minter,
 		Accounts:       h.Quota,
@@ -143,8 +144,10 @@ func upstreamClients(u *settings.Upstream) (client, freeLane *http.Client) {
 	return client, freeLane
 }
 
-// browserProfiles are the handshakes a provider's data may declare.
-var browserProfiles = []network.Profile{network.ProfileChromeAuto, network.ProfileEdgeAuto}
+// browserProfiles are the handshakes a provider's data may declare. Claude Code's
+// own is among them but is a transport of its own: it writes the request head
+// itself, because the handshake alone does not fix the header order.
+var browserProfiles = []network.Profile{network.ProfileChromeAuto, network.ProfileEdgeAuto, network.ProfileClaudeCode}
 
 // browserClients builds, for each browser profile, the client a declaring lane
 // goes through and the one its replay uses. The operator's switch turns every
@@ -289,6 +292,16 @@ func signatureCache(app *App) pipeline.Loader {
 		return c
 	}
 	return nil
+}
+
+// thinkingBudgets bound the signed thinking blocks kept in memory: the turns
+// that wait for their tool results, and the signatures the upstream issued. The
+// group never reaches a shared store, so the process always applies them.
+func thinkingBudgets() pipeline.ThinkingBudgets {
+	return pipeline.ThinkingBudgets{
+		Turns:  &cache.Budget{MaxEntries: 1000, MaxBytes: 64 << 20},
+		Issued: &cache.Budget{MaxEntries: 50_000, MaxBytes: 64 << 20},
+	}
 }
 
 // responseCache wires the opt-in answer cache. The in-process store is bounded

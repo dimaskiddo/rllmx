@@ -394,7 +394,7 @@ func TestTheLoaderReadsOnlyTheClosedSetOfTLSProfiles(t *testing.T) {
 	file := func(profile string) fstest.MapFS {
 		return fstest.MapFS{"data/a.json": mapFile(`{"id":"a","category":"apikey","tlsProfile":"` + profile + `","transport":{"baseUrl":"https://x.example/v1/chat/completions"},"models":[]}`)}
 	}
-	for _, ok := range []string{"chrome_auto", "edge_auto", "none"} {
+	for _, ok := range []string{"chrome_auto", "edge_auto", "claude_code", "none"} {
 		reg, err := Load(file(ok), "data")
 		if err != nil {
 			t.Errorf("%s: %v", ok, err)
@@ -425,8 +425,67 @@ func TestTheBuiltInWebLanesDeclareABrowserProfile(t *testing.T) {
 		if _, ok := network.ParseProfile(e.TLSProfile); !ok {
 			t.Errorf("%s declares %q", e.ID, e.TLSProfile)
 		}
-		if e.TLSProfile != "" && e.Category != "webCookie" {
+		// The Claude Code profile is the one that is not a browser's: it is the
+		// handshake of Anthropic's own client, declared by Claude's own login.
+		if e.TLSProfile != "" && e.TLSProfile != "claude_code" && e.Category != "webCookie" {
 			t.Errorf("%s is not a web-session provider and declares a browser profile", e.ID)
+		}
+	}
+}
+
+func TestTheProvidersThatStreamTheReasoningAliasLiftIt(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"opencode", "opendesign-go", "sensenova", "sensenova-intl"} {
+		if e, ok := reg.ByID(id); !ok || !e.Transport.Quirks.ReasoningAliasFields {
+			t.Errorf("%s does not lift delta.reasoning", id)
+		}
+	}
+}
+
+func TestOnlyClaudesOwnLoginDeclaresTheClaudeCodeProfile(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := reg.ByID("claude"); !ok || e.TLSProfile != "claude_code" {
+		t.Errorf("claude declares %q, want claude_code", e.TLSProfile)
+	}
+	for _, e := range reg.All() {
+		if e.ID != "claude" && e.TLSProfile == "claude_code" {
+			t.Errorf("%s declares the Claude Code profile", e.ID)
+		}
+	}
+}
+
+func TestAKeyOnlyMediaServiceMustUseAnAPIKey(t *testing.T) {
+	file := func(auth string) fstest.MapFS {
+		return fstest.MapFS{"data/a.json": mapFile(`{"id":"a","category":"apikey","transport":{"baseUrl":"https://x.example/v1"},"models":[],` +
+			`"media":{"serviceKinds":["tts"],"ttsConfig":{"baseUrl":"https://x.example/tts","authType":"` + auth + `","keyOnly":true}}}`)}
+	}
+	if _, err := Load(file("apikey"), "data"); err != nil {
+		t.Fatalf("an api key service was refused: %v", err)
+	}
+	for _, auth := range []string{"oauth", "cookie", "none", ""} {
+		if _, err := Load(file(auth), "data"); err == nil || !strings.Contains(err.Error(), "api key") {
+			t.Errorf("%q: a key-only service on another credential was accepted: %v", auth, err)
+		}
+	}
+}
+
+func TestARequestStatusMustBeAnErrorStatus(t *testing.T) {
+	file := func(statuses string) fstest.MapFS {
+		return fstest.MapFS{"data/a.json": mapFile(`{"id":"a","category":"apikey","transport":{"baseUrl":"https://x.example/v1"},"models":[],` +
+			`"media":{"serviceKinds":["stt"],"sttConfig":{"baseUrl":"https://x.example/s","authType":"apikey","requestStatuses":` + statuses + `}}}`)}
+	}
+	if _, err := Load(file(`[400,413,504]`), "data"); err != nil {
+		t.Fatalf("error statuses were refused: %v", err)
+	}
+	for _, bad := range []string{`[200]`, `[399]`, `[600]`, `[0]`, `[-1]`} {
+		if _, err := Load(file(bad), "data"); err == nil || !strings.Contains(err.Error(), "request status") {
+			t.Errorf("%s: %v", bad, err)
 		}
 	}
 }

@@ -7,8 +7,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -162,7 +165,12 @@ type Form struct {
 	Audio       []byte
 	Filename    string
 	ContentType string
-	Fields      map[string]string
+	// Fields holds the last value of each field, which is all a provider that
+	// reads a field once looks at.
+	Fields map[string]string
+	// Repeated holds every value of each field in the order it came, for a
+	// provider that takes a field more than once.
+	Repeated map[string][]string
 }
 
 // Output is the answer, already in the client's shape.
@@ -232,9 +240,35 @@ func (p *Pipeline) Images(ctx context.Context, in Input) Output {
 		return out
 	}
 	if bytes, header, ok := p.binary(ctx, out.Body); ok {
+		maps.Copy(header, usageHeaders(out.Body))
 		return Output{Status: out.Status, Header: header, Body: bytes}
 	}
 	return out
+}
+
+// usageHeaders are the token counts of a JSON image answer, as headers, for a
+// client that asked for the bytes and so never sees the body they were in. Nothing
+// is written when the answer reported no counts, or counts that are not whole
+// numbers: a header is read as a fact.
+func usageHeaders(body []byte) map[string]string {
+	u := gjson.GetBytes(body, "usage")
+	in, out, _, _, ok := media.TokenCounts(u)
+	if !ok {
+		return nil
+	}
+	total, _, given := media.WholeCount(u, "total_tokens")
+	if !given {
+		total = in + out
+		// A sum that wrapped is no count at all.
+		if total < in {
+			return nil
+		}
+	}
+	return map[string]string{
+		"X-Usage-Prompt-Tokens":     strconv.FormatInt(in, 10),
+		"X-Usage-Completion-Tokens": strconv.FormatInt(out, 10),
+		"X-Usage-Total-Tokens":      strconv.FormatInt(total, 10),
+	}
 }
 
 // parsed is one request's model and payload, whichever route it came from.
@@ -288,7 +322,7 @@ func (p *Pipeline) run(ctx context.Context, kind string, in Input, req parsed) O
 		return bad(http.StatusForbidden, failure.NotAllowed(model))
 	}
 	if out, ok := p.budget(ctx, in.Caller, row); !ok {
-		p.nameIntendedAccount(ctx, ref.Provider, ref.Model, model, in.ConnectionID, row)
+		p.nameIntendedAccount(ctx, ref.Provider, ref.Model, model, in.ConnectionID, keyAuth(entry.Media.Config(kind)), row)
 		return out
 	}
 	cfg := entry.Media.Config(kind)
@@ -298,14 +332,38 @@ func (p *Pipeline) run(ctx context.Context, kind string, in Input, req parsed) O
 	return p.serve(ctx, kind, in, ref, entry, cfg, req, ref.Model, row)
 }
 
+// adapterModel is the name an adapter parses. A speech name is read as a model and
+// a voice ("tts-1/nova"), so what routed the request must not be part of it: the
+// client's "openai/tts-1/nova" would otherwise reach the upstream as the model
+// "openai". The name is cut at the resolved model, keeping the voice after it.
+// Every other service reads the name the client sent.
+func adapterModel(kind, asked, resolved string) string {
+	if kind != upstream.KindTTS || resolved == "" {
+		return asked
+	}
+	if i := strings.Index(asked, resolved); i >= 0 {
+		return asked[i:]
+	}
+	return resolved
+}
+
+// keyAuth is the connection kind a service takes: only an API key when it bills
+// one, any kind otherwise.
+func keyAuth(cfg *upstream.MediaConfig) string {
+	if cfg != nil && cfg.KeyOnly {
+		return "apikey"
+	}
+	return ""
+}
+
 // nameIntendedAccount names the account a refused request would have reached,
 // so its row is not a row of dashes. The pick records nothing: no use happened.
-func (p *Pipeline) nameIntendedAccount(ctx context.Context, provider, lockModel, model, prefer string, row *analytics.Record) {
+func (p *Pipeline) nameIntendedAccount(ctx context.Context, provider, lockModel, model, prefer, authType string, row *analytics.Record) {
 	if p.d.Selector == nil {
 		return
 	}
 	found, err := p.d.Selector.Peek(ctx, account.Request{
-		Provider: provider, Model: lockModel, RequestedModel: model, Prefer: prefer,
+		Provider: provider, Model: lockModel, RequestedModel: model, Prefer: prefer, AuthType: authType,
 	})
 	if err != nil {
 		return
@@ -404,7 +462,7 @@ func (p *Pipeline) serve(ctx context.Context, kind string, in Input, ref upstrea
 			owner.Provider = conn.Provider
 		}
 		call := media.Request{
-			Kind: kind, Provider: ref.Provider, Model: req.model, WireModel: p.wireModel(entry, cfg, ref.Model),
+			Kind: kind, Provider: ref.Provider, Model: adapterModel(kind, req.model, ref.Model), ModelID: ref.Model, WireModel: p.wireModel(entry, cfg, ref.Model),
 			Entry: entry, Config: cfg, Body: req.body, Upload: req.upload, ModelTransport: req.modelTransport,
 			Action: req.action, ContentType: in.ContentType, IdempotencyKey: in.IdempotencyKey,
 			Agents: p.d.Agents,
@@ -465,6 +523,7 @@ func (p *Pipeline) selectAccount(ctx context.Context, kind string, entry upstrea
 		return repository.Connection{}, failureOutput(http.StatusNotFound, "No credentials for provider: "+ref.Provider), false
 	}
 	req := account.Request{Provider: ref.Provider, Model: lockModel, RequestedModel: model, Exclude: exclude, Prefer: prefer}
+	req.AuthType = keyAuth(cfg)
 	sel, err := p.d.Selector.Select(ctx, req)
 	if err != nil && errors.Is(err, account.ErrNoConnections) && entry.Media != nil && entry.Media.CredentialFallback != "" && p.d.Registry != nil {
 		if id, ok := p.d.Registry.Resolve(entry.Media.CredentialFallback); ok {
@@ -635,7 +694,9 @@ func (p *Pipeline) try(ctx context.Context, kind string, adapter media.Handler, 
 		}
 		var pe *media.ProviderError
 		if errors.As(err, &pe) {
-			return p.accountFailed(ctx, conn, ref, lockModel, pe.Status, row, nil, pe.Text, noReport)
+			// A status the service names as the request's own is the client's to
+			// read: nothing is locked and no other account is tried.
+			return p.accountFailed(ctx, conn, ref, lockModel, pe.Status, row, nil, pe.Text, noReport || (cfg != nil && slices.Contains(cfg.RequestStatuses, pe.Status)))
 		}
 		if ctx.Err() != nil {
 			return stopped(ctx, row), true

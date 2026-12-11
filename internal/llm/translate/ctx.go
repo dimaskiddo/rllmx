@@ -1,6 +1,10 @@
 package translate
 
-import "github.com/dimaskiddo/rllmx/internal/llm/upstream"
+import (
+	"strings"
+
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+)
 
 // ReplayStore keeps the opening user turn of a conversation, so a later turn
 // can send it back exactly as the first one did. Implementations scope entries
@@ -47,6 +51,27 @@ type Ctx struct {
 	CustomTools map[string]bool
 	// Calls restores signatures a client dropped. May be nil.
 	Calls signatureStore
+	// Signed restores signed thinking blocks a client could not replay and
+	// vouches for signatures the upstream issued. May be nil.
+	Signed ThinkingStore
+	// Connection is the account the request is written for. Anthropic binds a
+	// signed block to the account that was issued it, so a restored block is
+	// offered only back to that one. Empty before an account is chosen.
+	Connection string
+	// Restored is set by a writer that put stored thinking blocks back, so the
+	// pipeline can take them out again if the upstream refuses them.
+	Restored []string
+	// OnThinking, when set, receives each signed thinking block of an answer as
+	// it closes. A Claude-wire reader is the only caller.
+	OnThinking func(ThinkingBlock)
+	// OnToolUse receives the id of each tool call of an answer, in order and after
+	// the thinking blocks that preceded it. A Claude-wire reader is the only
+	// caller.
+	OnToolUse func(id string)
+	// Warn is told the first four characters of a signature that was dropped
+	// because neither the router nor the upstream vouches for it, so a new
+	// signature format is noticed. The pipeline keeps it once per prefix.
+	Warn func(prefix string)
 	// BudgetOf maps a thinking level to its token budget. May be nil.
 	BudgetOf func(level string) int
 	// ToolName gives a tool name the upstream returned back to the client. It is
@@ -69,6 +94,50 @@ type Ctx struct {
 	// Replay keeps a conversation's opening turn, for an upstream that caches a
 	// prompt from it. May be nil.
 	Replay ReplayStore
+}
+
+// Vouches reports a signature the upstream issued, which the router keeps
+// whatever its format.
+func (c *Ctx) Vouches(signature string) bool {
+	return c != nil && c.Signed != nil && c.Signed.Known(signature)
+}
+
+// NoteDropped tells the warning hook the first four characters of a signature
+// that was dropped. It never passes more, and a signature shorter than that only
+// as it is.
+func (c *Ctx) NoteDropped(signature string) {
+	if c == nil || c.Warn == nil {
+		return
+	}
+	sig := SignatureBody(signature)
+	c.Warn(sig[:min(4, len(sig))])
+}
+
+// SignatureBody is a signature without the cache prefix a client may put before a
+// '#', and without the space around it.
+func SignatureBody(signature string) string {
+	sig := strings.TrimSpace(signature)
+	if i := strings.IndexByte(sig, '#'); i >= 0 {
+		sig = strings.TrimSpace(sig[i+1:])
+	}
+	return sig
+}
+
+// TapThinking hands a signed thinking block to the tap, when one is set. A block
+// with nothing to replay (no signature and no data) is never handed over.
+func (c *Ctx) TapThinking(b ThinkingBlock) {
+	if c == nil || c.OnThinking == nil || (b.Signature == "" && b.Data == "") {
+		return
+	}
+	c.OnThinking(b)
+}
+
+// ToolUse tells the tap the id of a tool call the answer made, when one is set.
+func (c *Ctx) ToolUse(id string) {
+	if c == nil || c.OnToolUse == nil {
+		return
+	}
+	c.OnToolUse(id)
 }
 
 // RestoreTool gives an upstream tool name back to the client.

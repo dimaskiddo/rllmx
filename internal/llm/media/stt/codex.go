@@ -87,37 +87,45 @@ func (c *Codex) Parse(context.Context, media.Request, media.Client, int, http.He
 // wav24kMono reports a RIFF/WAVE file that is 16-bit PCM, one channel, 24 kHz,
 // and at most 120 seconds.
 func wav24kMono(b []byte) bool {
+	_, ok := wavPCM(b, 24000)
+	return ok
+}
+
+// wavPCM returns the samples of a RIFF/WAVE file that is 16-bit PCM, one channel,
+// at the given rate and at most 120 seconds, and false for anything else: a
+// provider that takes raw audio only has no container to decode here.
+func wavPCM(b []byte, rate int) ([]byte, bool) {
 	if len(b) < 44 || string(b[0:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
-		return false
+		return nil, false
 	}
-	var channels, rate, bits int
+	var gotChannels, gotRate, bits int
 	for off := 12; off+8 <= len(b); {
 		id := string(b[off : off+4])
 		size := int(binary.LittleEndian.Uint32(b[off+4 : off+8]))
 		body := off + 8
 		if size < 0 || body+size > len(b) {
-			return false
+			return nil, false
 		}
 		switch id {
 		case "fmt ":
 			if size < 16 {
-				return false
+				return nil, false
 			}
 			format := binary.LittleEndian.Uint16(b[body : body+2])
-			channels = int(binary.LittleEndian.Uint16(b[body+2 : body+4]))
-			rate = int(binary.LittleEndian.Uint32(b[body+4 : body+8]))
+			gotChannels = int(binary.LittleEndian.Uint16(b[body+2 : body+4]))
+			gotRate = int(binary.LittleEndian.Uint32(b[body+4 : body+8]))
 			bits = int(binary.LittleEndian.Uint16(b[body+14 : body+16]))
 			if format != 1 {
-				return false
+				return nil, false
 			}
 		case "data":
-			if channels != 1 || rate != 24000 || bits != 16 {
-				return false
+			if gotChannels != 1 || gotRate != rate || bits != 16 || size > 120*rate*2 {
+				return nil, false
 			}
-			return size <= 120*24000*2
+			return b[body : body+size], true
 		}
 		off = body + size
 		off += off % 2
 	}
-	return false
+	return nil, false
 }

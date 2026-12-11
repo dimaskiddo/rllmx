@@ -137,6 +137,7 @@ func readClaudeMessage(m gjson.Result) []translate.Message {
 	var calls []translate.ToolCall
 	var results []translate.Message
 	var reasoning, reasoningSig string
+	signed := 0
 	for _, b := range content.Array() {
 		switch b.Get("type").String() {
 		case "text":
@@ -156,7 +157,7 @@ func readClaudeMessage(m gjson.Result) []translate.Message {
 		case "thinking":
 			reasoning += b.Get("thinking").String()
 			if s := b.Get("signature").String(); s != "" {
-				reasoningSig = s
+				reasoningSig, signed = fuse(s, signed)
 			}
 		case "tool_use":
 			args := b.Get("input").Raw
@@ -268,6 +269,7 @@ func (ClaudeCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 	g := gjson.ParseBytes(body)
 	resp := &translate.Response{ID: g.Get("id").String(), Model: g.Get("model").String()}
 	msg := translate.Message{Role: translate.RoleAssistant}
+	signed := 0
 	for _, b := range g.Get("content").Array() {
 		switch b.Get("type").String() {
 		case "text":
@@ -275,14 +277,18 @@ func (ClaudeCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 		case "thinking":
 			msg.Reasoning += b.Get("thinking").String()
 			if s := b.Get("signature").String(); s != "" {
-				msg.ReasoningSignature = s
+				msg.ReasoningSignature, signed = fuse(s, signed)
+				c.TapThinking(translate.ThinkingBlock{Type: "thinking", Text: b.Get("thinking").String(), Signature: s})
 			}
+		case "redacted_thinking":
+			c.TapThinking(translate.ThinkingBlock{Type: "redacted_thinking", Data: b.Get("data").String()})
 		case "tool_use":
 			args := b.Get("input").Raw
 			if args == "" {
 				args = "{}"
 			}
 			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: b.Get("id").String(), Name: c.RestoreTool(b.Get("name").String()), Arguments: args})
+			c.ToolUse(b.Get("id").String())
 		}
 	}
 	resp.Message = msg
@@ -290,4 +296,16 @@ func (ClaudeCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 	resp.Usage = translate.ReadClaudeUsage(g.Get("usage"))
 	resp.Extra = translate.ExtraOf(body, translate.Set("id", "type", "role", "model", "content", "stop_reason", "stop_sequence", "usage"))
 	return resp, nil
+}
+
+// fuse counts one more signed thinking block of a hub message and returns the
+// signature the message keeps. The hub keeps a single reasoning text, so two signed blocks
+// become one text that no signature covers: Anthropic checks a signature over the
+// block it signed, and the fused block would be refused. With a second signature
+// the message keeps none, and the writer then leaves the reasoning out.
+func fuse(next string, signed int) (string, int) {
+	if signed++; signed > 1 {
+		return "", signed
+	}
+	return next, signed
 }

@@ -125,6 +125,9 @@
       "drop": [
         "client_metadata"
       ],
+      "defaults": {
+        "metadata.call_source": "vibe_code"
+      },
       "dropMessageFields": [
         "reasoning_content",
         "reasoning",

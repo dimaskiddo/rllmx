@@ -156,13 +156,37 @@ func (Images) Parse(_ context.Context, _ media.Request, _ media.Client, status i
 		return media.Response{}, &media.ProviderError{Status: http.StatusBadGateway, Text: "the provider answered no image"}
 	}
 	payload := map[string]any{"created": gjson.GetBytes(body, "created").Int(), "data": out}
-	raw, _ := codec.Marshal(payload)
-	u := media.Usage{}
-	in, o := gjson.GetBytes(body, "usage.input_tokens"), gjson.GetBytes(body, "usage.output_tokens")
-	if in.Type == gjson.Number && o.Type == gjson.Number {
-		u = media.Usage{Prompt: in.Int(), Completion: o.Int(), Known: true}
+	u, reported := imageUsage(gjson.GetBytes(body, "usage"))
+	if u.Known {
+		payload["usage"] = reported
 	}
+	raw, _ := codec.Marshal(payload)
 	return media.Response{Status: http.StatusOK, Header: map[string]string{"Content-Type": "application/json"}, Body: raw, Usage: u}, nil
+}
+
+// imageUsage reads the counts the provider reported: the input and output tokens
+// (under either spelling) as non-negative integers, or nothing at all, so the row
+// never records a count the provider did not give. The second value is what the
+// client receives: the counters only, under the names the provider used, so no
+// other field of the provider's object rides along.
+func imageUsage(u gjson.Result) (media.Usage, map[string]any) {
+	in, out, inKey, outKey, ok := media.TokenCounts(u)
+	if !ok {
+		return media.Usage{}, nil
+	}
+	reported := map[string]any{inKey: in, outKey: out}
+	if total, _, ok := media.WholeCount(u, "total_tokens"); ok {
+		reported["total_tokens"] = total
+	}
+	for _, detail := range []struct{ object, field string }{
+		{"input_tokens_details", "cached_tokens"}, {"prompt_tokens_details", "cached_tokens"},
+		{"output_tokens_details", "reasoning_tokens"}, {"completion_tokens_details", "reasoning_tokens"},
+	} {
+		if n, _, ok := media.WholeCount(u.Get(detail.object), detail.field); ok {
+			reported[detail.object] = map[string]any{detail.field: n}
+		}
+	}
+	return media.Usage{Prompt: in, Completion: out, Known: true}, reported
 }
 
 // planType reads the ChatGPT plan from the token's own claims, then the stored

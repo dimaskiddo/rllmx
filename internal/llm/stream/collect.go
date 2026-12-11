@@ -89,9 +89,11 @@ func collectUpTo(ctx context.Context, body io.ReadCloser, src Source, format str
 type collector struct {
 	out                        Collected
 	text, reasoning, signature strings.Builder
-	calls                      map[int]*callBuf
-	total, limit               int
-	track                      *Tracker
+	// fused is set once a second signed thinking block arrived.
+	fused        bool
+	calls        map[int]*callBuf
+	total, limit int
+	track        *Tracker
 }
 
 func (k *collector) absorb(ch translate.Chunk) error {
@@ -121,7 +123,14 @@ func (k *collector) absorb(ch translate.Chunk) error {
 	k.text.WriteString(ch.Text)
 	k.reasoning.WriteString(ch.Reasoning)
 	k.track.AddText(len(ch.Text) + len(ch.Reasoning))
-	k.signature.WriteString(ch.Signature)
+	if ch.AnotherSignedBlock {
+		// Two signed blocks fold into one text, which neither signature covers.
+		k.signature.Reset()
+		k.fused = true
+	}
+	if !k.fused {
+		k.signature.WriteString(ch.Signature)
+	}
 	resp.Message.Content = append(resp.Message.Content, ch.Images...)
 	for _, d := range ch.ToolCalls {
 		cb := k.calls[d.Index]

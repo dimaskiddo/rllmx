@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -124,5 +125,67 @@ func TestATextMessageIsExchanged(t *testing.T) {
 func TestAnAddressThatIsNotAWebSocketIsRefused(t *testing.T) {
 	if _, err := Dial(context.Background(), "https://example.com/x", nil, Options{}); err == nil {
 		t.Fatal("accepted")
+	}
+}
+
+// closeServer answers one text with a close frame carrying the given payload.
+func closeServer(t *testing.T, payload []byte) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("Sec-WebSocket-Key")
+		sum := sha1.Sum([]byte(key + acceptGUID))
+		conn, brw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = brw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
+			base64.StdEncoding.EncodeToString(sum[:]) + "\r\n\r\n")
+		_ = brw.Flush()
+		_, _, _, _ = readClientFrame(bufio.NewReader(conn))
+		writeServerFrame(conn, 0x8, payload)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func readCloseOf(t *testing.T, payload []byte) error {
+	t.Helper()
+	srv := closeServer(t, payload)
+	opts := Options{Dial: (&net.Dialer{}).DialContext, Timeout: time.Second}
+	conn, err := Dial(context.Background(), "ws://"+strings.TrimPrefix(srv.URL, "http://")+"/", nil, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.WriteText([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.ReadText()
+	return err
+}
+
+// A close frame is still ErrClosed to every caller that matches it, and now says
+// why: the code the peer wrote.
+func TestACloseFrameKeepsItsCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		payload []byte
+		code    int
+	}{
+		"normal":        {[]byte{0x03, 0xe8}, 1000},
+		"with a reason": {append([]byte{0x03, 0xf3}, "going away"...), 1011},
+		"no payload":    {nil, 1005},
+		"one byte":      {[]byte{0x03}, 1005},
+	} {
+		err := readCloseOf(t, tc.payload)
+		if !errors.Is(err, ErrClosed) {
+			t.Fatalf("%s: %v does not match ErrClosed", name, err)
+		}
+		if got := CloseCode(err); got != tc.code {
+			t.Errorf("%s: code %d, want %d", name, got, tc.code)
+		}
+	}
+	if CloseCode(errors.New("other")) != 0 || CloseCode(nil) != 0 {
+		t.Error("an error that is not a close reported a code")
 	}
 }

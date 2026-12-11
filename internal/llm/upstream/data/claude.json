@@ -1,6 +1,7 @@
 {
   "id": "claude",
   "userAgent": "claude-cli/2.1.337 (external, cli)",
+  "tlsProfile": "claude_code",
   "alias": "cc",
   "category": "oauth",
   "display": { "name": "Claude Code" },

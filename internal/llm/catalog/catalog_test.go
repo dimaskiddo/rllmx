@@ -236,6 +236,45 @@ func TestTheKiroModelListPresentsTheIDEIdentity(t *testing.T) {
 	}
 }
 
+// An API-key or external-IdP account is read the way the executor sends it: the
+// key is account-bound with no profile, so a profile in the query makes the
+// service answer "Invalid profileArn".
+func TestTheKiroModelListNamesTheTokenTypeOfTheSignIn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		psd, tokenType string
+		profile        bool
+	}{
+		"api key":      {`{"authMethod":"api_key","profileArn":"arn:aws:x/y"}`, "API_KEY", false},
+		"external idp": {`{"authMethod":"external_idp","profileArn":"arn:aws:x/y"}`, "EXTERNAL_IDP", true},
+		"builder id":   {`{"authMethod":"builder-id","profileArn":"arn:aws:x/y"}`, "", true},
+		"no method":    {`{"profileArn":"arn:aws:x/y"}`, "", true},
+	} {
+		var gotType, gotQuery string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotType, gotQuery = r.Header.Get("TokenType"), r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`))
+		}))
+		s := store.Migrated(t)
+		c, err := s.Connections().Create(context.Background(), repository.ConnInput{
+			Provider: "kiro", AuthType: "oauth", Name: "k", Fields: map[string]string{"accessToken": `"tok"`}, PSD: tc.psd,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := upstream.Entry{ID: "kiro", Transport: upstream.Transport{BaseURL: srv.URL}}
+		if _, err := kiroFetcher(e, srv.Client())(context.Background(), c); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		srv.Close()
+		if gotType != tc.tokenType {
+			t.Errorf("%s: TokenType %q, want %q", name, gotType, tc.tokenType)
+		}
+		if has := strings.Contains(gotQuery, "profileArn="); has != tc.profile {
+			t.Errorf("%s: query %q, profile sent %v, want %v", name, gotQuery, has, tc.profile)
+		}
+	}
+}
+
 // Live answers the provider's own list and false when it has no fetcher.
 func TestLiveReadsTheProvidersOwnList(t *testing.T) {
 	g := &Guard{Fetchers: map[string]Fetcher{

@@ -25,11 +25,26 @@ type claudeReader struct {
 	args   map[int]bool
 	nTools int
 	finish bool
+	// signed counts the thinking blocks that closed with a signature; sealed
+	// marks the block indexes already counted.
+	signed int
+	sealed map[int]bool
+	// open holds the signed block being read at each index, for the tap.
+	open map[int]*openBlock
+}
+
+// openBlock is a block the tap is reading. Its text and signature arrive in many
+// small pieces, so they are joined once, when the block closes.
+type openBlock struct {
+	kind string
+	data string
+	text strings.Builder
+	sig  strings.Builder
 }
 
 // NewStreamReader returns the reader for Messages API streams.
 func (ClaudeCodec) NewStreamReader(c *translate.Ctx) translate.StreamReader {
-	return &claudeReader{c: c, kind: map[int]string{}, tool: map[int]int{}, args: map[int]bool{}}
+	return &claudeReader{c: c, kind: map[int]string{}, tool: map[int]int{}, args: map[int]bool{}, sealed: map[int]bool{}, open: map[int]*openBlock{}}
 }
 
 func (r *claudeReader) Flush() []translate.Chunk { return nil }
@@ -66,11 +81,22 @@ func (r *claudeReader) Read(event string, data []byte) []translate.Chunk {
 			}
 		case "thinking":
 			r.kind[idx] = "thinking"
+			if r.c.OnThinking != nil {
+				blk := &openBlock{kind: "thinking"}
+				blk.text.WriteString(b.Get("thinking").String())
+				r.open[idx] = blk
+			}
 			if t := b.Get("thinking").String(); t != "" {
 				return []translate.Chunk{{Reasoning: t}}
 			}
+		case "redacted_thinking":
+			r.kind[idx] = "skip"
+			if r.c.OnThinking != nil {
+				r.open[idx] = &openBlock{kind: "redacted_thinking", data: b.Get("data").String()}
+			}
 		case "tool_use":
 			r.kind[idx] = "tool"
+			r.c.ToolUse(b.Get("id").String())
 			n := r.nTools
 			r.nTools++
 			r.tool[idx] = n
@@ -86,12 +112,25 @@ func (r *claudeReader) Read(event string, data []byte) []translate.Chunk {
 				return []translate.Chunk{{Text: d.Get("text").String()}}
 			}
 		case "thinking_delta":
-			if d.Get("thinking").String() != "" {
-				return []translate.Chunk{{Reasoning: d.Get("thinking").String()}}
+			if piece := d.Get("thinking").String(); piece != "" {
+				if blk := r.open[idx]; blk != nil {
+					blk.text.WriteString(piece)
+				}
+				return []translate.Chunk{{Reasoning: piece}}
 			}
 		case "signature_delta":
-			if d.Get("signature").String() != "" {
-				return []translate.Chunk{{Signature: d.Get("signature").String()}}
+			if sig := d.Get("signature").String(); sig != "" {
+				if blk := r.open[idx]; blk != nil {
+					blk.sig.WriteString(sig)
+				}
+				// A signature may arrive in pieces; only the first piece of a
+				// block opens the next signed block.
+				first := !r.sealed[idx]
+				r.sealed[idx] = true
+				if first {
+					r.signed++
+				}
+				return []translate.Chunk{{Signature: sig, AnotherSignedBlock: first && r.signed > 1}}
 			}
 		case "input_json_delta":
 			n, ok := r.tool[idx]
@@ -101,6 +140,10 @@ func (r *claudeReader) Read(event string, data []byte) []translate.Chunk {
 			}
 		}
 	case "content_block_stop":
+		if blk := r.open[idx]; blk != nil {
+			r.c.TapThinking(translate.ThinkingBlock{Type: blk.kind, Text: blk.text.String(), Signature: blk.sig.String(), Data: blk.data})
+			delete(r.open, idx)
+		}
 		// A tool call that closes with no argument delta takes none: the empty
 		// object is what it means, and an OpenAI client refuses an empty string.
 		if n, ok := r.tool[idx]; ok && r.kind[idx] == "tool" && !r.args[idx] {
@@ -215,6 +258,11 @@ func (w *claudeWriter) Write(c translate.Chunk) []translate.Frame {
 	}
 	if w.reasoning && (c.Reasoning != "" || c.Signature != "") {
 		out = w.stop(&w.text, out)
+		// A signature covers the block it sealed, so the first piece of a second
+		// signed block opens a block of its own.
+		if c.AnotherSignedBlock {
+			out = w.stop(&w.thinking, out)
+		}
 		if w.thinking < 0 {
 			w.thinking = w.next
 			w.next++

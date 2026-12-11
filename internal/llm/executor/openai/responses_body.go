@@ -133,13 +133,14 @@ func fixToolChoice(body []byte, names map[string]bool) []byte {
 // even number means the backslash is itself escaped and the "p" is literal.
 var unicodeProperty = regexp.MustCompile(`(^|[^\\])(\\\\)*\\[pP]\{`)
 
-// stripUnicodePatterns removes every "pattern" constraint that holds a Unicode
-// property escape, at any depth. The Codex backend validates schemas with an
-// engine that has none, and answers 400 for the whole request. Keys under
-// "properties" are property names, never keywords. A schema with nothing to
-// remove comes back byte for byte.
+// stripUnicodePatterns removes what the Codex backend's schema validator refuses,
+// at any depth: a "pattern" that holds a Unicode property escape (its engine has
+// none) and every "uniqueItems". Either answers 400 for the whole request. The
+// keys under "properties", "$defs" and "definitions" are names, never keywords,
+// and a "default" or "enum" is literal data, so none of them is read as schema.
+// A schema with nothing to remove comes back byte for byte.
 func stripUnicodePatterns(schema string) string {
-	if !strings.Contains(schema, `\\`) && !strings.Contains(schema, "pattern") {
+	if !strings.Contains(schema, `\\`) && !strings.Contains(schema, "pattern") && !strings.Contains(schema, "uniqueItems") {
 		return schema
 	}
 	out, changed := stripNode(gjson.Parse(schema))
@@ -147,6 +148,11 @@ func stripUnicodePatterns(schema string) string {
 		return schema
 	}
 	return out
+}
+
+// schemaMap reports a keyword whose value maps a name to a schema.
+func schemaMap(key string) bool {
+	return key == "properties" || key == "$defs" || key == "definitions"
 }
 
 func stripNode(n gjson.Result) (string, bool) {
@@ -169,25 +175,25 @@ func stripNode(n gjson.Result) (string, bool) {
 	return n.Raw, false
 }
 
-// stripObject rebuilds an object. names is true for the value of "properties",
-// whose keys are names and whose values are schemas.
+// stripObject rebuilds an object. names is true for the value of a schema map
+// (see schemaMap), whose keys are names and whose values are schemas.
 func stripObject(n gjson.Result, names bool) (string, bool) {
 	var b strings.Builder
 	b.WriteByte('{')
 	first, changed := true, false
 	n.ForEach(func(k, v gjson.Result) bool {
 		key := k.String()
-		if !names && key == "pattern" && v.Type == gjson.String && unicodeProperty.MatchString(v.String()) {
+		if !names && ((key == "pattern" && v.Type == gjson.String && unicodeProperty.MatchString(v.String())) || key == "uniqueItems") {
 			changed = true
 			return true
 		}
 		var val string
 		var c bool
 		switch {
-		case !names && key == "properties" && v.IsObject():
+		case !names && schemaMap(key) && v.IsObject():
 			val, c = stripObject(v, true)
-		case names:
-			val, c = stripNode(v)
+		case !names && (key == "default" || key == "enum"):
+			val = v.Raw
 		default:
 			val, c = stripNode(v)
 		}

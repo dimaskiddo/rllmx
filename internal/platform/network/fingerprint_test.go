@@ -19,7 +19,7 @@ import (
 
 func TestParseProfileIsAClosedSet(t *testing.T) {
 	for raw, want := range map[string]Profile{
-		"": ProfileNone, "none": ProfileNone, "chrome_auto": ProfileChromeAuto, "edge_auto": ProfileEdgeAuto,
+		"": ProfileNone, "none": ProfileNone, "chrome_auto": ProfileChromeAuto, "edge_auto": ProfileEdgeAuto, "claude_code": ProfileClaudeCode,
 	} {
 		if got, ok := ParseProfile(raw); !ok || got != want {
 			t.Errorf("ParseProfile(%q) = %q, %v; want %q", raw, got, ok, want)
@@ -33,8 +33,8 @@ func TestParseProfileIsAClosedSet(t *testing.T) {
 			t.Errorf("ParseProfile(%q) = %q, %v; a word outside the set was accepted", raw, got, ok)
 		}
 	}
-	if ProfileNone.Active() || !ProfileChromeAuto.Active() || !ProfileEdgeAuto.Active() {
-		t.Fatal("Active does not match the three profiles")
+	if ProfileNone.Active() || !ProfileChromeAuto.Active() || !ProfileEdgeAuto.Active() || !ProfileClaudeCode.Active() {
+		t.Fatal("Active does not match the four profiles")
 	}
 }
 

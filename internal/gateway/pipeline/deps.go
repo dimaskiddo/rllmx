@@ -15,6 +15,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/stream"
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/cache"
 	"github.com/dimaskiddo/rllmx/internal/platform/redactor"
 	"github.com/dimaskiddo/rllmx/internal/store/analytics"
 	"github.com/dimaskiddo/rllmx/internal/store/document"
@@ -207,6 +208,9 @@ type Deps struct {
 	// Replay keeps a conversation's opening turn for an upstream that caches a
 	// prompt from it; nil rebuilds that turn on every request.
 	Replay Loader
+	// Thinking bounds the signed thinking blocks kept in memory. The blocks live
+	// in Signatures' cache, so a nil Signatures keeps none.
+	Thinking ThinkingBudgets
 	// Refresher renews OAuth tokens; nil leaves them as stored.
 	Refresher Refresher
 	// Official says an address is the provider's own API, which decides whether
@@ -256,4 +260,11 @@ type Deps struct {
 	Now       func() time.Time
 	// Agents carries the agent CLI fingerprints; nil names the build's floors.
 	Agents *upstream.Agents
+}
+
+// ThinkingBudgets bound what the thinking store keeps: the turns waiting for
+// their tool results, and the signatures the upstream issued. A nil budget
+// leaves its entries bounded by their time to live alone.
+type ThinkingBudgets struct {
+	Turns, Issued *cache.Budget
 }

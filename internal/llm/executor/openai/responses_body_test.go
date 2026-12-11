@@ -144,3 +144,53 @@ func TestAPropertyNamedPatternWhoseSchemaLooksLikeAConstraintIsKept(t *testing.T
 		t.Fatalf("a property name was read as a keyword: %s", got)
 	}
 }
+
+func TestUniqueItemsIsRemovedAtAnyDepthAndNothingElseOfTheSchemaMoves(t *testing.T) {
+	in := `{"type":"object","properties":{"tags":{"type":"array","uniqueItems":true,"items":{"type":"array","uniqueItems":false,"items":{"type":"string"}}}},"anyOf":[{"type":"array","uniqueItems":true}]}`
+	out := stripUnicodePatterns(in)
+	if strings.Contains(out, "uniqueItems") || !gjson.Valid(out) {
+		t.Fatalf("%s", out)
+	}
+	if gjson.Get(out, "properties.tags.type").String() != "array" || gjson.Get(out, "properties.tags.items.items.type").String() != "string" || gjson.Get(out, "anyOf.0.type").String() != "array" {
+		t.Fatalf("the rest of the schema was damaged: %s", out)
+	}
+}
+
+// Only a schema holding nothing the validator refuses is returned untouched, so
+// the cheap early exit must not skip one that holds only uniqueItems.
+func TestASchemaWithOnlyUniqueItemsIsNotSkippedByTheEarlyExit(t *testing.T) {
+	if out := stripUnicodePatterns(`{"type":"array","uniqueItems":true}`); strings.Contains(out, "uniqueItems") {
+		t.Fatalf("%s", out)
+	}
+}
+
+func TestDefinitionMapsHoldNamesAndNotKeywords(t *testing.T) {
+	for _, group := range []string{"$defs", "definitions"} {
+		in := `{"type":"object","` + group + `":{"pattern":{"type":"string"},"uniqueItems":{"type":"array","uniqueItems":true}}}`
+		out := stripUnicodePatterns(in)
+		if !gjson.Get(out, group+".pattern").Exists() || !gjson.Get(out, group+".uniqueItems").Exists() {
+			t.Fatalf("%s: a definition named like a keyword was removed: %s", group, out)
+		}
+		if gjson.Get(out, group+`.uniqueItems.uniqueItems`).Exists() {
+			t.Fatalf("%s: the real constraint inside it stayed: %s", group, out)
+		}
+		// A definition named like a keyword is not a constraint, whatever it holds.
+		same := `{"` + group + `":{"pattern":"\\p{L}","uniqueItems":true}}`
+		if got := stripUnicodePatterns(same); got != same {
+			t.Errorf("%s: a name was read as a keyword: %s", group, got)
+		}
+	}
+}
+
+func TestDefaultsEnumsAndConstsAreDataAndStayAsTheyAre(t *testing.T) {
+	in := `{"type":"object","properties":{"rule":{"type":"object","default":{"pattern":"\\p{L}","uniqueItems":true},"enum":[{"pattern":"\\P{x}"}]}}}`
+	if got := stripUnicodePatterns(in); got != in {
+		t.Fatalf("literal data was rewritten:\n%s\n%s", in, got)
+	}
+	// A real constraint beside the data is still removed.
+	mixed := `{"type":"string","pattern":"\\p{L}","default":"x","enum":["a"]}`
+	out := stripUnicodePatterns(mixed)
+	if strings.Contains(out, "pattern") || gjson.Get(out, "default").String() != "x" || gjson.Get(out, "enum.0").String() != "a" {
+		t.Fatalf("%s", out)
+	}
+}

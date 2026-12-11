@@ -104,6 +104,21 @@ func TestOnlyTheNetworkPackageMayImportTheTLSFingerprintLibrary(t *testing.T) {
 	}
 }
 
+// The zstd decoder is read on an upstream's answer, so the one package that
+// decodes a lane's body is the one that bounds its window.
+func TestOnlyTheNetworkPackageMayImportTheZstdDecoder(t *testing.T) {
+	for name, path := range goFiles(t) {
+		if strings.HasPrefix(name, "internal/platform/network/") {
+			continue
+		}
+		for _, imp := range importsOf(t, path) {
+			if strings.HasPrefix(imp, "github.com/klauspost/compress") {
+				t.Errorf("%s imports %s; only internal/platform/network decodes a lane's body, with a bounded window", name, imp)
+			}
+		}
+	}
+}
+
 func TestTheImportScanSeesTheFilesItShouldCover(t *testing.T) {
 	files := goFiles(t)
 	for _, want := range []string{"cmd/rllmx/main.go", "internal/server/guard.go", "internal/config/load.go", "internal/bootstrap/app.go", "internal/server/handler/routes.go"} {

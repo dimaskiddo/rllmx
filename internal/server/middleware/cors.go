@@ -11,8 +11,9 @@ import (
 const (
 	// exposedHeaders are what a browser client may read off a client API answer:
 	// the request id for support, Retry-After for a backoff, whether the response
-	// cache answered, and the account a video job belongs to so a poll can pin it.
-	exposedHeaders = "X-Request-Id, Retry-After, X-Rllm-Cache, X-Rllm-Connection-Id, x-9router-connection-id"
+	// cache answered, the account a video job belongs to so a poll can pin it, and
+	// the token counts a binary image answer carries in place of its JSON body.
+	exposedHeaders = "X-Request-Id, Retry-After, X-Rllm-Cache, X-Rllm-Connection-Id, x-9router-connection-id, X-Usage-Prompt-Tokens, X-Usage-Completion-Tokens, X-Usage-Total-Tokens"
 	allowMethods   = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 	// defaultHeaders cover every SDK header; a wildcard does not include
 	// Authorization, so the list has to be explicit when the client names none.

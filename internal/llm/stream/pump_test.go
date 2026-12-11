@@ -1258,3 +1258,122 @@ func TestCollectKeepsAClientErrorsStatusAndStaysAStreamFailure(t *testing.T) {
 		t.Fatalf("%v status %d", err, Status(err))
 	}
 }
+
+// A stream of two signed thinking blocks adds up into one hub message. Each
+// signature covers its own block, so the two joined are a value no block ever
+// carried, and the message must keep none.
+func TestCollectKeepsNoSignatureWhenTwoThinkingBlocksWereSigned(t *testing.T) {
+	ev := func(typ, data string) string { return "event: " + typ + "\ndata: " + data + "\n\n" }
+	one := ev("message_start", `{"type":"message_start","message":{"id":"m1","model":"claude-opus-5","role":"assistant"}}`) +
+		ev("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"a"}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"EgE="}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":0}`)
+	two := ev("content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":""}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"b"}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"EgI="}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":1}`)
+	end := ev("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}`) +
+		ev("message_stop", `{"type":"message_stop"}`)
+	collect := func(s string) translate.Message {
+		body := sseBody(s)
+		got, err := Collect(context.Background(), body, NewReader(body), "claude", translate.NewCtx("claude", "claude"), Timers{FirstChunk: time.Second, Stall: time.Second}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Response.Message
+	}
+	if m := collect(one + end); m.Reasoning != "a" || m.ReasoningSignature != "EgE=" {
+		t.Errorf("one signed block: %+v", m)
+	}
+	// One block's signature may arrive in pieces; the pieces are one signature.
+	pieces := ev("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"a"}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"Eg"}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"E="}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":0}`)
+	if m := collect(one[:strings.Index(one, "event: content_block_start")] + pieces + end); m.ReasoningSignature != "EgE=" {
+		t.Errorf("a signature that arrived in pieces: %q", m.ReasoningSignature)
+	}
+	if m := collect(one + two + end); m.ReasoningSignature != "" {
+		t.Errorf("two signed blocks kept a signature no block carried: %q", m.ReasoningSignature)
+	}
+}
+
+func TestAPassedThroughClaudeStreamHandsEverySignedBlockToTheObserver(t *testing.T) {
+	ev := func(typ, data string) string { return "event: " + typ + "\ndata: " + data + "\n\n" }
+	stream := ev("message_start", `{"type":"message_start","message":{"id":"m1","model":"claude-opus-5","role":"assistant"}}`) +
+		ev("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"he"}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"llo"}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SIG-1"}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":0}`) +
+		ev("content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"DATA"}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":1}`) +
+		ev("content_block_start", `{"type":"content_block_start","index":2,"content_block":{"type":"thinking","thinking":""}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":2,"delta":{"type":"thinking_delta","thinking":"never signed"}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":2}`) +
+		ev("content_block_start", `{"type":"content_block_start","index":3,"content_block":{"type":"text","text":""}}`) +
+		ev("content_block_delta", `{"type":"content_block_delta","index":3,"delta":{"type":"text_delta","text":"hi"}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":3}`) +
+		ev("content_block_start", `{"type":"content_block_start","index":4,"content_block":{"type":"tool_use","id":"toolu_9","name":"x"}}`) +
+		ev("content_block_stop", `{"type":"content_block_stop","index":4}`) +
+		ev("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}`) +
+		ev("message_stop", `{"type":"message_stop"}`)
+	var got []translate.ThinkingBlock
+	var order []string
+	c := &fakeClient{}
+	j := job(sseBody(stream), "claude", "claude", c)
+	j.OnThinking = func(b translate.ThinkingBlock) { got = append(got, b); order = append(order, "think") }
+	j.OnToolUse = func(id string) { order = append(order, "call:"+id) }
+	if res := Run(context.Background(), j); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	want := []translate.ThinkingBlock{
+		{Type: "thinking", Text: "hello", Signature: "SIG-1"},
+		{Type: "redacted_thinking", Data: "DATA"},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("%+v", got)
+	}
+	if len(order) != 3 || order[0] != "think" || order[1] != "think" || order[2] != "call:toolu_9" {
+		t.Errorf("thinking and calls out of order: %v", order)
+	}
+	// The observer never changes what the client receives.
+	plain := &fakeClient{}
+	if res := Run(context.Background(), job(sseBody(stream), "claude", "claude", plain)); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if c.text() != plain.text() {
+		t.Errorf("the observer changed the client's stream")
+	}
+}
+
+// A long thought arrives as tens of thousands of small deltas. The tap joins them
+// once at the end: appending to a string per delta copies the text so far every
+// time, which took ten seconds and eighteen gigabytes for this much thinking.
+func TestTheTapJoinsAThoughtOfManyDeltasInOnePass(t *testing.T) {
+	const deltas = 60000
+	delta := []byte(`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"abcdefghij"}}`)
+	var got []translate.ThinkingBlock
+	emit := func(b translate.ThinkingBlock) { got = append(got, b) }
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var tap thinkingTap
+		tap.see([]byte(`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`), emit, nil)
+		for i := 0; i < deltas; i++ {
+			tap.see(delta, emit, nil)
+		}
+		tap.see([]byte(`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SIG"}}`), emit, nil)
+		tap.see([]byte(`{"type":"content_block_stop","index":0}`), emit, nil)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the thought was joined one delta at a time")
+	}
+	if len(got) != 1 || len(got[0].Text) != deltas*10 || got[0].Signature != "SIG" {
+		t.Fatalf("%d blocks", len(got))
+	}
+}

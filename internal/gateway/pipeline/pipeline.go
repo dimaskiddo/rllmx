@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/dimaskiddo/rllmx/internal/access/identity"
@@ -88,7 +89,12 @@ type Output struct {
 type Opener func() (stream.Client, error)
 
 // Pipeline is safe for concurrent use.
-type Pipeline struct{ d Deps }
+type Pipeline struct {
+	d Deps
+	// warned holds the signature prefixes already named in the log.
+	warnMu sync.Mutex
+	warned map[string]struct{}
+}
 
 // New checks the dependencies and returns a Pipeline.
 func New(d Deps) (*Pipeline, error) {
@@ -161,9 +167,14 @@ type call struct {
 	clientStream bool
 	req          *translate.Request
 	tctx         *translate.Ctx
-	dest         destination
-	body         []byte
-	upStream     bool
+	// thinking and heard hold the signed thinking of this destination: the
+	// store, and the blocks heard in the answer so far.
+	thinking *thinkingStore
+	heard    []translate.ThinkingBlock
+	segments []translate.ThinkingSegment
+	dest     destination
+	body     []byte
+	upStream bool
 	// mayFailover is true while a later combo member can still answer, so the
 	// client's stream stays closed until this one writes.
 	mayFailover bool

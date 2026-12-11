@@ -1636,6 +1636,9 @@
     {
       "pattern": "*glm-5.4*",
       "set": {
+        "vision": true,
+        "videoInput": true,
+        "pdf": true,
         "reasoning": true,
         "thinkingFormat": "zai",
         "thinkingEffortSupported": true,

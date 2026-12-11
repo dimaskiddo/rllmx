@@ -201,6 +201,7 @@ func (c *call) deliver(ctx context.Context, ans *translate.Response) (Output, *a
 	c.setUsage(ans.Usage)
 	c.noteFiltered(ans.FinishReason)
 	c.accept(ctx)
+	c.rememberThinking()
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
 	out := stream.AddClientBuffer(c.format, body)
@@ -285,6 +286,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		// NDJSON has no comment line, so a keepalive there would be a broken frame.
 		keep = 0
 	}
+	onThinking, onToolUse := c.streamTap()
 	res := stream.Run(ctx, stream.Job{
 		Body: resp.Body, Source: src, UpstreamFormat: c.dest.format, ClientFormat: c.format, Ctx: c.tctx,
 		Client: client, Timers: c.timers(), RequestBytes: len(c.body), Buffer: true, Now: c.p.d.Now,
@@ -294,6 +296,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		Rewrite:              c.restoreEvent(),
 		Restore:              c.guardRestore(),
 		ReasoningAliasFields: c.dest.entry.Transport.Quirks.ReasoningAliasFields,
+		OnThinking:           onThinking, OnToolUse: onToolUse,
 	})
 	if errors.Is(res.Err, stream.ErrClientGone) {
 		c.setUsage(res.Usage)
@@ -326,6 +329,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 	c.noteFiltered(res.Finish)
 	if res.TTFT > 0 || stream.Ended(res.Finish) {
 		c.accept(ctx)
+		c.rememberThinking()
 	}
 	return Output{Status: http.StatusOK, Streamed: true}, nil
 }

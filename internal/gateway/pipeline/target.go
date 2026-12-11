@@ -132,6 +132,7 @@ func (c *call) shapeTranslation(ctx context.Context, dest destination, t routing
 		tc.Calls = store
 	}
 	tc.Thinking = c.resolveThinking(ctx, dest, t.Thinking, caps, tc.Levels)
+	c.bindThinking(dest)
 }
 
 func (c *call) destinationOf(ctx context.Context, t routing.Target) (destination, Output, bool) {

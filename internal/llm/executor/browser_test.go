@@ -77,3 +77,20 @@ func TestExecuteSendsADeclaringLanesCallThroughItsBrowserClient(t *testing.T) {
 		}
 	}
 }
+
+func TestTheClaudeLoginGoesThroughTheClaudeCodeClient(t *testing.T) {
+	plain, claude, chrome := &http.Client{}, &http.Client{}, &http.Client{}
+	d := &Default{Client: plain, Browser: map[network.Profile]Browser{
+		network.ProfileClaudeCode: {Client: claude, Fresh: claude},
+		network.ProfileChromeAuto: {Client: chrome, Fresh: chrome},
+	}}
+	if got := d.Lane(upstream.Entry{TLSProfile: "claude_code"}); got.Client != claude {
+		t.Fatal("the Claude Code profile did not take its own client")
+	}
+	if got := d.Lane(upstream.Entry{TLSProfile: "chrome_auto"}); got.Client != chrome {
+		t.Fatal("a browser profile took the Claude Code client")
+	}
+	if got := d.Lane(upstream.Entry{}); got.Client != plain {
+		t.Fatal("a provider with no profile left the shared client")
+	}
+}

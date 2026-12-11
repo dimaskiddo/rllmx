@@ -2,7 +2,8 @@ package claude
 
 import (
 	"encoding/base64"
-	"strings"
+
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 )
 
 // maxSignature bounds the bytes a thinking signature may take, so a client
@@ -11,13 +12,11 @@ import (
 const maxSignature = 1 << 20
 
 // claudeSignature reports a signature Anthropic could have issued: base64 whose
-// decoded first byte is its marker, in the single-layer E form or the
-// double-layer R form. A client's cache prefix before '#' is not part of it.
+// decoded first byte is its marker, in the single-layer E form, the double-layer
+// R form, or the C form of the newest models, whose protobuf envelope is
+// checked field by field. A client's cache prefix before '#' is not part of it.
 func claudeSignature(raw string) bool {
-	sig := strings.TrimSpace(raw)
-	if i := strings.IndexByte(sig, '#'); i >= 0 {
-		sig = strings.TrimSpace(sig[i+1:])
-	}
+	sig := translate.SignatureBody(raw)
 	if sig == "" || len(sig) > maxSignature {
 		return false
 	}
@@ -32,6 +31,8 @@ func claudeSignature(raw string) bool {
 		}
 		inner, ok := decode(string(outer))
 		return ok && len(inner) > 0 && inner[0] == 0x12
+	case 'C':
+		return claudeEnvelope(sig)
 	}
 	return false
 }

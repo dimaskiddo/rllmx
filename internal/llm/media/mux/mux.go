@@ -108,6 +108,7 @@ func (t *Table) audio() {
 		{tts.MiniMax{}, "minimax-cn"},
 		{tts.Xiaomi{}, "xiaomi-mimo"},
 		{tts.OpenRouter{}, "openrouter"},
+		{tts.XAI{}, "xai"},
 		{tts.Cartesia{}, "cartesia"},
 		{tts.Inworld{}, "inworld"},
 		{tts.PlayHT{}, "playht"},
@@ -124,6 +125,7 @@ func (t *Table) audio() {
 		{stt.HuggingFace{}, "huggingface"},
 		{stt.Gemini{}, "gemini"},
 		{stt.NewCodex(), "codex"},
+		{stt.XAI{}, "xai"},
 	} {
 		t.add(a.adapter, a.provider)
 	}
@@ -156,6 +158,7 @@ func (t *Table) search() {
 	}{
 		{search.Serper{}, "serper"},
 		{search.Brave{}, "brave-search"},
+		{search.Desearch{}, "desearch"},
 		{search.Exa{}, "exa"},
 		{search.Tavily{}, "tavily"},
 		{search.GooglePSE{}, "google-pse"},

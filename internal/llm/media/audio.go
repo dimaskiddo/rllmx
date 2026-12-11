@@ -7,14 +7,17 @@ type Upload struct {
 	Audio       []byte
 	Filename    string
 	ContentType string
-	// Fields are the form fields beside the file.
+	// Fields are the form fields beside the file, the last value of each.
 	Fields map[string]string
+	// Repeated are every value of each field, in the order they came.
+	Repeated map[string][]string
 }
 
 // audioMIMEs maps a requested format to the type its bytes are served as.
 var audioMIMEs = map[string]string{
 	"mp3": "audio/mpeg", "mpeg": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg",
 	"opus": "audio/opus", "aac": "audio/aac", "flac": "audio/flac", "pcm": "audio/pcm",
+	"mulaw": "audio/basic", "ulaw": "audio/basic", "alaw": "audio/alaw",
 }
 
 // AudioMIME names the type of a requested audio format.
@@ -40,6 +43,10 @@ func AudioFormat(contentType, fallback string) string {
 		return "opus"
 	case strings.Contains(ct, "pcm"):
 		return "pcm"
+	case strings.Contains(ct, "alaw"):
+		return "alaw"
+	case strings.Contains(ct, "basic"):
+		return "mulaw"
 	}
 	return fallback
 }

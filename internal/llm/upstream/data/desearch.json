@@ -1,0 +1,10 @@
+{
+  "id": "desearch",
+  "alias": "desearch",
+  "category": "apikey",
+  "display": { "name": "Desearch" },
+  "media": {
+    "serviceKinds": ["webSearch"],
+    "searchConfig": { "baseUrl": "https://api.desearch.ai/web", "method": "GET", "authType": "apikey", "authHeader": "authorization", "searchTypes": ["web"], "defaultMaxResults": 5, "maxMaxResults": 20, "timeoutMs": 10000 }
+  }
+}

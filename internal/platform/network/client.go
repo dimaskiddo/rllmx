@@ -190,6 +190,9 @@ func NewProfiled(o Options, p Profile) *http.Client {
 		return NewClient(o)
 	}
 	guard := NewDialer(o.connectTimeout(), o.Allow)
+	if p == ProfileClaudeCode {
+		return guardedClient(namedTransport{next: newClaudeTransport(o, guard, o.connectTimeout()), bounds: &boundCache{}}, o)
+	}
 	transport := newProfileTransport(o, guard, p.helloID(), o.connectTimeout())
 	return guardedClient(namedTransport{next: transport, bounds: &boundCache{}}, o)
 }

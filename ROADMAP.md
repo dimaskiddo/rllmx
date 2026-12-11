@@ -18,6 +18,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Post-quantum transport: TLS 1.3 with the hybrid `X25519MLKEM768` group wherever a peer supports it, opt-in outbound with `UPSTREAM_TLS_CURVE=pq` | built |
 | Speed: one JSON codec behind `internal/platform/codec` (`encoding/json` as the one entry point), warm idle pools, one transport per provider header bound, `DB_MAX_OPEN_CONNS`, connection rows cached for a second, one budget read per request, outbound pacing per connection | built |
 | Browser TLS handshake for web-session lanes: a provider's data declares `tlsProfile` (`chrome_auto`, `edge_auto`), `UPSTREAM_TLS_FINGERPRINT=off` turns it off; HTTP/2 frame order and settings stay x/net's | built |
+| Claude Code's own handshake and header order for Claude's login on `api.anthropic.com` (`tlsProfile: claude_code`), the same switch turns it off; the live Anthropic check is still owed | built |
 | Release builds target `GOAMD64=v1` (no SIGILL on CPUs without AVX2) and read a committed profile-guided optimization profile; `make pgo` refreshes it | built |
 | Redis over TLS: a verified server certificate and name, a private CA, a client certificate pair, an ACL user | built |
 | Post-quantum release signing (ML-DSA); the standard library does not ship it, so it needs an approved module | planned |
@@ -61,7 +62,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 
 | Area | Status |
 |---|---|
-| Embeddings, image generation, speech, transcription and voice lists, video generation, web search and page fetch | built |
+| Embeddings, image generation, speech, transcription and voice lists, video generation, web search and page fetch; xAI speech and transcription, Gemini Live transcription, Desearch and Codex image usage | built |
 | Upstream connections: HTTP/2 health pings, TLS session resumption, a stated TCP keepalive, and HTTP/3 with HTTP/2 fallback for hosts that advertise it | built |
 | Web image and video providers | built |
 
@@ -75,7 +76,7 @@ Status: **built** (implemented and tested; a design doc marked `unverified` is b
 | Per-key rate limits (requests and tokens a minute, concurrency) with a first-in-first-out queue, and a per-address ceiling across keys; in memory per instance | built |
 | Dashboard pages: combos with auto-suggest, vision/audio adapters, usage with charts, a live topology and a custom date range of up to 90 days, quota, console log, settings and single sign-on, pricing, skills Studio, auto plan, token savers | built |
 | About page: version and commit, an on-demand release check, a verified self-update (`rllmx upgrade` or the admin action), credits to 9Router, 9Router-Extended and RTK, and the MIT license | built |
-| Provider pages (list, detail, every login flow, custom endpoints, models, aliases, header overrides); provider and model catalog sync with 9router 0.5.128 | built |
+| Provider pages (list, detail, every login flow, custom endpoints, models, aliases, header overrides); provider and model catalog sync with 9router 0.5.131 | built |
 | Usage and quota pages: period-bounded, newest-first keyset log, breakdown by API key, provider names in the chart and topology | built |
 | Skills cards are kill switches; the catalog router has its own switch; REA Allow is a built-in skill, off by default behind a warning; OpenCode Free needs no credential | built |
 | Quota readers for MiniMax Code, Xiaomi MiMo, Qoder and Codex; reset credits with their grant and auto-ping; cookie and deepseek-web probes; four importers; suggested-model and Kilo free-model routes | built |

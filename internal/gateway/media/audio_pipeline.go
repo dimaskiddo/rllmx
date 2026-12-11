@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 
 	"github.com/dimaskiddo/rllmx/internal/access/identity"
 	"github.com/dimaskiddo/rllmx/internal/llm/media"
@@ -28,6 +29,7 @@ const (
 // speechFormats are the answer formats speech may ask for.
 var speechFormats = map[string]bool{
 	"mp3": true, "wav": true, "opus": true, "aac": true, "flac": true, "pcm": true, "json": true,
+	"mulaw": true, "ulaw": true, "alaw": true,
 }
 
 // transcriptFormats are the answer formats a transcription may ask for.
@@ -40,6 +42,9 @@ var transcriptFields = map[string]bool{
 	"model": true, "response_format": true, "language": true, "prompt": true, "temperature": true,
 	"timestamps_granularity": true, "tag_audio_events": true, "diarize": true, "num_speakers": true,
 	"system_instruction": true, "setup_timeout_ms": true, "turn_timeout_ms": true,
+	// xAI file transcription: the fields its route takes beside the file.
+	"timestamp_granularities": true, "stream": true, "format": true, "multichannel": true, "channels": true,
+	"filler_words": true, "vad_threshold": true, "show_redacted_text": true, "keyterm": true, "redact": true,
 }
 
 // Speech serves POST /v1/audio/speech.
@@ -47,6 +52,12 @@ func (p *Pipeline) Speech(ctx context.Context, in Input) Output {
 	req, bad, ok := parseJSON(in.Body)
 	if !ok {
 		return p.reject(in, bad)
+	}
+	// The query's format wins over the body's, and the adapters read the body.
+	if q := strings.TrimSpace(in.ResponseFormat); q != "" {
+		if next, err := sjson.SetBytes(req.body, "response_format", q); err == nil {
+			req.body = next
+		}
 	}
 	format := strings.ToLower(strings.TrimSpace(cmp.Or(in.ResponseFormat, gjson.GetBytes(req.body, "response_format").String())))
 	if format == "" {
@@ -58,7 +69,9 @@ func (p *Pipeline) Speech(ctx context.Context, in Input) Output {
 		parsedFormat = "mp3"
 	}
 	out := p.run(ctx, upstream.KindTTS, in, req)
-	if out.Status < 200 || out.Status > 299 || !asJSON {
+	// An answer that is already JSON (a timestamped one) is not audio and is not
+	// wrapped as if it were.
+	if out.Status < 200 || out.Status > 299 || !asJSON || strings.HasPrefix(out.Header["Content-Type"], "application/json") {
 		return out
 	}
 	actual := media.AudioFormat(out.Header["Content-Type"], parsedFormat)
@@ -81,7 +94,7 @@ func (p *Pipeline) Transcriptions(ctx context.Context, in Input) Output {
 		model: model,
 		upload: &media.Upload{
 			Audio: in.Form.Audio, Filename: in.Form.Filename,
-			ContentType: in.Form.ContentType, Fields: in.Form.Fields,
+			ContentType: in.Form.ContentType, Fields: in.Form.Fields, Repeated: in.Form.Repeated,
 		},
 	}
 	return p.run(ctx, upstream.KindSTT, in, req)

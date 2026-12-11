@@ -103,6 +103,19 @@ func (c *call) try(ctx context.Context, conn repository.Connection) (Output, *ac
 	if resp.Status >= http.StatusBadRequest {
 		e := executor.ReadErrorHeaders(resp.Status, resp.Header, resp.Body)
 		_ = resp.Body.Close()
+		// A thinking block the router restored may be the very thing Anthropic
+		// refused: the client sent no signature, so it is sent once more without it.
+		if c.withoutRestoredThinking(e) {
+			resp, err = c.send(ctx, conn, key)
+			if err != nil {
+				return c.executeFailed(ctx, err)
+			}
+			if resp.Status < http.StatusBadRequest {
+				return c.respond(ctx, resp)
+			}
+			e = executor.ReadErrorHeaders(resp.Status, resp.Header, resp.Body)
+			_ = resp.Body.Close()
+		}
 		fail := &accountFail{status: e.Status, text: e.Message, resetAt: e.ResetAt}
 		if c.claudeLogin(conn) {
 			scope, reset := account.ClaudeVerdict(e.Status, resp.Header, c.p.d.Now())
@@ -201,6 +214,7 @@ func (c *call) renamed(p sent) func(map[string]string) {
 // each call, so a retry on the next account never inherits another account's
 // names.
 func (c *call) send(ctx context.Context, conn repository.Connection, key string) (executor.Response, error) {
+	c.forgetHeard()
 	if c.p.d.Replay != nil && c.dest.format == translate.FormatKiro {
 		c.tctx.Replay = NewReplay(c.p.d.Replay, c.in.Caller.ID, conn.ID)
 	}
@@ -216,6 +230,11 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 			}
 			c.body = rebuild
 		}
+	}
+	// Anthropic binds a signed thinking block to the account it was issued to, so
+	// a request that holds restorable turns is written again for this account.
+	if err := c.restoreThinking(conn); err != nil {
+		return executor.Response{}, fmt.Errorf("pipeline: write the body for the account: %w", err)
 	}
 	p := c.prepare(ctx, conn)
 	c.tctx.ToolName = nil

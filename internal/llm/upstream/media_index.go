@@ -62,7 +62,7 @@ func (r *Registry) Media(name, kind string) (MediaRef, bool) {
 	}
 	id, resolved := r.Resolve(provider)
 	if !resolved {
-		return MediaRef{}, false
+		return r.speechWithVoice(provider, kind)
 	}
 	if kind != "" {
 		ref, ok := r.mediaKey[id+"/"+model+"/"+kind]
@@ -74,6 +74,26 @@ func (r *Registry) Media(name, kind string) (MediaRef, bool) {
 		}
 	}
 	return MediaRef{}, false
+}
+
+// speechWithVoice reads "model/voice" for speech: the text before the slash is a
+// bare speech model id that names exactly one model. It is tried only when the
+// text names no provider, so a provider prefix keeps its meaning, and only for
+// speech, whose names carry a voice; any other service names a model alone.
+func (r *Registry) speechWithVoice(model, kind string) (MediaRef, bool) {
+	if kind != KindTTS {
+		return MediaRef{}, false
+	}
+	var match []MediaRef
+	for _, ref := range r.mediaBare[model] {
+		if ref.Kind == KindTTS {
+			match = append(match, ref)
+		}
+	}
+	if len(match) != 1 {
+		return MediaRef{}, false
+	}
+	return match[0], true
 }
 
 // mediaKindList is every service kind, for a lookup that does not name one.

@@ -73,7 +73,7 @@ func (p *Pipeline) service(ctx context.Context, kind string, in Input) Output {
 		return bad(http.StatusForbidden, failure.NotAllowed(name))
 	}
 	if out, ok := p.budget(ctx, in.Caller, row); !ok {
-		p.nameIntendedAccount(ctx, id, "", name, in.ConnectionID, row)
+		p.nameIntendedAccount(ctx, id, "", name, in.ConnectionID, keyAuth(entry.Media.Config(kind)), row)
 		return out
 	}
 	cfg := entry.Media.Config(kind)

@@ -34,6 +34,22 @@ const (
 // ErrClosed means the peer closed the socket.
 var ErrClosed = errors.New("websocket: closed by the peer")
 
+// closedWith is ErrClosed with the status code the peer's close frame carried.
+type closedWith struct{ code int }
+
+func (closedWith) Error() string        { return ErrClosed.Error() }
+func (closedWith) Is(target error) bool { return target == ErrClosed }
+
+// CloseCode is the status code of a close the peer sent, 1005 when its frame
+// named none, and 0 for an error that is not a close.
+func CloseCode(err error) int {
+	var c closedWith
+	if errors.As(err, &c) {
+		return c.code
+	}
+	return 0
+}
+
 // Conn is one open WebSocket.
 type Conn struct {
 	conn net.Conn
@@ -169,7 +185,11 @@ func (c *Conn) ReadText() ([]byte, error) {
 				return out, nil
 			}
 		case 0x8:
-			return nil, ErrClosed
+			code := 1005
+			if len(payload) >= 2 {
+				code = int(payload[0])<<8 | int(payload[1])
+			}
+			return nil, closedWith{code: code}
 		case 0x9:
 			if err := c.write(0xA, payload); err != nil {
 				return nil, err

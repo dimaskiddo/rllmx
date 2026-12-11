@@ -23,9 +23,11 @@ const (
 type Request struct {
 	Kind string
 	// Provider is the canonical provider id; Model is the id the client asked
-	// for; WireModel is the id or path the provider knows it by.
+	// for; ModelID is the model as the registry names it, without the provider
+	// prefix; WireModel is the id or path the provider knows it by.
 	Provider  string
 	Model     string
+	ModelID   string
 	WireModel string
 	Entry     upstream.Entry
 	Config    *upstream.MediaConfig

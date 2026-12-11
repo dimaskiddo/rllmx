@@ -16,6 +16,9 @@ const (
 	ProfileChromeAuto Profile = "chrome_auto"
 	// ProfileEdgeAuto is the Chromium family's handshake under the Edge name.
 	ProfileEdgeAuto Profile = "edge_auto"
+	// ProfileClaudeCode is the handshake and the request layout Claude Code sends
+	// to Anthropic's own API: HTTP/1.1 only, no GREASE, a fixed extension order.
+	ProfileClaudeCode Profile = "claude_code"
 )
 
 // ParseProfile reads a declared profile. An empty declaration is none; any word
@@ -24,14 +27,16 @@ func ParseProfile(raw string) (Profile, bool) {
 	switch p := Profile(raw); p {
 	case "", ProfileNone:
 		return ProfileNone, true
-	case ProfileChromeAuto, ProfileEdgeAuto:
+	case ProfileChromeAuto, ProfileEdgeAuto, ProfileClaudeCode:
 		return p, true
 	}
 	return ProfileNone, false
 }
 
 // Active reports whether the profile replaces the standard handshake.
-func (p Profile) Active() bool { return p == ProfileChromeAuto || p == ProfileEdgeAuto }
+func (p Profile) Active() bool {
+	return p == ProfileChromeAuto || p == ProfileEdgeAuto || p == ProfileClaudeCode
+}
 
 // helloID is the uTLS preset behind a profile. Edge sends Chrome's handshake of
 // the same version, so edge_auto shares the Chrome preset: uTLS's own Edge preset

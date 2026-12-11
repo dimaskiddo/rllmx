@@ -99,6 +99,13 @@ type MediaConfig struct {
 	Path       string `json:"path,omitempty"`
 	AuthType   string `json:"authType,omitempty"`
 	AuthHeader string `json:"authHeader,omitempty"`
+	// KeyOnly keeps a login of the same provider out of this service: the route
+	// bills an API key and a login's token is not one it takes.
+	KeyOnly bool `json:"keyOnly,omitempty"`
+	// RequestStatuses are answers that say something about the request and not
+	// the account (a transcription that timed out is the file's), so they lock
+	// nothing and the client receives them.
+	RequestStatuses []int `json:"requestStatuses,omitempty"`
 	// Format picks the adapter for a service whose providers share a shape (TTS,
 	// STT); the per-provider adapters are chosen by provider id.
 	Format       string `json:"format,omitempty"`
@@ -146,23 +153,27 @@ type MediaModel struct {
 type ModelTarget struct {
 	Path string
 	Task string
+	// ImageField names the body field a fal edit model reads its one source image
+	// from ("image_url"); empty means the list "image_urls".
+	ImageField string
 }
 
 // UnmarshalJSON reads either a bare path or {"path":…, "task":…}.
 func (t *ModelTarget) UnmarshalJSON(raw []byte) error {
 	var s string
 	if err := codec.Unmarshal(raw, &s); err == nil {
-		t.Path, t.Task = s, ""
+		t.Path, t.Task, t.ImageField = s, "", ""
 		return nil
 	}
 	var obj struct {
-		Path string `json:"path"`
-		Task string `json:"task"`
+		Path       string `json:"path"`
+		Task       string `json:"task"`
+		ImageField string `json:"imageField"`
 	}
 	if err := codec.Unmarshal(raw, &obj); err != nil {
 		return err
 	}
-	t.Path, t.Task = obj.Path, obj.Task
+	t.Path, t.Task, t.ImageField = obj.Path, obj.Task, obj.ImageField
 	return nil
 }
 
@@ -291,6 +302,15 @@ func (c *MediaConfig) validateAddress() error {
 	if !mediaAuthTypes[c.AuthType] {
 		return errors.New("unknown media auth type")
 	}
+	if c.KeyOnly && c.AuthType != "apikey" {
+		return errors.New("a key-only media service must use an api key")
+	}
+	for _, s := range c.RequestStatuses {
+		// Only a failure status can be one that belongs to the request.
+		if s < 400 || s > 599 {
+			return errors.New("a request status is not an error status")
+		}
+	}
 	if c.BaseURL != "" && !validMediaBase(c.BaseURL, c.AuthType) {
 		return errors.New("a media address is not a plain URL")
 	}
@@ -377,7 +397,8 @@ func (c *MediaConfig) validateModels(chatModels map[string]bool) error {
 	}
 	for k, v := range c.ModelMap {
 		if k == "" || len(k) > maxNameBytes || text.HasASCIIControl(k) || strings.TrimSpace(v.Path) == "" ||
-			len(v.Path) > maxNameBytes || text.HasASCIIControl(v.Path) || len(v.Task) > 64 || text.HasASCIIControl(v.Task) {
+			len(v.Path) > maxNameBytes || text.HasASCIIControl(v.Path) || len(v.Task) > 64 || text.HasASCIIControl(v.Task) ||
+			(v.ImageField != "" && v.ImageField != "image_url" && v.ImageField != "image_urls") {
 			return errors.New("a media model map has a bad entry")
 		}
 	}

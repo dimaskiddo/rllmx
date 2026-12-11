@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -333,6 +334,43 @@ func TestAClaudeAnswerCarriesNoReasoningFromAnotherWire(t *testing.T) {
 		if got := strings.Contains(string(out), `"type":"thinking"`); got != tc.want {
 			t.Errorf("%s: thinking block present=%v, want %v: %s", name, got, tc.want, out)
 		}
+	}
+}
+
+// A stream with two signed thinking blocks, read and written back as Claude
+// events, keeps two blocks: a signature covers the block it sealed, and two joined
+// under one block would be refused when the client replays it.
+func TestTwoSignedBlocksOfAStreamAreWrittenAsTwoBlocks(t *testing.T) {
+	r := ClaudeCodec{}.NewStreamReader(translate.NewCtx(translate.FormatClaude, translate.FormatClaude))
+	w := ClaudeCodec{}.NewStreamWriter(translate.NewCtx(translate.FormatClaude, translate.FormatClaude))
+	var out []translate.Frame
+	feed := func(event, data string) {
+		for _, ch := range r.Read(event, []byte(data)) {
+			out = append(out, w.Write(ch)...)
+		}
+	}
+	feed("message_start", `{"type":"message_start","message":{"id":"m","model":"claude-opus-5"}}`)
+	for i, sig := range []string{"S1", "S2"} {
+		idx := strconv.Itoa(i)
+		feed("content_block_start", `{"type":"content_block_start","index":`+idx+`,"content_block":{"type":"thinking","thinking":""}}`)
+		feed("content_block_delta", `{"type":"content_block_delta","index":`+idx+`,"delta":{"type":"thinking_delta","thinking":"t`+idx+`"}}`)
+		feed("content_block_delta", `{"type":"content_block_delta","index":`+idx+`,"delta":{"type":"signature_delta","signature":"`+sig+`"}}`)
+		feed("content_block_stop", `{"type":"content_block_stop","index":`+idx+`}`)
+	}
+	out = append(out, w.Close()...)
+	var sigs []string
+	starts := 0
+	for _, f := range out {
+		d := gjson.ParseBytes(f.Data)
+		if d.Get("type").String() == "content_block_start" && d.Get("content_block.type").String() == "thinking" {
+			starts++
+		}
+		if d.Get("delta.type").String() == "signature_delta" {
+			sigs = append(sigs, d.Get("delta.signature").String())
+		}
+	}
+	if starts != 2 || strings.Join(sigs, ",") != "S1,S2" {
+		t.Fatalf("%d thinking blocks, signatures %v", starts, sigs)
 	}
 }
 
@@ -824,15 +862,507 @@ func TestAToolTurnThatLostItsThinkingIsSentWithThinkingOff(t *testing.T) {
 // one, which is all Anthropic asks, so thinking stays on.
 func TestAToolTurnThatKeptAThinkingBlockKeepsThinkingOn(t *testing.T) {
 	blocks := []claudeBlock{
-		{Type: "thinking", Thinking: "a", Signature: b64([]byte{0x12, 0x01})},
-		{Type: "thinking", Thinking: "b", Signature: "foreign"},
+		{Type: "thinking", Thinking: ptr("a"), Signature: b64([]byte{0x12, 0x01})},
+		{Type: "thinking", Thinking: ptr("b"), Signature: "foreign"},
 		{Type: "tool_use", ID: "toolu_1", Name: "run"},
 	}
+	official := cctx()
+	official.Official = true
 	_, lost := repairClaudeHistory([]claudeMessage{
 		{Role: "user", Content: []claudeBlock{{Type: "text", Text: "go"}}},
 		{Role: "assistant", Content: blocks},
-	}, true)
+	}, official)
 	if lost {
 		t.Error("a turn that still holds a signed thinking block was reported as having lost its thinking")
+	}
+}
+
+// The newest models stream no thinking text, only a signature. Anthropic accepts
+// such a block back, so on its own API a genuine signature keeps it and a thinking
+// request that held it stays on; a block with nothing at all, or a signature it
+// never issued, is still left out.
+func TestASignedThinkingBlockWithNoTextIsKeptOnAnthropicsAPI(t *testing.T) {
+	good := b64([]byte{0x12, 0x01})
+	official := cctx()
+	official.Official = true
+	out, err := ClaudeCodec{}.WriteRequest(toolTurnBlank(good), official)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gjson.GetBytes(out, "messages.1.content.0.signature").String(); got != good {
+		t.Errorf("the signed block with no text was dropped: %s", out)
+	}
+	if gjson.GetBytes(out, "messages.1.content.0.thinking").Type != gjson.String {
+		t.Errorf("the block must carry its thinking field even when empty: %s", out)
+	}
+	if gjson.GetBytes(out, "thinking.type").String() != "enabled" || official.ThinkingOff {
+		t.Errorf("a tool turn that kept its signed block lost thinking: %s", out)
+	}
+
+	for name, sig := range map[string]string{"unsigned": "", "foreign": "foreign"} {
+		c := cctx()
+		c.Official = true
+		out, _ = ClaudeCodec{}.WriteRequest(toolTurnBlank(sig), c)
+		if strings.Contains(string(out), `"type":"thinking"`) {
+			t.Errorf("%s: a blank block that Anthropic could not accept was sent: %s", name, out)
+		}
+	}
+
+	// Off Anthropic's own API a blank block stays out even with a well-formed
+	// signature: only the provider's own API is known to take one.
+	for name, sig := range map[string]string{"foreign": "foreign", "genuine": good} {
+		gw := cctx()
+		out, _ = ClaudeCodec{}.WriteRequest(toolTurnBlank(sig), gw)
+		if strings.Contains(string(out), `"type":"thinking"`) {
+			t.Errorf("%s: a gateway was sent a blank block: %s", name, out)
+		}
+	}
+}
+
+func toolTurnBlank(sig string) *translate.Request {
+	r := toolTurn(sig)
+	r.Messages[1].Reasoning = ""
+	return r
+}
+
+func TestAClaudeAnswerWithASignatureAndNoThinkingTextKeepsTheSignature(t *testing.T) {
+	sig := b64([]byte{0x12, 0x01})
+	body := `{"id":"m","type":"message","role":"assistant","model":"claude-opus-5","content":[{"type":"thinking","thinking":"","signature":"` + sig + `"},{"type":"tool_use","id":"t1","name":"run","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`
+	resp, err := ClaudeCodec{}.ReadResponse([]byte(body), cctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Message.ReasoningSignature != sig || resp.Message.Reasoning != "" {
+		t.Fatalf("the signature of a blank block was lost: %+v", resp.Message)
+	}
+	written, err := ClaudeCodec{}.WriteResponse(resp, cctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gjson.GetBytes(written, "content.0.signature").String() != sig {
+		t.Errorf("a Claude client was not handed the block it must replay: %s", written)
+	}
+
+	// The same through a stream: a signature_delta with no thinking_delta.
+	r := ClaudeCodec{}.NewStreamReader(cctx())
+	r.Read("content_block_start", []byte(`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`))
+	got := r.Read("content_block_delta", []byte(`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"`+sig+`"}}`))
+	if len(got) != 1 || got[0].Signature != sig {
+		t.Fatalf("a stream signature with no thinking text: %+v", got)
+	}
+}
+
+// A client that replays a blank signed block through the Claude format gets it
+// back out, signature included.
+func TestAReplayedBlankSignedBlockSurvivesTheReader(t *testing.T) {
+	sig := b64([]byte{0x12, 0x01})
+	body := `{"model":"claude-opus-5","max_tokens":10,"thinking":{"type":"enabled","budget_tokens":2048},"messages":[{"role":"user","content":"q"},{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"` + sig + `"},{"type":"tool_use","id":"t1","name":"run","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}]}`
+	req, err := ClaudeCodec{}.ReadRequest([]byte(body), cctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	official := cctx()
+	official.Official = true
+	out, err := ClaudeCodec{}.WriteRequest(req, official)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gjson.GetBytes(out, "messages.1.content.0.signature").String() != sig || official.ThinkingOff {
+		t.Errorf("a replayed blank signed block was lost: %s", out)
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+// Anthropic verifies a signature over the block it signed. Two signed blocks
+// folded into one hub message would go back as one block holding both texts under
+// the last signature, which no block ever carried, so neither survives.
+func TestTwoSignedThinkingBlocksOfOneTurnAreNeverFusedUnderOneSignature(t *testing.T) {
+	a, b := b64([]byte{0x12, 0x01}), b64([]byte{0x12, 0x02})
+	body := `{"model":"claude-opus-5","max_tokens":10,"thinking":{"type":"enabled","budget_tokens":2048},"messages":[{"role":"user","content":"q"},{"role":"assistant","content":[{"type":"thinking","thinking":"one","signature":"` + a + `"},{"type":"thinking","thinking":"two","signature":"` + b + `"},{"type":"tool_use","id":"t1","name":"run","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}]}`
+	req, err := ClaudeCodec{}.ReadRequest([]byte(body), cctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	official := cctx()
+	official.Official = true
+	out, err := ClaudeCodec{}.WriteRequest(req, official)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, th := range gjson.GetBytes(out, "messages.1.content").Array() {
+		if th.Get("type").String() != "thinking" {
+			continue
+		}
+		if th.Get("thinking").String() == "onetwo" || (th.Get("signature").String() == b && th.Get("thinking").String() != "two") {
+			t.Fatalf("two blocks were fused under one signature: %s", out)
+		}
+	}
+}
+
+func recordBlocks(c *translate.Ctx) *[]translate.ThinkingBlock {
+	var got []translate.ThinkingBlock
+	c.OnThinking = func(b translate.ThinkingBlock) { got = append(got, b) }
+	return &got
+}
+
+func TestEverySignedBlockOfAnAnswerIsHandedOverWhole(t *testing.T) {
+	body := `{"id":"m","type":"message","role":"assistant","model":"claude-opus-5","content":[` +
+		`{"type":"thinking","thinking":"one","signature":"SIG-1"},{"type":"redacted_thinking","data":"DATA"},` +
+		`{"type":"thinking","thinking":"","signature":"SIG-2"},{"type":"thinking","thinking":"unsigned"},` +
+		`{"type":"text","text":"hi"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
+	c := cctx()
+	got := recordBlocks(c)
+	if _, err := (ClaudeCodec{}).ReadResponse([]byte(body), c); err != nil {
+		t.Fatal(err)
+	}
+	want := []translate.ThinkingBlock{
+		{Type: "thinking", Text: "one", Signature: "SIG-1"},
+		{Type: "redacted_thinking", Data: "DATA"},
+		{Type: "thinking", Signature: "SIG-2"},
+	}
+	if len(*got) != len(want) {
+		t.Fatalf("%+v", *got)
+	}
+	for i := range want {
+		if (*got)[i] != want[i] {
+			t.Errorf("block %d: %+v, want %+v", i, (*got)[i], want[i])
+		}
+	}
+}
+
+func TestEverySignedBlockOfAStreamIsHandedOverOnceItCloses(t *testing.T) {
+	c := cctx()
+	got := recordBlocks(c)
+	r := ClaudeCodec{}.NewStreamReader(c)
+	read := func(event, data string) { r.Read(event, []byte(data)) }
+	read("message_start", `{"type":"message_start","message":{"id":"m","model":"claude-opus-5"}}`)
+	read("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`)
+	read("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"he"}}`)
+	read("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"llo"}}`)
+	read("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SI"}}`)
+	read("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"G-1"}}`)
+	if len(*got) != 0 {
+		t.Fatalf("a block was reported before it closed: %+v", *got)
+	}
+	read("content_block_stop", `{"type":"content_block_stop","index":0}`)
+	read("content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"DATA"}}`)
+	read("content_block_stop", `{"type":"content_block_stop","index":1}`)
+	read("content_block_start", `{"type":"content_block_start","index":2,"content_block":{"type":"thinking","thinking":""}}`)
+	read("content_block_delta", `{"type":"content_block_delta","index":2,"delta":{"type":"thinking_delta","thinking":"no signature"}}`)
+	read("content_block_stop", `{"type":"content_block_stop","index":2}`)
+	want := []translate.ThinkingBlock{
+		{Type: "thinking", Text: "hello", Signature: "SIG-1"},
+		{Type: "redacted_thinking", Data: "DATA"},
+	}
+	if len(*got) != len(want) || (*got)[0] != want[0] || (*got)[1] != want[1] {
+		t.Fatalf("%+v", *got)
+	}
+}
+
+func TestAReaderWithNoTapIsUnchanged(t *testing.T) {
+	r := ClaudeCodec{}.NewStreamReader(cctx())
+	r.Read("content_block_start", []byte(`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`))
+	r.Read("content_block_delta", []byte(`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"S"}}`))
+	r.Read("content_block_stop", []byte(`{"type":"content_block_stop","index":0}`))
+}
+
+func TestTheToolCallsOfAnAnswerAreHandedOverInOrder(t *testing.T) {
+	body := `{"id":"m","type":"message","role":"assistant","model":"claude-opus-5","content":[` +
+		`{"type":"thinking","thinking":"a","signature":"S1"},{"type":"tool_use","id":"toolu_1","name":"a","input":{}},` +
+		`{"type":"thinking","thinking":"b","signature":"S2"},{"type":"tool_use","id":"toolu_2","name":"b","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`
+	c := cctx()
+	var seen []string
+	c.OnToolUse = func(id string) { seen = append(seen, id) }
+	var order []string
+	c.OnThinking = func(b translate.ThinkingBlock) { order = append(order, "think:"+b.Signature) }
+	c.OnToolUse = func(id string) { order = append(order, "call:"+id) }
+	if _, err := (ClaudeCodec{}).ReadResponse([]byte(body), c); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(order, ",") != "think:S1,call:toolu_1,think:S2,call:toolu_2" {
+		t.Fatalf("%v (%v)", order, seen)
+	}
+
+	// The same through a stream.
+	c2 := cctx()
+	var got []string
+	c2.OnThinking = func(b translate.ThinkingBlock) { got = append(got, "think:"+b.Signature) }
+	c2.OnToolUse = func(id string) { got = append(got, "call:"+id) }
+	r := ClaudeCodec{}.NewStreamReader(c2)
+	read := func(event, data string) { r.Read(event, []byte(data)) }
+	read("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`)
+	read("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"S1"}}`)
+	read("content_block_stop", `{"type":"content_block_stop","index":0}`)
+	read("content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"a"}}`)
+	read("content_block_stop", `{"type":"content_block_stop","index":1}`)
+	if strings.Join(got, ",") != "think:S1,call:toolu_1" {
+		t.Fatalf("%v", got)
+	}
+}
+
+// fakeThinking is a store that holds fixed segments and a set of issued
+// signatures, for the writer's side of the contract.
+type fakeThinking struct {
+	segs   []translate.ThinkingSegment
+	conn   string
+	issued map[string]bool
+	asked  [][]string
+}
+
+func (f *fakeThinking) Restore(ids []string, conn string) ([]translate.ThinkingSegment, bool) {
+	f.asked = append(f.asked, ids)
+	if f.segs == nil || conn == "" || conn != f.conn {
+		return nil, false
+	}
+	out := make([]translate.ThinkingSegment, len(f.segs))
+	for i, s := range f.segs {
+		out[i] = translate.ThinkingSegment{ToolUseID: s.ToolUseID, Blocks: append([]translate.ThinkingBlock(nil), s.Blocks...)}
+	}
+	return out, true
+}
+
+func (f *fakeThinking) Known(sig string) bool { return f.issued[sig] }
+
+func officialThinking(f *fakeThinking) *translate.Ctx {
+	c := cctx()
+	c.Official, c.Provider, c.Signed, c.Connection = true, "claude", f, "conn-1"
+	return c
+}
+
+func unsignedToolTurn() *translate.Request {
+	r := toolTurn("")
+	r.Messages[1].Reasoning = ""
+	return r
+}
+
+func TestAStoredTurnIsPutBackBeforeItsToolCallAndKeepsThinkingOn(t *testing.T) {
+	f := &fakeThinking{conn: "conn-1", segs: []translate.ThinkingSegment{{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{
+		{Type: "thinking", Text: "plan", Signature: b64([]byte{0x12, 0x01})}, {Type: "redacted_thinking", Data: "D"}}}}}
+	c := officialThinking(f)
+	out, err := ClaudeCodec{}.WriteRequest(unsignedToolTurn(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := gjson.GetBytes(out, "messages.1.content").Array()
+	if len(content) != 3 || content[0].Get("type").String() != "thinking" || content[1].Get("type").String() != "redacted_thinking" || content[2].Get("type").String() != "tool_use" {
+		t.Fatalf("%s", out)
+	}
+	if content[0].Get("thinking").String() != "plan" || content[0].Get("signature").String() != b64([]byte{0x12, 0x01}) || content[1].Get("data").String() != "D" {
+		t.Fatalf("a block is not what was stored: %s", out)
+	}
+	if gjson.GetBytes(out, "thinking.type").String() != "enabled" || c.ThinkingOff {
+		t.Fatalf("thinking was turned off though the turn was restored: %s", out)
+	}
+	if len(c.Restored) != 1 || c.Restored[0] != "toolu_1" {
+		t.Errorf("the writer did not say what it restored: %v", c.Restored)
+	}
+}
+
+func TestTwoToolCallsGetEachTheirOwnBlocksInFrontOfThem(t *testing.T) {
+	f := &fakeThinking{conn: "conn-1", segs: []translate.ThinkingSegment{
+		{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "a", Signature: b64([]byte{0x12, 0x01})}}},
+		{ToolUseID: "toolu_2", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "b", Signature: b64([]byte{0x12, 0x02})}}},
+	}}
+	r := unsignedToolTurn()
+	r.Messages[1].ToolCalls = append(r.Messages[1].ToolCalls, translate.ToolCall{ID: "toolu_2", Name: "run", Arguments: "{}"})
+	r.Messages = append(r.Messages, translate.Message{Role: translate.RoleTool, ToolCallID: "toolu_2", Content: translate.TextPart("done2")})
+	out, err := ClaudeCodec{}.WriteRequest(r, officialThinking(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, b := range gjson.GetBytes(out, "messages.1.content").Array() {
+		kinds = append(kinds, b.Get("type").String()+":"+b.Get("id").String()+b.Get("thinking").String())
+	}
+	if strings.Join(kinds, ",") != "thinking:a,tool_use:toolu_1,thinking:b,tool_use:toolu_2" {
+		t.Fatalf("%v: %s", kinds, out)
+	}
+}
+
+// Anthropic wants a thinking-enabled assistant turn to open with its thinking, and
+// an OpenAI client sends the turn's text back beside its tool calls: the restored
+// blocks go in front of that text, not after it.
+func TestRestoredThinkingOpensATurnThatAlsoCarriesText(t *testing.T) {
+	f := &fakeThinking{conn: "conn-1", segs: []translate.ThinkingSegment{
+		{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "a", Signature: b64([]byte{0x12, 0x01})}}},
+		{ToolUseID: "toolu_2", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "b", Signature: b64([]byte{0x12, 0x02})}}},
+	}}
+	r := unsignedToolTurn()
+	r.Messages[1].Content = translate.TextPart("let me run both")
+	r.Messages[1].ToolCalls = append(r.Messages[1].ToolCalls, translate.ToolCall{ID: "toolu_2", Name: "run", Arguments: "{}"})
+	r.Messages = append(r.Messages, translate.Message{Role: translate.RoleTool, ToolCallID: "toolu_2", Content: translate.TextPart("done2")})
+	out, err := ClaudeCodec{}.WriteRequest(r, officialThinking(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, b := range gjson.GetBytes(out, "messages.1.content").Array() {
+		kinds = append(kinds, b.Get("type").String())
+	}
+	if strings.Join(kinds, ",") != "thinking,text,tool_use,thinking,tool_use" {
+		t.Fatalf("%v: %s", kinds, out)
+	}
+}
+
+// A caller that passes no context still reads an answer that calls a tool.
+func TestAnAnswerWithAToolCallIsReadWithNoContext(t *testing.T) {
+	body := []byte(`{"id":"m","type":"message","role":"assistant","model":"c","content":[{"type":"thinking","thinking":"t","signature":"` + b64([]byte{0x12, 0x01}) + `"},` +
+		`{"type":"tool_use","id":"toolu_1","name":"run","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`)
+	resp, err := ClaudeCodec{}.ReadResponse(body, nil)
+	if err != nil || len(resp.Message.ToolCalls) != 1 {
+		t.Fatalf("%+v %v", resp, err)
+	}
+}
+
+func TestNothingIsRestoredWhereItCouldBeRefusedOrIsNotNeeded(t *testing.T) {
+	blocks := []translate.ThinkingSegment{{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "p", Signature: b64([]byte{0x12, 0x01})}}}}
+	for name, tc := range map[string]struct {
+		c   func() *translate.Ctx
+		req func() *translate.Request
+	}{
+		"another account": {func() *translate.Ctx {
+			c := officialThinking(&fakeThinking{conn: "conn-1", segs: blocks})
+			c.Connection = "conn-2"
+			return c
+		}, unsignedToolTurn},
+		"no account yet": {func() *translate.Ctx {
+			c := officialThinking(&fakeThinking{conn: "conn-1", segs: blocks})
+			c.Connection = ""
+			return c
+		}, unsignedToolTurn},
+		"a gateway": {func() *translate.Ctx {
+			c := officialThinking(&fakeThinking{conn: "conn-1", segs: blocks})
+			c.Official = false
+			return c
+		}, unsignedToolTurn},
+		"thinking off": {func() *translate.Ctx { return officialThinking(&fakeThinking{conn: "conn-1", segs: blocks}) }, func() *translate.Request {
+			r := unsignedToolTurn()
+			r.Thinking = translate.Thinking{Mode: "none"}
+			return r
+		}},
+		"no thinking asked": {func() *translate.Ctx { return officialThinking(&fakeThinking{conn: "conn-1", segs: blocks}) }, func() *translate.Request {
+			r := unsignedToolTurn()
+			r.Thinking = translate.Thinking{}
+			return r
+		}},
+		"no store": {func() *translate.Ctx { c := officialThinking(nil); c.Signed = nil; return c }, unsignedToolTurn},
+	} {
+		out, err := ClaudeCodec{}.WriteRequest(tc.req(), tc.c())
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if strings.Contains(string(out), `"type":"thinking"`) {
+			t.Errorf("%s: a block was restored: %s", name, out)
+		}
+	}
+}
+
+func TestAClientsOwnSignedBlockIsNeverReplacedByAStoredOne(t *testing.T) {
+	good := b64([]byte{0x12, 0x07})
+	f := &fakeThinking{conn: "conn-1", segs: []translate.ThinkingSegment{{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "stored", Signature: b64([]byte{0x12, 0x01})}}}}}
+	c := officialThinking(f)
+	out, err := ClaudeCodec{}.WriteRequest(toolTurn(good), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "stored") || gjson.GetBytes(out, "messages.1.content.0.signature").String() != good || len(c.Restored) != 0 {
+		t.Fatalf("the client's own block was replaced: %s", out)
+	}
+}
+
+func TestAStoredTurnWithNoToolCallInThisMessageIsLeftAlone(t *testing.T) {
+	f := &fakeThinking{conn: "conn-1", segs: []translate.ThinkingSegment{{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "p", Signature: b64([]byte{0x12, 0x01})}}}}}
+	r := unsignedToolTurn()
+	r.Messages[1].ToolCalls = nil
+	r.Messages[1].Content = translate.TextPart("plain answer")
+	r.Messages = r.Messages[:2]
+	r.Messages = append(r.Messages, translate.Message{Role: translate.RoleUser, Content: translate.TextPart("more")})
+	out, _ := ClaudeCodec{}.WriteRequest(r, officialThinking(f))
+	if strings.Contains(string(out), `"type":"thinking"`) || len(f.asked) != 0 {
+		t.Fatalf("a message with no tool call asked the store: %v %s", f.asked, out)
+	}
+}
+
+func TestASignatureTheUpstreamIssuedIsKeptWhateverItsFormat(t *testing.T) {
+	odd := "ZZ-a-format-nobody-wrote-a-validator-for"
+	f := &fakeThinking{issued: map[string]bool{odd: true}}
+	c := officialThinking(f)
+	out, err := ClaudeCodec{}.WriteRequest(toolTurn(odd), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gjson.GetBytes(out, "messages.1.content.0.signature").String() != odd || gjson.GetBytes(out, "thinking.type").String() != "enabled" || c.ThinkingOff {
+		t.Fatalf("an issued signature was dropped: %s", out)
+	}
+	// One nobody issued and the validator does not know is still dropped.
+	out, _ = ClaudeCodec{}.WriteRequest(toolTurn("ZZ-forged"), officialThinking(&fakeThinking{}))
+	if strings.Contains(string(out), "ZZ-forged") {
+		t.Fatalf("a forged signature reached Anthropic: %s", out)
+	}
+}
+
+func TestADroppedSignatureIsReportedByItsFirstFourCharactersOnly(t *testing.T) {
+	var warned []string
+	c := officialThinking(&fakeThinking{})
+	c.Warn = func(prefix string) { warned = append(warned, prefix) }
+	ClaudeCodec{}.WriteRequest(toolTurn("QQQQ-forged"), c)
+	ClaudeCodec{}.WriteRequest(toolTurn("cache#RRRR-forged"), c)
+	ClaudeCodec{}.WriteRequest(toolTurn("ab"), c)
+	if strings.Join(warned, "|") != "QQQQ|RRRR|ab" {
+		t.Fatalf("%v", warned)
+	}
+	// A signature that is accepted, or any request off Anthropic's own API, is
+	// never reported.
+	warned = nil
+	ClaudeCodec{}.WriteRequest(toolTurn(b64([]byte{0x12, 0x01})), c)
+	gw := cctx()
+	gw.Warn = c.Warn
+	ClaudeCodec{}.WriteRequest(toolTurn("ZZZZ-forged"), gw)
+	if len(warned) != 0 {
+		t.Fatalf("%v", warned)
+	}
+}
+
+// Whatever reasoning the client sent, with or without a signature, is its own.
+// Only a message that carries none at all is given a stored block.
+func TestAMessageThatCarriesAnyReasoningOfItsOwnAsksNothingOfTheStore(t *testing.T) {
+	seg := []translate.ThinkingSegment{{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "stored", Signature: b64([]byte{0x12, 0x01})}}}}
+	for name, mutate := range map[string]func(*translate.Message){
+		"text only":      func(m *translate.Message) { m.Reasoning = "client text" },
+		"signature only": func(m *translate.Message) { m.ReasoningSignature = b64([]byte{0x12, 0x07}) },
+	} {
+		f := &fakeThinking{conn: "conn-1", segs: seg}
+		r := unsignedToolTurn()
+		mutate(&r.Messages[1])
+		out, _ := ClaudeCodec{}.WriteRequest(r, officialThinking(f))
+		if len(f.asked) != 0 || strings.Contains(string(out), "stored") {
+			t.Errorf("%s: the store was consulted: %v %s", name, f.asked, out)
+		}
+	}
+}
+
+func TestABlockStoredForACallThisMessageDoesNotMakeIsNotUsed(t *testing.T) {
+	f := &fakeThinking{conn: "conn-1", segs: []translate.ThinkingSegment{
+		{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "mine", Signature: b64([]byte{0x12, 0x01})}}},
+		{ToolUseID: "toolu_elsewhere", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "not mine", Signature: b64([]byte{0x12, 0x02})}}},
+	}}
+	c := officialThinking(f)
+	out, _ := ClaudeCodec{}.WriteRequest(unsignedToolTurn(), c)
+	if strings.Contains(string(out), "not mine") || !strings.Contains(string(out), "mine") {
+		t.Fatalf("%s", out)
+	}
+	if len(c.Restored) != 1 || c.Restored[0] != "toolu_1" {
+		t.Fatalf("%v", c.Restored)
+	}
+}
+
+func TestNoAccountMeansTheStoreIsNeverAsked(t *testing.T) {
+	f := &fakeThinking{conn: "", segs: []translate.ThinkingSegment{{ToolUseID: "toolu_1", Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "stored", Signature: b64([]byte{0x12, 0x01})}}}}}
+	c := officialThinking(f)
+	c.Connection = ""
+	ClaudeCodec{}.WriteRequest(unsignedToolTurn(), c)
+	if len(f.asked) != 0 {
+		t.Fatalf("a store was asked with no account: %v", f.asked)
 	}
 }

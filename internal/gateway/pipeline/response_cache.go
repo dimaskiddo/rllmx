@@ -48,6 +48,7 @@ type Loader interface {
 	Load(ctx context.Context, g cache.Group, key string, ttl time.Duration, load func(context.Context) ([]byte, error)) ([]byte, error)
 	Get(g cache.Group, key string) ([]byte, bool)
 	Set(g cache.Group, key string, val []byte, ttl time.Duration)
+	Delete(g cache.Group, key string)
 }
 
 // ResponseCache holds the pieces the opt-in answer cache needs. A nil value is
