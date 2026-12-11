@@ -2407,11 +2407,20 @@ func TestTheComboTimeoutsAreSetInTheDialogAndShownBesideTheLimits(t *testing.T) 
 	// The timeouts belong to the combo as a whole, not to its member list, and
 	// each box gets a full row so a long hint stays readable.
 	nameAt, firstAt, modelsAt := strings.Index(dialog, `id="combo-name"`), strings.Index(dialog, `id="combo-first-token"`), strings.Index(dialog, `combos.modelsTitle`)
-	if !(nameAt < firstAt && firstAt < modelsAt) {
-		t.Error("the timeouts do not sit between the name and the models")
+	if !(nameAt < modelsAt && modelsAt < firstAt) {
+		t.Error("the timeouts do not follow the models")
 	}
 	if strings.Contains(dialog, "rl-fields") {
 		t.Error("the two timeout boxes share a grid instead of stacking")
+	}
+	// The grace period only means something beside a timer, so its box stays
+	// hidden until one is typed rather than sitting there inert.
+	gateAt, graceAt := strings.Index(dialog, `x-show="form.firstToken.trim() !== ''"`), strings.Index(dialog, `id="combo-grace"`)
+	if !(firstAt < gateAt && gateAt < graceAt) {
+		t.Error("the grace box is not revealed by the timer above it")
+	}
+	if strings.Contains(dialog, `x-bind:disabled="form.firstToken`) {
+		t.Error("the grace box is disabled rather than hidden")
 	}
 	for _, key := range []string{"combos.timeoutsHint", "combos.firstTokenHint", "combos.graceHint"} {
 		if text := loadTranslations(t, "en")[key]; len(text) > 90 {
@@ -2442,14 +2451,14 @@ func TestTheComboTimeoutsAreSetInTheDialogAndShownBesideTheLimits(t *testing.T) 
 		}
 	}
 	// A grace period beside no timer means nothing, so clearing the timer must
-	// clear it as well.
+	// skip its range check as well as its value: the box is hidden by then.
 	for _, want := range []string{"readSeconds(this.form.firstToken, 1, 600)", "readSeconds(this.form.grace, 0, 86400)"} {
 		if !strings.Contains(save, want) {
 			t.Errorf("saveForm does not hold the timeouts to the range the server accepts: missing %s", want)
 		}
 	}
-	if !strings.Contains(save, `firstToken === "" ? "" : grace`) {
-		t.Error("saveForm keeps a grace period after the timer is cleared")
+	if !strings.Contains(save, `firstToken === "" ? "" : readSeconds(this.form.grace`) {
+		t.Error("saveForm checks or stores a grace period after the timer is cleared")
 	}
 }
 

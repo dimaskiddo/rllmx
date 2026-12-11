@@ -438,7 +438,9 @@ window.Alpine.data("combosPage", () => Object.assign({
       this.form.error = t("combos.firstTokenRange");
       return;
     }
-    const grace = readSeconds(this.form.grace, 0, 86400);
+    // The grace box is hidden without a timer, so its text is not checked then:
+    // a stale value in a box the reader cannot see must not block Save.
+    const grace = firstToken === "" ? "" : readSeconds(this.form.grace, 0, 86400);
     if (grace === null) {
       this.form.error = t("combos.graceRange");
       return;
@@ -451,11 +453,11 @@ window.Alpine.data("combosPage", () => Object.assign({
       } else {
         await api("/api/combos", { method: "POST", body: body });
       }
-      // The grace period only means something beside a timer, so clearing the
-      // timer clears it too. A combo that never had either stores nothing.
+      // A grace period beside no timer means nothing, so clearing the timer
+      // stores neither. A combo that never had either stores nothing.
       const stored = this.entryFor({ name: this.form.was });
       if (firstToken !== "" || stored.firstTokenTimeoutMs || stored.firstTokenGraceMs !== undefined) {
-        const patch = { firstTokenTimeoutMs: firstToken, firstTokenGraceMs: firstToken === "" ? "" : grace };
+        const patch = { firstTokenTimeoutMs: firstToken, firstTokenGraceMs: grace };
         if (!(await this.writeEntry({ name: name }, patch))) {
           this.form.error = t("combos.timeoutsNotSaved");
           this.form.busy = false;
