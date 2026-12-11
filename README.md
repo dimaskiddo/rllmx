@@ -2,9 +2,9 @@
 
 # 🔀 Router-LLM - Single Endpoint for Every LLM Provider
 
-**Router-LLM** (short name **RLLM**, binary `rllmx`) is an LLM gateway in Go, built directly on gin and the standard library. One base URL routes each request to a configured provider, in the OpenAI, Anthropic, Gemini and Responses shapes, with account and model fallback, OAuth refresh, and usage and cost tracking.
+**Router-LLM** (short name **RLLM**, binary `rllmx`) is an LLM gateway in Go, built directly on gin and the standard library. One base URL routes each request to a configured provider, in the OpenAI, Anthropic, Gemini, Responses and Ollama shapes, with account and model fallback, OAuth refresh, guardrails on what leaves the gateway, and usage and cost tracking.
 
-It is a Go rewrite of [9Router](https://github.com/decolua/9router) and follows its extended fork [9Router-Extended](https://github.com/thunderkex/9router-extended), written independently, and opens an existing 9router database as a drop-in replacement. It ships as one static `CGO_ENABLED=0` binary with an embedded dashboard, under the MIT License.
+It is a Go rewrite of [9Router](https://github.com/decolua/9router) and follows its extended fork [9Router-Extended](https://github.com/thunderkex/9router-extended), written independently, and opens an existing 9router database as a drop-in replacement. The reference versions it follows are pinned in [docs/PARITY.md](docs/PARITY.md). It ships as one static `CGO_ENABLED=0` binary with an embedded dashboard, under the MIT License.
 
 **Scope:** an LLM request router. No MITM interception, tunnels, installers, launchers or cloud sync.
 
@@ -12,18 +12,22 @@ It is a Go rewrite of [9Router](https://github.com/decolua/9router) and follows 
 
 ## ✨ Why Router-LLM?
 
-*   **🔌 Single Endpoint:** `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, Gemini `/v1beta` plus `/v1/models`, embeddings, images and audio on one port. Claude Code, Codex and the OpenAI SDKs work against it unchanged.
+*   **🔌 Single Endpoint:** `/v1/chat/completions`, `/v1/messages` (with `count_tokens`), `/v1/responses` (with `compact`), Gemini `/v1beta` and Ollama `/api/chat` plus `/v1/models`, embeddings, images, audio, video, search, page fetch and `/v1/usage` on one port. Claude Code, Codex and the OpenAI SDKs work against it unchanged.
 *   **🔁 Format Translation:** an OpenAI Chat hub with Claude, Gemini, Responses, Kiro, Cursor and Ollama both ways, streaming.
-*   **🧩 Combos:** an ordered member list with fallback, round-robin, a smart router, a judge-merged fusion panel, and a vision and audio adapter for a model that cannot read the turn. Each row reads the smallest context window and output its members promise.
-*   **♻️ Account Rotation & Cooldown:** many accounts per provider, fill-first, sticky round-robin or least-busy, per-model locks, exponential backoff on 429.
+*   **🧩 Combos:** an ordered member list with fallback, round-robin, a smart router, a judge-merged fusion panel, and a vision and audio adapter for a model that cannot read the turn. A member that is not the last can carry a first-token timeout. Each row reads the smallest context window and output its members promise. Auto plan sends a hard task to a planning combo first.
+*   **♻️ Account Rotation & Cooldown:** many accounts per provider, fill-first, sticky round-robin or least-busy, per-model locks, exponential backoff on 429, and a Model Auto-Switcher that moves a task to a second model after its request limit.
 *   **🔑 OAuth & Tokens:** Claude Code, Codex, GitHub Copilot, Gemini CLI, Kiro; refresh before expiry, on 401 and in the background; plus token and PAT importers for the providers that take one.
 *   **🖼️ Media:** embeddings, image generation, speech, transcription, voice lists, video, web search, page fetch, and the web providers.
 *   **✂️ Token Savers & Skills:** RTK tool-output filters, two built-in prompt styles, a custom prompt, an Allow REA safety-paragraph stripper, an optional Headroom sidecar and a watermark remover that also strips invisible characters from answers. A skill registry with memory, commit and design skills, Skills Studio for declarative rules, and a synced catalog. Skills are data and are never executed as code.
-*   **🩺 Health Aware:** latency and success tracking, a circuit breaker, model probes, ranked combo suggestions, and a quota tracker that reads each provider's limits and, where the provider grants one, resets a window.
+*   **🛡️ Guardrails:** secrets and personal data (keys, tokens, private keys, JWTs, emails, phone numbers, cards, IBANs and national ids) found on the outgoing request are redacted, masked and restored in the answer, or refused. Custom RE2 and keyword rules, a mode per detector, and a dashboard page with a dry run. Stalled tool-loop detection can nudge the model or refuse the request.
+*   **🚦 Per-Key Limits:** a key can carry a model allow-list, request, token and cost budgets, and rate limits with a first-in-first-out queue, plus a per-address ceiling across keys.
+*   **🩺 Health Aware:** latency and success tracking, a per-model circuit breaker with a background trial, model probes, ranked combo suggestions, and a quota tracker that reads each provider's limits and, where the provider grants one, resets a window.
+*   **🌐 Outbound Network:** every call passes an SSRF-guarded dialer with TLS always verified. HTTP/3 with an HTTP/2 fallback, opt-in post-quantum key exchange, a browser handshake for web-session providers, and Claude Code's own handshake for Claude's login (the live Anthropic check is still owed). Signed thinking a non-Claude client cannot send back is kept in memory and restored.
 *   **🗂️ Drop-In Database:** the 9router SQLite schema for providers, keys, combos and settings; SQLite by default, PostgreSQL optional, credentials sealed.
 *   **📈 Usage Analytics:** one metadata-only row per request (key, model, tokens, cost, latency) in a separate store, with no bodies and no prompts.
 *   **⚡ Cache:** in-process by default, Redis optional (over TLS with a verified server), requests survive a Redis loss. An exact response cache plus an optional semantic layer that answers a rephrased request from a stored one.
-*   **📊 Dashboard & Binary:** sign-in, endpoint and keys with users and roles, every provider login flow, combos, usage, quota, pricing, console log, settings and single sign-on, skills, token savers, and an About page whose admin action updates the binary. Pure Go, Linux, macOS and Windows, amd64 and arm64.
+*   **🔭 Observability:** a `GET /metrics` export for Prometheus behind a token, optional OpenTelemetry tracing that records span names and timings and never a key, prompt or body, and an uptime heartbeat for a push monitor.
+*   **📊 Dashboard & Binary:** sign-in with a password, CAPTCHA, OIDC or SAML, endpoint and keys with users and roles, every provider login flow, combos, usage, quota, pricing, console log, guardrails, settings, skills, token savers, auto plan, and an About page whose admin action updates the binary. English and Indonesian. Pure Go, Linux, macOS and Windows, amd64 and arm64.
 
 ---
 
@@ -45,7 +49,8 @@ graph TD
 
     subgraph "Router-LLM"
         API --> Auth["API key / session"]
-        Auth --> Cache["Response cache<br/>exact + semantic"]
+        Auth --> Guard["Guardrails,<br/>tool-loop check"]
+        Guard --> Cache["Response cache<br/>exact + semantic"]
         Cache --> Pipe["Pipeline"]
         Pipe --> Combo["Model resolution, combos"]
         Combo --> Acct["Account selection, cooldown"]
@@ -198,7 +203,7 @@ Local database only. `keys` and `password` take hidden input, never flags or env
 
 ### Connecting a client
 
-Point the client's base URL at the router and use a key created in the dashboard. Chat, messages, responses, models, embeddings, image generation, speech and transcription are served.
+Point the client's base URL at the router and use a key created in the dashboard. Chat, messages, responses, Gemini and Ollama requests, models, embeddings, image generation, speech, transcription, voices, video, web search and page fetch are served.
 
 ```sh
 # OpenAI SDKs and compatible tools
@@ -239,6 +244,7 @@ Routing strategies, token savers, the response cache and its semantic layer are 
 make test        # go test ./... (CGO off)
 make test-race   # with the race detector (needs a C toolchain, tests only)
 make test-pg     # the PostgreSQL suite
+make test-docker # the container image on a bind mount
 ```
 
 PostgreSQL tests read `TEST_PG_DSN` (a database where the user may create and drop schemas) and skip when it is unset.
@@ -274,7 +280,12 @@ Pure Go, no CGO. Approved modules and the rules for adding one: [`docs/ARCHITECT
 | **[gofrs/flock](https://github.com/gofrs/flock)** | the data-directory lock |
 | **[godotenv](https://github.com/joho/godotenv)** | the `.env` file, its key names and its syntax checks |
 | **[go-jose/go-jose](https://github.com/go-jose/go-jose)** | OIDC token key selection |
-| **[russellhaering/goxmldsig](https://github.com/russellhaering/goxmldsig)** | SAML signature verification |
+| **[russellhaering/goxmldsig](https://github.com/russellhaering/goxmldsig)** and **[beevik/etree](https://github.com/beevik/etree)** | SAML signature verification and the XML it reads |
+| **[refraction-networking/utls](https://github.com/refraction-networking/utls)** | the browser and Claude Code TLS handshakes |
+| **[quic-go](https://github.com/quic-go/quic-go)** | HTTP/3 upstream calls, with an HTTP/2 fallback |
+| **[klauspost/compress](https://github.com/klauspost/compress)** | decoding `zstd` answers |
+| **[cespare/xxhash](https://github.com/cespare/xxhash)** | the Claude CLI's request-body checksum |
+| **[OpenTelemetry Go](https://github.com/open-telemetry/opentelemetry-go)** | optional tracing over OTLP/HTTP |
 | **[golang.org/x/net](https://pkg.go.dev/golang.org/x/net)**, **[golang.org/x/text](https://pkg.go.dev/golang.org/x/text)**, **[golang.org/x/sync](https://pkg.go.dev/golang.org/x/sync)**, **[golang.org/x/term](https://pkg.go.dev/golang.org/x/term)** | HTML parsing and charset decoding, Unicode folding, `singleflight`, the hidden prompt |
 | **[google.golang.org/protobuf](https://pkg.go.dev/google.golang.org/protobuf)** | Cursor's wire format |
 | **[andybalholm/brotli](https://github.com/andybalholm/brotli)** | the Brotli encoder |
@@ -301,7 +312,8 @@ Report a vulnerability through GitHub Security Advisories (the **Security** tab)
 
 - Credentials and OAuth tokens are sealed with `DB_ENCRYPTION_SECRET`.
 - No token, key, cookie or prompt text is ever logged.
-- Every outbound request goes through an SSRF-guarded dialer, with TLS always verified.
+- Every outbound request goes through an SSRF-guarded dialer, with TLS always verified. Hybrid post-quantum key exchange is used wherever a peer supports it.
+- Guardrails find secrets and personal data on the outgoing request and redact, mask or refuse them. They only detect until an admin picks a stricter mode.
 - Protect `DATA_DIR`, set `AUTH_SSO_ADMIN` deliberately, and use a strong dashboard password on any reachable deployment.
 
 More in [`docs/design/`](docs/design/).

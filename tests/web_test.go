@@ -1044,6 +1044,20 @@ func TestTheRequestLogNamesTheKeyThatCalled(t *testing.T) {
 	}
 }
 
+// The log line carries token counts as bare digits; the cells group them the
+// way the Recent card does.
+func TestTheRequestLogGroupsItsTokenCounts(t *testing.T) {
+	page := readWeb(t, "static/pages/usage.html")
+	for _, field := range []string{"inTokens", "outTokens"} {
+		if !strings.Contains(page, `x-text="num(row.`+field+`)"`) {
+			t.Errorf("the request log does not group row.%s", field)
+		}
+		if strings.Contains(page, `x-text="row.`+field+`"`) {
+			t.Errorf("the request log prints row.%s as bare digits", field)
+		}
+	}
+}
+
 // A dialog's hint line sits under its title, in the corner button's column: it
 // keeps clear of the × the same way the title does.
 func TestADialogSubtitleKeepsClearOfTheCloseButton(t *testing.T) {
