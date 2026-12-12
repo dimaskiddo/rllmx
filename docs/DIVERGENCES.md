@@ -1,10 +1,10 @@
-# Router-LLM - Divergences from the Reference
+# RLLMx - Divergences from the Reference
 
-Deliberate differences from 9router. **The detail lives in each design doc's `Divergences` section**, beside the area it describes; this file is only the index.
+Deliberate differences from 9router. The detail lives in each design doc's `Divergences` section; this file is the index.
 
-Each row carries a stable identifier, what we do differently and why it is better, including the reference mechanism it replaces. The reference version is pinned in [`PARITY.md`](PARITY.md); framework choices are not divergences ([`ARCHITECTURE.md`](ARCHITECTURE.md)).
+Each row has a stable identifier, what we do differently, why, and the reference mechanism it replaces. The reference version is pinned in [`PARITY.md`](PARITY.md). Framework choices are not divergences ([`ARCHITECTURE.md`](ARCHITECTURE.md)).
 
-**Identifiers never change,** because other documents cite them. Add a row to the design document of the area, then update the count here.
+**Identifiers never change** (other documents cite them). Add a row to the area's design doc, then update the count here.
 
 | Design doc | Area | Rows | Link |
 |---|---|---|---|
@@ -28,11 +28,11 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 18 | Web Dashboard | 24 | [18-…](design/18-Web-Dashboard.md) |
 | 19 | Go Interfaces | 0 | [19-…](design/19-Go-Interfaces.md) |
 | 20 | Cache | 7 | [20-…](design/20-Cache.md) |
-| 21 | API Key Limits | 6 | [21-…](design/21-API-Key-Limits.md) |
+| 21 | API Key Limits | 7 | [21-…](design/21-API-Key-Limits.md) |
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
 | 25 | Outbound Guardrails | 1 | [25-…](design/25-Outbound-Guardrails.md) |
-| **Total** | | **493** | |
+| **Total** | | **494** | |
 
 ## Kinds
 
@@ -40,7 +40,7 @@ Each row is counted once, by the marker in its Why column.
 
 | Kind | Meaning | Rows |
 |---|---|---|
-| Improvement | Differs from the reference for a stated reason | 421 |
+| Improvement | Differs from the reference for a stated reason | 422 |
 | New Feature | Something the reference does not have | 15 |
 | Trade-Off | A deliberate cost | 18 |
 | Scope Cut | A reference feature not adopted | 23 |
@@ -48,14 +48,12 @@ Each row is counted once, by the marker in its Why column.
 | Temporary | Stopgap until a named later change | 1 |
 | Retired | A framework choice or a rule that no longer applies, or a behavior now the reference's own; the identifier stays citable | 0 |
 | Built As Planned | Was only a schedule change and is now done | 0 |
-| **Total** | | **472** |
-
-Each row names its own identifier; the design doc's `Divergences` table is the list.
+| **Total** | | **473** |
 
 How a row is counted:
-- One row is one entry, even when its # cell lists several identifiers; that is how a rule and its mechanical companion stay together.
-- The marker in the row decides its kind: the last parenthetical label in the Why column, and Improvement when there is none. `go test ./tests -run TestTheDivergenceIndexMatchesTheDocs` checks the row counts and the total against the docs, so the table cannot drift again.
-- 17 identifiers are used by two documents for different rows; the identifiers stay as they are because other docs cite them. They are listed below so no count silently merges two rows.
+- One row is one entry, even when its # cell lists several identifiers (a rule and its mechanical companion stay together).
+- The last parenthetical label in the Why column sets the kind; Improvement when there is none. `go test ./tests -run TestTheDivergenceIndexMatchesTheDocs` checks the row counts and the total against the docs.
+- 17 identifiers are used by two documents for different rows. They stay as they are because other docs cite them, and are listed below so no count merges two rows.
 
 ## Identifier collisions
 

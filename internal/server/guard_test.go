@@ -21,6 +21,7 @@ type fakeAuth struct {
 	uid        string
 	key        bool
 	invalid    bool
+	expired    bool
 	required   bool
 	requireKey bool
 }
@@ -43,6 +44,8 @@ func (f fakeAuth) APIKey(*http.Request) identity.KeyResult {
 		return identity.KeyResult{Status: identity.KeyValid, Caller: identity.Caller{ID: "key-1", Name: "ci"}}
 	case f.invalid:
 		return identity.KeyResult{Status: identity.KeyInvalid}
+	case f.expired:
+		return identity.KeyResult{Status: identity.KeyExpired}
 	}
 	return identity.KeyResult{}
 }
@@ -630,5 +633,16 @@ func TestAClientRouteIsNotNarrowedByTheCookiesRole(t *testing.T) {
 	}
 	if rec := s.call(remotePeer, "GET", "/api/about/update", nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("a dashboard route outside the user list answered %d, want 403", rec.Code)
+	}
+}
+
+func TestAnExpiredKeyIsRefusedAsExpiredAndIsNotCountedAsAGuess(t *testing.T) {
+	a := &throttledAuth{fakeAuth: fakeAuth{expired: true}, limit: 1, fails: map[string]int{}}
+	rec := guardApp(t, a, true).call(remotePeer, "POST", "/v1/chat/completions", map[string]string{"Authorization": "Bearer sk-old"})
+	if rec.Code != 401 || !strings.Contains(rec.Body.String(), "API key expired") {
+		t.Fatalf("an expired key got %d %q", rec.Code, rec.Body.String())
+	}
+	if a.fails[remotePeer.remote] != 0 {
+		t.Fatalf("an expired key counted as %d guesses", a.fails[remotePeer.remote])
 	}
 }

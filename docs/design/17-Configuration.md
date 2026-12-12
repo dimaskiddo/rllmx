@@ -2,7 +2,7 @@
 
 **Status:** done
 
-The settings and variable tables below are parity data: the keys the store reads and writes back. A key whose *behaviour* belongs to a later step is marked there, and that step's design doc owns it.
+The settings and variable tables below are parity data: the keys the store reads and writes back. A key whose behavior belongs to a later step is marked there, and that step's design doc owns it.
 
 Environment variables and an optional `.env` in the working directory (or the file `--env`/`ENV_FILE` names), read once: `config.Load` parses the file and hands it to `settings.Load`, which builds one typed struct; the process environment wins. Each variable is read at its default in `internal/platform/settings/*.go`. The operator-facing list of every variable, with its default and accepted values, is [`docs/ENVIRONMENT.md`](../ENVIRONMENT.md); the rules and the reference mapping stay here.
 
@@ -34,7 +34,7 @@ flowchart LR
 - Every other variable has the form `<GROUP>_<NAME>`, upper case, with no product prefix. Groups: `SERVER` (guard and limit settings), `HTTP` (the listener's timeouts, compression and TLS), `AUTH`, `DB`, `ANALYTICS`, `CACHE`, `LOG`, `STREAM`, `UPSTREAM`, `OAUTH`, `MEDIA`, `SAVER`, `CATALOG`, `TRANSLATOR`, `PROVIDER`, `TRACE`, `SCHEDULED` (the maintenance crons). `DATA_DIR` stands alone.
 - Booleans are `true` or `false`, and the name says what `true` does (`OAUTH_BACKGROUND_REFRESH=true`, never `DISABLE_*`).
 - Durations are Go durations (`200s`, `5m`), so no unit in the name. Sizes and counts carry the unit (`_MB`, `_DAYS`).
-- Secrets and URLs end in `_SECRET`, `_PASSWORD`, `_URL`, so the log redaction handler recognizes them. There is no config printer command; print the names, never the values.
+- Secrets and URLs end in `_SECRET`, `_PASSWORD`, `_URL`, so the log redaction handler recognizes them. There is no config printer command.
 - 9router names that no longer exist are not read. `AUTH_API_KEY_SECRET` and `AUTH_MACHINE_ID_SALT` must hold the values 9router used (`API_KEY_SECRET`, `MACHINE_ID_SALT`) to keep imported keys valid, and `JWT_SECRET` keeps the 9router name and value. The mapping is in `this design doc, Environment Variables`.
 
 ### Variables
@@ -117,9 +117,10 @@ The status column shows the v1 target; behavior lands later. Until then the stor
 ---
 
 ## Parity: Environment Variables
+
 ### 1. Renamed
 
-| 9router variable | Router-LLM variable | Note |
+| 9router variable | RLLMx variable | Note |
 |---|---|---|
 | `PORT` | `APP_PORT` | shared name |
 | `HOSTNAME` | `APP_HOST` | shared name |
@@ -154,6 +155,7 @@ The status column shows the v1 target; behavior lands later. Until then the stor
 | OAuth client ids and secrets hardcoded in `open-sse/providers/registry/*.js`, `shared.js`, `services/nous.js` | `OAUTH_CLIENT_ID_<PROVIDER>` and `OAUTH_CLIENT_SECRET_<PROVIDER>` (16 variables read, listed in `.env.example`) | diverged: configuration, not code |
 
 ---
+
 ### 2. Not Read
 
 | 9router variable | Status |
@@ -167,6 +169,7 @@ The status column shows the v1 target; behavior lands later. Until then the stor
 | `TUNNEL_*`, `CLOUDFLARED_PROTOCOL`, `MITM_*`, `DEBUG_MITM`, `UPDATER_*`, `TRAY_MODE`, `NINEROUTER_*`, `NINE_ROUTER_PROXY_*` internals, `DEVIN_*`, `CLI_DEVIN_*`, `OBSCURA_*`, `NINEROUTER_BROWSER_POOL`, `MINIMAX_DESKTOP_DATA_DIR`, `APP_BUILD_MD5` | out |
 
 ---
+
 ### 3. New Variables
 
 No reference counterpart: `GUARDRAIL_ALLOW_PROVIDERS`, `GUARDRAIL_ALLOW_MODELS`, `GUARDRAIL_ALLOW_HOSTS` (empty by default; the only places a request goes unchecked, `design doc 25`), `UPTIME_HEARTBEAT_URL`, `UPTIME_HEARTBEAT_INTERVAL`, `UPTIME_HEARTBEAT_TIMEOUT` (off by default; a push monitor's dead-man's switch, `design doc 12`), `HTTP_SERVER_READ_HEADER_TIMEOUT`, `HTTP_SERVER_IDLE_TIMEOUT`, `HTTP_SERVER_SHUTDOWN_GRACE`, `SERVER_MAX_BODY_MB`, `SERVER_TRUST_LOOPBACK`, `SERVER_TRUSTED_PROXIES`, `AUTH_ADMIN_USERNAME`, `AUTH_SSO_ADMIN`, `AUTH_MAX_USERS`, `AUTH_IP_RATE_LIMIT_RPM`, `AUTH_IP_CONCURRENCY`, `AUTH_SESSION_TTL`, `AUTH_CAPTCHA_PROVIDER`, `AUTH_CAPTCHA_SITE_KEY`, `AUTH_CAPTCHA_SECRET`, `METRICS_TOKEN`, `METRICS_USERNAME`, `METRICS_PASSWORD`, `UPSTREAM_ALLOW_PRIVATE`, `DB_CONNECTION`, `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SCHEMA`, `DB_MAX_OPEN_CONNS`, `DB_ENCRYPTION_SECRET`, `LOG_CHANNEL`, `LOG_OUTPUT`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`, `DB_DATABASE_ANALYTICS`, `DB_SSLMODE`, `ANALYTICS_RETENTION_DAYS`. Shared names an existing file carries: `APP_KEY` (accepted, unused), `APP_URL` (public gateway address, for OIDC and SAML), `APP_NAME`, `APP_ENV`, `APP_DEBUG` (no product meaning). `LOG_CHANNEL` is no longer read.
@@ -190,8 +193,6 @@ Deliberate differences from the references in this area. Numbers are stable and 
 
 ## Findings
 
-One row per lesson; the decision is what the code does because of it.
-
 | Finding | Decision |
 |---|---|
 | The loader was viper behind a facade, and `APP_KEY` was a start-up gate nothing read. | The loader reads `.env` itself; `APP_KEY` is not read, and an old file that still holds it loads. |
@@ -200,9 +201,8 @@ One row per lesson; the decision is what the code does because of it.
 | godotenv reads a hash without whitespace before it as part of the value, where the previous reader started a comment there. | Pinned in a parser test; `.env.example` has no such line, and a `#` inside an unquoted value is kept as written. |
 | A very long line was refused by the previous reader's 64 KiB token limit, and godotenv has no limit. | `settings.ParseEnv` scans the text with the same 64 KiB line cap before parsing, so a long line is still invalid syntax. |
 | The log line format is pinned by tests and the dashboard's Console Log, so a new logging library could not be allowed to format it. | `log/slog` carries level, fields and the level filter under a handler of ours; the `redactor.Log` printf methods stay, and the handler writes the same `[time] env.LEVEL: message` line. The standard library's `log` output is redirected through the same handler. |
-| 4.42: a typo in `AUTH_CAPTCHA_PROVIDER` ended in `panic: providers: rllmx.http is not bound: settings: AUTH_CAPTCHA_PROVIDER: must be one of turnstile, recaptcha` and a stack trace, because the gate checked only the server, cache, logging, secret, upstream and connection groups: the rest were validated inside the providers that build them, after the framework had started. | `check` reads every group, so a bad value stops the start with the settings error alone, before any provider. `main` recovers a start-up panic and prints it in one line, keeping the stack only for a value that is not an error. |
-| 4.42: `cfg.GetDuration`/`GetInt` turn a typo into `0`. For a range whose floor is `0` that is a legitimate value: `UPSTREAM_RATE_LIMIT_MAX_WAIT=soon` read as "wait forever", `UPSTREAM_RATE_LIMIT_RPM=abc` as "pacing off", and neither stopped the start. | The typed readers parse the raw text and tell "not set" from "unreadable", so a typo falls to the default and is reported. |
-| 4.74: `CheckLogging` read the channel's already-cleaned level, so a `LOG_LEVEL` typo ran at info with no notice. | `config/logging.go` also keeps the value as written under `logging.level`, which `CheckLogging` reads. |
-| 4.140: the configuration was a `map[string]any` filled by 16 `register` functions and read back with 115 dotted string keys; the map hid two bugs. | `settings.Load` reads the environment once into typed groups, and `config.Load` prepares the folders and starts logging. TLS is `SERVER_TLS_CERT_FILE`/`SERVER_TLS_KEY_FILE`; `SCHEDULED_CRON_VACUUM` is read straight from the environment, so its notice fires. |
-| 4.144: an existing `.env` that still carried `LOG_CHANNEL` stopped every command, `DB_SCHEMA` lost its `public` default, `DB_PORT=abc` read as 5432, and a bad `LOG_LEVEL` or `LOG_OUTPUT` was ignored with no notice because `CheckLogging` ran only in tests. | `LOG_CHANNEL` is a retired name (accepted, reported once). `DB_SCHEMA` defaults to `public` again. `DB_PORT`, `APP_PORT` and `REDIS_PORT` share one reader that refuses anything outside 1 to 65535, since a port is a dial or listen target. `settings.Load` runs `CheckLogging`, which uses the one level parser in `redactor`. `DB_SSLMODE` defaults to `prefer` by the maintainer's choice: it does not verify the certificate and falls back to plain text when the server offers no TLS, so `verify-full` with a CA remains the setting for a network that is not trusted. |
-| 4.144: an old `.env` that carried a retired name was accepted, but a value outside a range in a dial target was read as its default (`DB_PORT=abc` became 5432), and `LOG_OUTPUT`/`LOG_LEVEL` typos were ignored with no notice. | The port readers share one function that refuses anything outside 1 to 65535, and `settings.Load` reports a logging value it cannot read. |
+| A typo in `AUTH_CAPTCHA_PROVIDER` ended in `panic: providers: rllmx.http is not bound: settings: AUTH_CAPTCHA_PROVIDER: must be one of turnstile, recaptcha` and a stack trace, because the gate checked only some groups and the rest were validated inside the providers, after the framework had started. | `check` reads every group, so a bad value stops the start with the settings error alone, before any provider. `main` recovers a start-up panic and prints it in one line, keeping the stack only for a value that is not an error. |
+| `cfg.GetDuration`/`GetInt` turn a typo into `0`, a legitimate value for a range whose floor is `0`: `UPSTREAM_RATE_LIMIT_MAX_WAIT=soon` read as "wait forever", `UPSTREAM_RATE_LIMIT_RPM=abc` as "pacing off". | The typed readers parse the raw text and tell "not set" from "unreadable", so a typo falls to the default and is reported. |
+| `CheckLogging` read the channel's already-cleaned level, so a `LOG_LEVEL` typo ran at info with no notice. | `config/logging.go` also keeps the value as written under `logging.level`, which `CheckLogging` reads. |
+| The configuration was a `map[string]any` filled by 16 `register` functions and read back with 115 dotted string keys; the map hid two bugs. | `settings.Load` reads the environment once into typed groups, and `config.Load` prepares the folders and starts logging. TLS is `SERVER_TLS_CERT_FILE`/`SERVER_TLS_KEY_FILE`; `SCHEDULED_CRON_VACUUM` is read straight from the environment, so its notice fires. |
+| An existing `.env` that still carried `LOG_CHANNEL` stopped every command, `DB_SCHEMA` lost its `public` default, `DB_PORT=abc` read as 5432, and a bad `LOG_LEVEL` or `LOG_OUTPUT` was ignored with no notice because `CheckLogging` ran only in tests. | `LOG_CHANNEL` is a retired name (accepted, reported once). `DB_SCHEMA` defaults to `public` again. `DB_PORT`, `APP_PORT` and `REDIS_PORT` share one reader that refuses anything outside 1 to 65535, since a port is a dial or listen target. `settings.Load` runs `CheckLogging`, which uses the one level parser in `redactor`. `DB_SSLMODE` defaults to `prefer` by the maintainer's choice: it does not verify the certificate and falls back to plain text when the server offers no TLS, so `verify-full` with a CA remains the setting for a network that is not trusted. |

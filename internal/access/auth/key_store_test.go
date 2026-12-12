@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/dimaskiddo/rllmx/internal/access/identity"
 	"github.com/dimaskiddo/rllmx/internal/platform/cache"
+	"github.com/dimaskiddo/rllmx/internal/store/dialect"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
 	"github.com/dimaskiddo/rllmx/tests/store"
@@ -123,4 +125,40 @@ func TestTheCacheKeyIsNotTheKey(t *testing.T) {
 		t.Fatalf("cache key %q", got)
 	}
 	var _ = cache.APIKeys
+}
+
+func TestAKeyPastItsExpiryIsExpiredAndOneBeforeItIsValid(t *testing.T) {
+	k, db := newKeys(t)
+	ctx := context.Background()
+	key, _ := identity.NewKeys("").New("0123456789abcdef")
+	row, err := db.APIKeys().Create(ctx, "ci", "0123456789abcdef", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(at time.Time) {
+		v := dialect.FormatTimestamp(at)
+		if _, err := db.APIKeys().Update(ctx, row.ID, repository.APIKeyPatch{ExpiresAt: &v}); err != nil {
+			t.Fatal(err)
+		}
+		k.Changed()
+	}
+	set(time.Now().Add(time.Hour))
+	if got := k.Lookup(ctx, key); got.Status != identity.KeyValid {
+		t.Fatalf("a key before its expiry: %+v", got)
+	}
+	set(time.Now().Add(-time.Hour))
+	if got := k.Lookup(ctx, key); got.Status != identity.KeyExpired {
+		t.Fatalf("a key past its expiry: %+v", got)
+	}
+}
+
+func TestACachedKeyIsRefusedTheMomentItsExpiryPasses(t *testing.T) {
+	at := time.Now().Add(time.Hour)
+	raw := encodeResult(identity.KeyResult{Status: identity.KeyValid, Caller: identity.Caller{ID: "k"}}, dialect.FormatTimestamp(at))
+	if got, ok := decodeResult(raw, at.Add(-time.Second)); !ok || got.Status != identity.KeyValid {
+		t.Fatalf("before the expiry: %+v %v", got, ok)
+	}
+	if got, ok := decodeResult(raw, at.Add(time.Second)); !ok || got.Status != identity.KeyExpired {
+		t.Fatalf("after the expiry: %+v %v", got, ok)
+	}
 }

@@ -104,7 +104,7 @@
         <select class="form-select form-select-sm" x-bind:aria-label="label('usage.metric')" x-bind:value="metric" x-on:change="setMetric($event)">
           <option value="tokens" x-t="usage.tokens"></option>
           <option value="requests" x-t="usage.requests"></option>
-          <option value="cost" x-t="usage.cost"></option>
+          <option value="cost" x-t="usage.costShort"></option>
         </select>
       </div>
       <div class="card-body">
@@ -149,7 +149,7 @@
           </select>
           <select class="form-select form-select-sm" x-bind:aria-label="label('usage.unit')" x-bind:value="costMode ? 'cost' : 'tokens'" x-on:change="setCost($event)">
             <option value="tokens" x-t="usage.tokens"></option>
-            <option value="cost" x-t="usage.cost"></option>
+            <option value="cost" x-t="usage.costShort"></option>
           </select>
         </div>
       </div>

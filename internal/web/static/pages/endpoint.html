@@ -39,13 +39,14 @@
                 <span class="badge" x-show="key.access.restricted" x-t="keys.restricted"></span>
                 <span class="badge" x-show="key.quota" x-t="keys.budgetSet"></span>
                 <span class="badge badge-danger" x-show="limited(key)" x-t="keys.limited"></span>
+                <span class="badge badge-danger" x-show="key.expired" x-t="keys.expired"></span>
               </div>
               <div class="rl-inline">
                 <code class="rl-code rl-key" x-text="keyText(key)"></code>
                 <button type="button" class="btn btn-sm btn-ghost" x-on:click="reveal(key)" x-bind:title="revealed[key.id] ? label('keys.hide') : label('keys.reveal')"><span class="rl-icon" x-show="!revealed[key.id]" x-icon="eye"></span><span class="rl-icon" x-show="revealed[key.id]" x-icon="eye-off"></span><span class="visually-hidden" x-text="revealed[key.id] ? label('keys.hide') : label('keys.reveal')"></span></button>
                 <button type="button" class="btn btn-sm btn-ghost" x-on:click="copyKey(key)" x-tip="common.copy"><span class="rl-icon" x-icon="copy"></span><span class="visually-hidden" x-t="common.copy"></span></button>
               </div>
-              <p class="rl-hint"><span x-t="keys.created"></span> <span x-text="formatDate(key.createdAt)"></span></p>
+              <p class="rl-hint"><span x-t="keys.created"></span> <span x-text="formatDate(key.createdAt)"></span><span x-show="key.expiresAt">&nbsp;·&nbsp;<span x-text="key.expired ? label('keys.expiredOn') : label('keys.expiresOn')"></span> <span x-text="formatDate(key.expiresAt)"></span></span></p>
               <ul class="rl-meters" x-show="key.quota || (isAdmin() && key.owner)">
                 <li class="rl-meter-row" x-show="isAdmin() && key.owner">
                   <span class="rl-hint" x-t="users.owner"></span>
@@ -83,6 +84,12 @@
         <option value="" x-bind:selected="!create.owner" x-t="users.ownerNone"></option>
         <template x-for="user in users" x-bind:key="user.id"><option x-bind:value="user.id" x-bind:selected="create.owner === user.id" x-text="user.username"></option></template>
       </select>
+      <label class="form-label" for="create-expiry" x-t="keys.expiry"></label>
+      <select class="form-select" id="create-expiry" x-on:change="setField('create.expiry', $event)">
+        <option value="never" x-bind:selected="create.expiry === 'never'" x-t="keys.expiryNever"></option>
+        <template x-for="days in expiryDays" x-bind:key="days"><option x-bind:value="days" x-bind:selected="create.expiry === days" x-text="expiryLabel(days)"></option></template>
+      </select>
+      <p class="rl-hint" x-text="expiryHint(create)"></p>
       <p class="rl-error" x-show="create.error" x-text="create.error"></p>
       <div class="rl-dialog-actions">
         <button type="button" class="btn" x-on:click="closeCreate()" x-t="common.cancel"></button>
@@ -125,6 +132,13 @@
         <input class="form-check-input" type="checkbox" id="edit-active" role="switch" x-bind:checked="edit ? edit.isActive : false" x-on:change="toggleEditActive()">
         <label class="form-check-label" for="edit-active" x-t="keys.active"></label>
       </div>
+      <label class="form-label" for="edit-expiry" x-t="keys.expiry"></label>
+      <select class="form-select" id="edit-expiry" x-on:change="setField('edit.expiry', $event)">
+        <template x-if="edit && edit.expiresAt"><option value="keep" x-bind:selected="edit.expiry === 'keep'" x-t="keys.expiryKeep"></option></template>
+        <option value="never" x-bind:selected="edit && edit.expiry === 'never'" x-t="keys.expiryNever"></option>
+        <template x-for="days in expiryDays" x-bind:key="days"><option x-bind:value="days" x-bind:selected="edit && edit.expiry === days" x-text="expiryLabel(days)"></option></template>
+      </select>
+      <p class="rl-hint" x-text="expiryHint(edit)"></p>
       <div class="form-check form-switch rl-switch">
         <input class="form-check-input" type="checkbox" id="edit-cache" role="switch" x-bind:disabled="cacheLocked()" x-bind:checked="edit ? edit.responseCache : false" x-on:change="toggleEditCache()">
         <label class="form-check-label" for="edit-cache" x-t="keys.responseCache"></label>
@@ -180,16 +194,25 @@
 
       <h3 class="rl-card-title" x-t="keys.rate"></h3>
       <p class="rl-hint" x-t="keys.rateHint"></p>
-      <div class="rl-rate-grid" x-show="edit">
-        <label class="form-label" for="edit-rpm" x-t="keys.rateRpm"></label>
-        <input class="form-control" id="edit-rpm" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.rpmLimit : ''" x-on:input="setRate('rpmLimit', $event)">
-        <label class="form-label" for="edit-tpm" x-t="keys.rateTpm"></label>
-        <input class="form-control" id="edit-tpm" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.tpmLimit : ''" x-on:input="setRate('tpmLimit', $event)">
-        <label class="form-label" for="edit-concurrency" x-t="keys.rateConcurrency"></label>
-        <input class="form-control" id="edit-concurrency" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.concurrencyLimit : ''" x-on:input="setRate('concurrencyLimit', $event)">
-        <label class="form-label" for="edit-queue" x-t="keys.rateQueue"></label>
-        <input class="form-control" id="edit-queue" x-bind:placeholder="label('keys.rateNoQueue')" inputmode="decimal" x-bind:value="edit ? edit.rate.queueSeconds : ''" x-on:input="setRate('queueSeconds', $event)">
-      </div>
+      <div class="rl-table-wrap"><table class="table rl-budget" x-show="edit">
+        <thead><tr><th></th><th x-t="keys.perMinute"></th><th x-t="keys.atOnce"></th></tr></thead>
+        <tbody>
+          <tr>
+            <th><span x-t="keys.requests"></span><span class="rl-hint rl-unit" x-t="keys.requestsUnit"></span></th>
+            <td><input class="form-control" x-bind:aria-label="label('keys.requests') + ' ' + label('keys.perMinute')" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.rpmLimit : ''" x-on:input="setRate('rpmLimit', $event)"></td>
+            <td><input class="form-control" x-bind:aria-label="label('keys.requests') + ' ' + label('keys.atOnce')" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.concurrencyLimit : ''" x-on:input="setRate('concurrencyLimit', $event)"></td>
+          </tr>
+          <tr>
+            <th><span x-t="keys.tokens"></span><span class="rl-hint rl-unit" x-t="keys.tokensUnit"></span></th>
+            <td><input class="form-control" x-bind:aria-label="label('keys.tokens') + ' ' + label('keys.perMinute')" x-bind:placeholder="label('keys.noLimit')" inputmode="numeric" x-bind:value="edit ? edit.rate.tpmLimit : ''" x-on:input="setRate('tpmLimit', $event)"></td>
+            <td></td>
+          </tr>
+          <tr>
+            <th><span x-t="keys.rateQueue"></span><span class="rl-hint rl-unit" x-t="keys.rateQueueUnit"></span></th>
+            <td colspan="2"><div class="input-group"><input class="form-control" x-bind:aria-label="label('keys.rateQueue')" x-bind:placeholder="label('keys.rateNoQueue')" inputmode="decimal" x-bind:value="edit ? edit.rate.queueSeconds : ''" x-on:input="setRate('queueSeconds', $event)"><span class="input-group-text" x-t="keys.seconds"></span></div></td>
+          </tr>
+        </tbody>
+      </table></div>
       </fieldset>
 
       <p class="rl-error" x-show="edit && edit.error" x-text="edit ? edit.error : ''"></p>

@@ -158,7 +158,7 @@ function followTitle(view) {
   const heading = view.querySelector("h1");
   const set = () => {
     const name = heading ? heading.textContent.trim() : "";
-    document.title = (name ? name + " · " : "") + "Router-LLM";
+    document.title = (name ? name + " · " : "") + "RLLMx";
   };
   set();
   if (heading) {

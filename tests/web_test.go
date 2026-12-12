@@ -2399,7 +2399,7 @@ func TestTheComboTimeoutsAreSetInTheDialogAndShownBesideTheLimits(t *testing.T) 
 		t.Error("the timeouts section is hidden by the strategy")
 	}
 	en := loadTranslations(t, "en")["combos.timeoutsHint"]
-	for _, name := range []string{"Fallback", "Round robin", "Smart router", "Fusion"} {
+	for _, name := range []string{"Fallback", "Round-Robin", "Smart", "Fusion"} {
 		if !strings.Contains(en, name) {
 			t.Errorf("the timeouts hint does not name %s", name)
 		}
@@ -2601,8 +2601,8 @@ func TestTheSkillsPageSeparatesTheCatalogFromTheBuiltInList(t *testing.T) {
 		t.Error("the custom skills card does not come before the catalog's")
 	}
 	for name, want := range map[string]string{
-		"static/i18n/en.json": `"ECC Catalog skills"`,
-		"static/i18n/id.json": `"Skill katalog ECC"`,
+		"static/i18n/en.json": `"ECC Catalog Skills"`,
+		"static/i18n/id.json": `"Skill Katalog ECC"`,
 	} {
 		if !strings.Contains(readWeb(t, name), want) {
 			t.Errorf("%s lacks %s", name, want)

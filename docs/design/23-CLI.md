@@ -2,14 +2,14 @@
 
 **Status:** done
 
-The command surface. `rllmx <name>` from the binary or the source tree; with no name `rllmx` starts the server. The list is in `README.md`; the rules for when a command prompts are in this design doc.
+`rllmx <name>` from the binary or the source tree; with no name `rllmx` starts the server. The command list is in `README.md`; the prompt rules are here.
 
-Dispatch is cobra. `cmd/rllmx/cli.go` builds the root command that starts the server; `cmd/rllmx/commands.go` is the one table of subcommands, and each command is a file beside it (`db_migrate.go`, `keys.go`, `version.go`, …) that declares the command, its flags, its argument count and its help text. The body does the work in `internal/command`, over a `command.Console` that reads the parsed flags and the terminal (`Ask` and `Secret`). Cobra's completion command is off, so the table is the whole surface, and `--help` lists the flags a command takes.
+Dispatch is cobra. `cmd/rllmx/cli.go` builds the root command that starts the server; `cmd/rllmx/commands.go` is the one table of subcommands. Each command is a file beside it (`db_migrate.go`, `keys.go`, `version.go`, …) that declares the command, its flags, its argument count and its help text. The body runs in `internal/command`, over a `command.Console` that reads the parsed flags and the terminal (`Ask` and `Secret`). Cobra's completion command is off, so the table is the whole surface, and `--help` lists each command's flags.
 
 | Command | State | Notes |
 |---|---|---|
 | `version` | done | Version and commit, printed from the build |
-| `health` | unverified | Exits non-zero when the local `/api/health` is not 200. A live listener is what confirms it |
+| `health` | unverified | Exits non-zero when the local `/api/health` is not 200. A live listener confirms it |
 | `db:backup`, `db:check`, `db:vacuum`, `db:migrate` | done | See design doc 15 |
 | `db:import-config`, `db:import-analytics` | done | See design doc 15 |
 | `keys:create\|list\|revoke`, `password:reset` | done | Hidden prompt through `ctx.Secret`; three tries, 2 s after a wrong one; the key printed once |
@@ -30,7 +30,7 @@ Dispatch is cobra. `cmd/rllmx/cli.go` builds the root command that starts the se
 
 ## Remaining work
 
-Every command on the list is built. `health` is `unverified` because only a live listener confirms it. That is a validation step; no behavior is missing.
+None. `health` is `unverified` only because a live listener confirms it.
 
 ---
 
@@ -47,13 +47,11 @@ Deliberate differences from the references in this area. Numbers are stable and 
 
 ## Findings
 
-One row per lesson; the decision is what the code does because of it.
-
 | Finding | Decision |
 |---|---|
 | The framework registered its own command set, so an allowlist had to filter registrations after the fact. | One table in `cmd/rllmx/commands.go`; a command not in it does not exist. |
-| Cobra's root command would pass an unknown name to its own `RunE`, which starts the server. | The root takes `cobra.NoArgs`, so `rllmx artisan` is refused before a server is built. |
-| 4.138 left every option undeclared: cobra parsed nothing, so `rllmx db:migrate --help` listed no flags and a mistyped flag was silently a positional argument. | Each command file declares its flags and its `cobra.Args`, and `command.Console` reads the parsed set; the help text and the refusals come from one place. |
-| 4.139: command logic behind one `Signature`/`Description`/`Handle` interface kept 16 types in one package and named each command twice. | The file that declares the command is the command: cobra's `Use` and `Short` are the name and the help, and the logic keeps its tests in `internal/command`. |
-| 4.140: one package held 16 command types and their helpers, so a fix to one family touched the file of another. | The runtime (`console`, the two runtimes, the lock and the confirmation) stays in `internal/command`; each family is a child package (`db`, `account`, `skills`, `system`), and `tests/imports_test.go` refuses a sibling import or a parent that imports a family. |
-| 4.144: `db:import-analytics` exited inside the command before returning, so its reason was never printed and its work folder leaked; `-eFILE` was ignored; a failed relaunch exited 0; `upgrade` without a terminal printed nothing and exited 0; a stop signal was installed for every command, so Ctrl-C at a prompt did nothing; and every invocation, `version` included, dialled Redis. | The failures return their error, `-eFILE` is read, a failed relaunch and an unconfirmed upgrade exit non-zero, only the server installs the signal context, `commands()` no longer builds the provider wiring, and a top-level error is scrubbed before it reaches the terminal. |
+| Cobra's root command passes an unknown name to its own `RunE`, which starts the server. | The root takes `cobra.NoArgs`, so `rllmx artisan` is refused before a server is built. |
+| Options left undeclared meant cobra parsed nothing: `rllmx db:migrate --help` listed no flags and a mistyped flag became a positional argument. | Each command file declares its flags and its `cobra.Args`; `command.Console` reads the parsed set; help text and refusals come from one place. |
+| Command logic behind one `Signature`/`Description`/`Handle` interface kept 16 types in one package and named each command twice. | The file that declares the command is the command: cobra's `Use` and `Short` are the name and the help; the logic keeps its tests in `internal/command`. |
+| One package holding 16 command types and their helpers meant a fix to one family touched another's file. | The runtime (`console`, the two runtimes, the lock and the confirmation) stays in `internal/command`; each family is a child package (`db`, `account`, `skills`, `system`); `tests/imports_test.go` refuses a sibling import or a parent that imports a family. |
+| Commands exited inside the body: `db:import-analytics` never printed its reason and leaked its work folder; `-eFILE` was ignored; a failed relaunch exited 0; `upgrade` without a terminal printed nothing and exited 0; a stop signal installed for every command made Ctrl-C at a prompt do nothing; every invocation, `version` included, dialled Redis. | Failures return their error, `-eFILE` is read, a failed relaunch and an unconfirmed upgrade exit non-zero, only the server installs the signal context, `commands()` does not build the provider wiring, and a top-level error is scrubbed before it reaches the terminal. |

@@ -1,12 +1,12 @@
-# Router-LLM - Metrics
+# RLLMx - Metrics
 
-Router-LLM serves its counters at `GET /metrics` in [OpenMetrics 1.0](https://github.com/OpenObservability/OpenMetrics/blob/main/specification/OpenMetrics.md) text, so Prometheus can scrape them and Grafana can chart them. The counters use no OpenTelemetry pipeline and make no outbound call (request tracing is a separate, optional export described in [`TRACING.md`](TRACING.md)): the process answers, the scraper asks.
+RLLMx serves its counters at `GET /metrics` in [OpenMetrics 1.0](https://github.com/OpenObservability/OpenMetrics/blob/main/specification/OpenMetrics.md) text for Prometheus and Grafana. No OpenTelemetry pipeline, no outbound call (request tracing is a separate, optional export: [`TRACING.md`](TRACING.md)). The scraper asks; the process answers.
 
-The analytics database stays the record of everything. The endpoint counts what this process has served since it started, on the same dimensions the Usage page groups by, so an outside dashboard can rebuild that page.
+The analytics database stays the record of everything. The endpoint counts what this process has served since it started, on the dimensions the Usage page groups by, so an outside dashboard can rebuild that page.
 
 ## Turn it on
 
-The endpoint is off until one credential is set. With neither, `GET /metrics` is a 404.
+Off until one credential is set. With neither, `GET /metrics` is a 404.
 
 | Variable | Rule |
 |---|---|
@@ -14,9 +14,9 @@ The endpoint is off until one credential is set. With neither, `GET /metrics` is
 | `METRICS_USERNAME` | HTTP Basic user, no colon. |
 | `METRICS_PASSWORD` | HTTP Basic password, at least 16 characters. Set with the username, both or neither. |
 
-Both may be set; either is accepted. A refused attempt counts against the same per-address limiter the sign-in uses, so a password cannot be guessed at line rate. Lengths, a half pair or a control character stop the start.
+Both may be set; either is accepted. A refused attempt counts against the same per-address limiter the sign-in uses. Lengths, a half pair or a control character stop the start.
 
-The endpoint carries account names, which can be email addresses. Keep it off the public internet: restrict it at the reverse proxy or firewall as well.
+The endpoint carries account names, which can be email addresses. Restrict it at the reverse proxy or firewall too.
 
 ## Check it
 
@@ -28,7 +28,7 @@ curl -sH "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:20128/metrics |
 curl -s -u "$METRICS_USERNAME:$METRICS_PASSWORD" http://127.0.0.1:20128/metrics | head
 ```
 
-An accepted scrape starts with `# HELP` and `# TYPE` lines and ends with `# EOF`. Without the credential it answers `401`, and a Basic refusal carries `WWW-Authenticate`.
+An accepted scrape starts with `# HELP` and `# TYPE` lines and ends with `# EOF`. Without the credential it answers `401`; a Basic refusal carries `WWW-Authenticate`.
 
 ```
 # HELP rllmx_requests Requests by provider, model, account, key, endpoint, status class and cache.
@@ -68,11 +68,11 @@ scrape_configs:
       - targets: ["gateway.example.com:20128"]
 ```
 
-A 15 to 60 second interval is plenty: the counters move when a request finishes, not faster.
+A 15 to 60 second interval is enough: counters move when a request finishes.
 
 ## Connect Grafana
 
-Add the Prometheus data source, then import [`grafana-usage.json`](./metrics/grafana-usage.json) (Dashboards, New, Import). Pick the data source when asked. The dashboard rebuilds the Usage page panels from the queries below.
+Add the Prometheus data source, then import [`grafana-usage.json`](./metrics/grafana-usage.json) (Dashboards, New, Import) and pick the data source. It rebuilds the Usage page panels from the queries below.
 
 ## What is exported
 
@@ -94,7 +94,7 @@ Names are not labels on these counters. They join in from the two `_info` famili
 | `rllmx_request_duration_seconds` | histogram | `provider`, `model` | Request time, arrival to the last byte. |
 | `rllmx_ttfb_seconds` | histogram | `provider`, `model` | Time to the first token. |
 | `rllmx_cache_lookups` (`_total`) | counter | `layer`, `result` | What the response cache decided for a request that asked for it. `layer` is `exact` or `semantic`; `result` is `hit`, `miss` or `bypass` (a rule or the `bypass` header kept the request out). Every combination is written, at zero until it happens. A request that never asked for the cache counts nothing. |
-| `rllmx_cache_similarity` | histogram | none | The cosine score of each semantic hit, in buckets `0.80, 0.85, 0.90, 0.92, 0.94, 0.96, 0.98, 0.99` and `+Inf`. A score crowding the lowest bucket says the threshold is too loose. |
+| `rllmx_cache_similarity` | histogram | none | The cosine score of each semantic hit, in buckets `0.80, 0.85, 0.90, 0.92, 0.94, 0.96, 0.98, 0.99` and `+Inf`. Scores crowding the lowest bucket mean the threshold is too loose. |
 | `rllmx_tool_loop_interventions` (`_total`) | counter | `mode`, `kind` | Times the stalled tool-loop check acted. `mode` is `nudge` (a note was added to the system prompt) or `block` (the request was refused); `kind` is `repeat` (the same call three times in a row) or `cycle` (two calls trading places). Every combination is written, at zero until it happens. The check nudges unless the `toolLoopMode` setting changes that. |
 | `rllmx_guardrail_findings` (`_total`) | counter | `rule`, `action` | Matches of the outbound guardrails. `rule` is a built-in detector id (`aws_access_key`, `email`, `payment_card`, ...) or `custom` for every rule an admin wrote, so a rule name never becomes a label. `action` is `detect`, `redact`, `mask` or `block`. Every combination is written, at zero until it happens. No matched text is ever recorded. |
 | `rllmx_guardrail_refusals` (`_total`) | counter | `reason` | Requests the guardrails refused: `block` (a rule's action), `limit` (a request over the scan limit), `unsafe` (a match in a part of the request that cannot be rewritten, or a check that failed) or `unavailable` (the policy could not be read). Every reason is written, at zero until it happens. |
@@ -115,9 +115,9 @@ Both histograms use the buckets `0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300` sec
 ### Limits
 
 - **Counters restart at zero.** The registry is in memory, so a restart resets every series. `rate()` and `increase()` handle the reset; for a total older than the process, read the analytics database or the Usage page.
-- **The request log is not a metric.** The per-request rows the Usage page lists are rows in the analytics table; a log pipeline is the outside route for them.
-- **The tuple is capped** at 20000 series. A new tuple past the cap keeps its `provider` and `model` and files `connection_id`, `api_key_id` and `endpoint` under `other`; each fold increments `rllmx_metrics_series_folded_total`. The provider and model names are capped too, at 2000 pairs: a pair past it is counted as `other`/`other` in every family, because a client chooses the model it names. Every label is the stored value, bounded the way the usage row is. In practice both caps are far above a normal deployment.
-- **Nothing secret is exported.** No key value, no prompt text, no error message. Account names, which can be email addresses, are exported, which is why the endpoint needs a credential.
+- **The request log is not a metric.** The per-request rows the Usage page lists are rows in the analytics table; use a log pipeline to export them.
+- **The tuple is capped** at 20000 series. A new tuple past the cap keeps its `provider` and `model` and files `connection_id`, `api_key_id` and `endpoint` under `other`; each fold increments `rllmx_metrics_series_folded_total`. The provider and model names are capped too, at 2000 pairs: a pair past it is counted as `other`/`other` in every family, because a client chooses the model it names. Every label is the stored value, bounded the way the usage row is. Both caps sit far above a normal deployment.
+- **Nothing secret is exported.** No key value, no prompt text, no error message. Account names (possibly email addresses) are exported, so the endpoint needs a credential.
 
 ## Query cookbook
 

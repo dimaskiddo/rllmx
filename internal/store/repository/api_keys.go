@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"time"
 
 	"github.com/tidwall/gjson"
 
@@ -27,6 +28,8 @@ type APIKey struct {
 	CreatedAt        string
 	AccessRestricted bool
 	AccessAllow      []string
+	// ExpiresAt is the stored instant the key stops working; empty never expires.
+	ExpiresAt string
 	// Unreadable marks a key whose stored value does not open; Key is then empty.
 	Unreadable bool
 }
@@ -36,6 +39,18 @@ type APIKeyPatch struct {
 	Name     *string
 	IsActive *bool
 	Access   *KeyAccess
+	// ExpiresAt sets the stored expiry; a pointer to "" clears it.
+	ExpiresAt *string
+}
+
+// Expired reports whether the key's expiry has passed at now. An expiry that
+// cannot be read counts as passed, so a damaged value never opens a key.
+func (k APIKey) Expired(now time.Time) bool {
+	if k.ExpiresAt == "" {
+		return false
+	}
+	at, err := dialect.ParseTimestamp(k.ExpiresAt)
+	return err != nil || !at.After(now)
 }
 
 // APIKeysRepo reads and writes the apiKeys table.
@@ -44,7 +59,7 @@ type APIKeysRepo struct{ s *Store }
 // APIKeys returns the API key repository.
 func (s *Store) APIKeys() *APIKeysRepo { return &APIKeysRepo{s} }
 
-const keyCols = `"id","key","name","machineId","isActive","createdAt","accessRestricted","accessAllow"`
+const keyCols = `"id","key","name","machineId","isActive","createdAt","accessRestricted","accessAllow","expiresAt"`
 
 type keyRow struct {
 	ID               string         `db:"id"`
@@ -55,6 +70,7 @@ type keyRow struct {
 	CreatedAt        string         `db:"createdAt"`
 	AccessRestricted sql.NullInt64  `db:"accessRestricted"`
 	AccessAllow      sql.NullString `db:"accessAllow"`
+	ExpiresAt        sql.NullString `db:"expiresAt"`
 }
 
 // normalizeAllow trims entries, drops empties and de-duplicates
@@ -74,7 +90,7 @@ func normalizeAllow(list []string) []string {
 }
 
 func (s *Store) keyFromRow(r keyRow) APIKey {
-	k := APIKey{ID: r.ID, Key: r.Key, CreatedAt: r.CreatedAt, Name: nullStr(r.Name), MachineID: nullStr(r.MachineID)}
+	k := APIKey{ID: r.ID, Key: r.Key, CreatedAt: r.CreatedAt, Name: nullStr(r.Name), MachineID: nullStr(r.MachineID), ExpiresAt: nullStr(r.ExpiresAt)}
 	if plain, err := s.OpenAPIKey(r.Key); err != nil {
 		k.Key, k.Unreadable = "", true
 	} else {
@@ -145,7 +161,7 @@ func (r *APIKeysRepo) Create(ctx context.Context, name, machineID, key string) (
 	if err != nil {
 		return APIKey{}, err
 	}
-	err = r.s.stmt(r.s.on(ctx), `INSERT INTO "apiKeys"(`+keyCols+`) VALUES(?,?,?,?,?,?,?,?)`,
+	err = r.s.stmt(r.s.on(ctx), `INSERT INTO "apiKeys"(`+keyCols+`) VALUES(?,?,?,?,?,?,?,?,NULL)`,
 		k.ID, sealed, k.Name, k.MachineID, int64(1), k.CreatedAt, int64(0), "[]")
 	if err != nil {
 		return APIKey{}, err
@@ -184,6 +200,10 @@ func (r *APIKeysRepo) Update(ctx context.Context, id string, patch APIKeyPatch) 
 		} else {
 			err = r.s.stmt(tx, `UPDATE "apiKeys" SET "name"=?,"isActive"=?,"accessRestricted"=?,"accessAllow"=? WHERE "id"=?`,
 				k.Name, dialect.BoolInt(k.IsActive), restricted, allow, k.ID)
+		}
+		if err == nil && patch.ExpiresAt != nil {
+			k.ExpiresAt = *patch.ExpiresAt
+			err = r.s.stmt(tx, `UPDATE "apiKeys" SET "expiresAt"=? WHERE "id"=?`, sql.NullString{String: k.ExpiresAt, Valid: k.ExpiresAt != ""}, k.ID)
 		}
 		out = k
 		return err

@@ -20,7 +20,7 @@ const (
 	listenerHandle = 30 * time.Second
 )
 
-const donePage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Router-LLM</title></head><body><p>You can close this tab and return to the dashboard.</p></body></html>`
+const donePage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>RLLMx</title></head><body><p>You can close this tab and return to the dashboard.</p></body></html>`
 
 // Listeners serves the fixed callback ports. One listener exists per port and
 // is shared by every login waiting on it; it stops when none is left. It

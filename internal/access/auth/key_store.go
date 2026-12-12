@@ -42,7 +42,7 @@ func (k *Keys) Lookup(ctx context.Context, key string) identity.KeyResult {
 	}
 	if k.Cache != nil {
 		if raw, ok := k.Cache.Get(cache.APIKeys, cacheKey(key)); ok {
-			if res, ok := decodeResult(raw); ok {
+			if res, ok := decodeResult(raw, time.Now()); ok {
 				return res
 			}
 		}
@@ -56,6 +56,9 @@ func (k *Keys) Lookup(ctx context.Context, key string) identity.KeyResult {
 	if err != nil || !found || !row.IsActive || row.Unreadable {
 		return identity.KeyResult{Status: identity.KeyInvalid}
 	}
+	if row.Expired(time.Now()) {
+		return identity.KeyResult{Status: identity.KeyExpired}
+	}
 	res := identity.KeyResult{
 		Status: identity.KeyValid,
 		Caller: identity.Caller{
@@ -66,7 +69,7 @@ func (k *Keys) Lookup(ctx context.Context, key string) identity.KeyResult {
 		},
 	}
 	if k.Cache != nil {
-		k.Cache.Set(cache.APIKeys, cacheKey(key), encodeResult(res), KeyTTL)
+		k.Cache.Set(cache.APIKeys, cacheKey(key), encodeResult(res, row.ExpiresAt), KeyTTL)
 	}
 	return res
 }
@@ -87,25 +90,30 @@ func cacheKey(key string) string {
 }
 
 // keyEntry is the cached form of a lookup decision. A key id never changes, so
-// the snapshot is what the guard needs.
+// the snapshot is what the guard needs. The expiry rides along because a key
+// can pass it inside the cache's lifetime.
 type keyEntry struct {
 	Valid      bool     `json:"valid"`
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
 	Restricted bool     `json:"restricted"`
 	Allow      []string `json:"allow"`
+	ExpiresAt  string   `json:"expiresAt,omitempty"`
 }
 
-func encodeResult(r identity.KeyResult) []byte {
-	e := keyEntry{Valid: r.Status == identity.KeyValid, ID: r.Caller.ID, Name: r.Caller.Name, Restricted: r.Caller.Restricted, Allow: r.Caller.Allow}
+func encodeResult(r identity.KeyResult, expiresAt string) []byte {
+	e := keyEntry{Valid: r.Status == identity.KeyValid, ID: r.Caller.ID, Name: r.Caller.Name, Restricted: r.Caller.Restricted, Allow: r.Caller.Allow, ExpiresAt: expiresAt}
 	b, _ := codec.Marshal(e)
 	return b
 }
 
-func decodeResult(raw []byte) (identity.KeyResult, bool) {
+func decodeResult(raw []byte, now time.Time) (identity.KeyResult, bool) {
 	var e keyEntry
 	if codec.Unmarshal(raw, &e) != nil || !e.Valid {
 		return identity.KeyResult{}, false
+	}
+	if (repository.APIKey{ExpiresAt: e.ExpiresAt}).Expired(now) {
+		return identity.KeyResult{Status: identity.KeyExpired}, true
 	}
 	return identity.KeyResult{
 		Status: identity.KeyValid,

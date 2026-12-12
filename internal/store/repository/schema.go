@@ -72,7 +72,7 @@ var tables = []Table{
 	}, Indexes: []Index{{"idx_pn_type", []string{"type"}}}},
 	{Name: "apiKeys", Columns: []Column{
 		{Name: "id", Type: tText, PK: true}, {Name: "key", Type: tText, NotNull: true, Unique: true}, txt("name"), txt("machineId"),
-		intDef("isActive", "1"), txtNN("createdAt"), intDef("accessRestricted", "0"), txt("accessAllow"),
+		intDef("isActive", "1"), txtNN("createdAt"), intDef("accessRestricted", "0"), txt("accessAllow"), txt("expiresAt"),
 	}, Indexes: []Index{{"idx_ak_key", []string{"key"}}}},
 	{Name: "combos", Columns: []Column{
 		{Name: "id", Type: tText, PK: true}, {Name: "name", Type: tText, NotNull: true, Unique: true}, txt("kind"), txtNN("models"), txtNN("createdAt"), txtNN("updatedAt"),

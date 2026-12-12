@@ -1,8 +1,8 @@
-# Router-LLM - Migrating from 9Router
+# RLLMx - Migrating from 9Router
 
-Moving a 9Router install to Router-LLM, and moving back. The import reads a copy of the 9Router database and seeds a database Router-LLM owns, so the original is never opened and the new install may use SQLite or PostgreSQL. Setup goes through a `.env` file; the shell environment is shown as the alternative.
+Moving a 9Router install to RLLMx, and back. The import reads a copy of the 9Router database and seeds a database RLLMx owns; the original is never opened, and the new install may use SQLite or PostgreSQL. Setup uses a `.env` file; the shell environment is the alternative.
 
-The source must be a database 9Router itself migrated (schema version 2 and later). The legacy `db.json` and `usage.json` are not imported.
+The source must be a database 9Router itself migrated (schema version 2 and later). Legacy `db.json` and `usage.json` are not imported.
 
 ---
 
@@ -17,7 +17,7 @@ The source must be a database 9Router itself migrated (schema version 2 and late
 | Settings | Active skills and savers, and the login policy with `--with-sso` |
 | Usage history | A separate step, `db:import-analytics` |
 
-Left behind: the dashboard password (the new install keeps its own), 9Router's `requireLogin` and `requireApiKey`, its per-connection proxy settings (they have no effect here; a backup is taken before a start removes them from a database opened in place), and its proxy pool tables, tunnel, MITM and observability settings.
+Left behind: the dashboard password (the new install keeps its own), 9Router's `requireLogin` and `requireApiKey`, its per-connection proxy settings (no effect here; a backup is taken before a start removes them from a database opened in place), and its proxy pool tables, tunnel, MITM and observability settings.
 
 ---
 
@@ -25,16 +25,16 @@ Left behind: the dashboard password (the new install keeps its own), 9Router's `
 
 These values come from the old install. The two key secrets must match, or every imported API key stops validating:
 
-| 9Router variable | Router-LLM variable | Why |
+| 9Router variable | RLLMx variable | Why |
 |---|---|---|
 | `API_KEY_SECRET` | `AUTH_API_KEY_SECRET` | The checksum inside every key |
 | `MACHINE_ID_SALT` | `AUTH_MACHINE_ID_SALT` | The machine-id salt inside every key |
 | `JWT_SECRET` | `JWT_SECRET` | The same name; keeping it keeps dashboard sessions valid |
 | `INITIAL_PASSWORD` | `AUTH_INITIAL_PASSWORD` | Not copied; the new install signs in with this one |
 
-Read the old values from the `.env` 9Router runs with, or from its service definition. 9Router stores the JWT secret in `~/.9router/jwt-secret` when the variable is unset. When 9Router left `API_KEY_SECRET` or `MACHINE_ID_SALT` unset it used the public default (`endpoint-proxy-api-key-secret`, `endpoint-proxy-salt`), so leaving the Router-LLM variable empty gives the same value. An unset `JWT_SECRET` means a random secret each side generates into its own data directory, and dashboard sessions do not survive that.
+Read the old values from the `.env` 9Router runs with, or from its service definition. 9Router stores the JWT secret in `~/.9router/jwt-secret` when the variable is unset. When 9Router left `API_KEY_SECRET` or `MACHINE_ID_SALT` unset it used the public default (`endpoint-proxy-api-key-secret`, `endpoint-proxy-salt`), so leaving the RLLMx variable empty gives the same value. An unset `JWT_SECRET` means each side generates a random secret into its own data directory, and dashboard sessions do not survive that.
 
-9Router's variable names are not read by Router-LLM. An unknown `AUTH_` or `DB_` name in `.env` stops start-up with `settings: unknown variable NAME`.
+RLLMx does not read 9Router's variable names. An unknown `AUTH_` or `DB_` name in `.env` stops start-up with `settings: unknown variable NAME`.
 
 ---
 
@@ -50,9 +50,9 @@ chmod 600 ~/9router-source/*
 
 On Windows the default folder is `%APPDATA%\9router\db`. Copy `data.sqlite` and, when present, `data.sqlite-wal` and `data.sqlite-shm`.
 
-The copy still holds 9Router's credentials in plain text and is readable by you alone. Delete it once the import is verified.
+The copy holds 9Router's credentials in plain text. Delete it once the import is verified.
 
-## 2. Install Router-LLM
+## 2. Install RLLMx
 
 The binary, the container and the source build are in the [README's Deployment section](../README.md#-deployment). Run every command below from the folder that holds `.env`.
 
@@ -76,7 +76,7 @@ DB_ENCRYPTION_SECRET=
 # empty falls back to the public default.
 AUTH_INITIAL_PASSWORD=
 
-# Copied from 9Router, under Router-LLM's names.
+# Copied from 9Router, under RLLMx's names.
 AUTH_API_KEY_SECRET=
 AUTH_MACHINE_ID_SALT=
 JWT_SECRET=
@@ -106,12 +106,12 @@ AUTH_MACHINE_ID_SALT=
 JWT_SECRET=
 ```
 
-Notes that save a support round trip:
+Notes:
 
 - A value containing `$` must be single-quoted, or the loader expands `$NAME`.
-- `.env` is read from the working directory and the process environment overrides it. That is the alternative: `export AUTH_API_KEY_SECRET=...` before the commands (PowerShell `$env:AUTH_API_KEY_SECRET = "..."`), and the secret stays out of the file.
+- `.env` is read from the working directory and the process environment overrides it. To keep a secret out of the file, `export AUTH_API_KEY_SECRET=...` before the commands (PowerShell `$env:AUTH_API_KEY_SECRET = "..."`).
 - Never commit `.env`. Back up `DB_ENCRYPTION_SECRET`: losing it loses every stored credential.
-- `APP_KEY`, `APP_NAME` and `APP_DEBUG` are not read; leave them in the file or delete them, either loads.
+- `APP_KEY`, `APP_NAME` and `APP_DEBUG` are not read; leave them or delete them.
 
 ## 4. Create the schema
 
@@ -119,7 +119,7 @@ Notes that save a support round trip:
 ./rllmx db:migrate
 ```
 
-No server may be running against the same `DATA_DIR`; the command refuses while another `rllmx` holds the lock.
+No server may run against the same `DATA_DIR`; the command refuses while another `rllmx` holds the lock.
 
 ## 5. Import the configuration
 
@@ -135,7 +135,7 @@ Then run it. Add `--with-sso` to copy the login policy too:
 ./rllmx db:import-config --from ~/9router-source/data.sqlite --with-sso
 ```
 
-It asks `y/N`; `--yes` skips the prompt. The destination must be empty; a run against one that already holds configuration stops with `the destination database is not empty; import-config only seeds an empty one`. The dry run checks the destination the same way.
+It asks `y/N`; `--yes` skips the prompt. The destination must be empty; otherwise the run stops with `the destination database is not empty; import-config only seeds an empty one`. The dry run checks the destination the same way.
 
 ## 6. Import the usage history
 
@@ -143,7 +143,7 @@ It asks `y/N`; `--yes` skips the prompt. The destination must be empty; a run ag
 ./rllmx db:import-analytics --from ~/9router-source/data.sqlite
 ```
 
-Row counts, token sums and cost are verified against the source, and a mismatch exits 1. A rerun adds nothing twice. Do not add `--drop-old`: it is for a source you still own, and this source is a copy.
+Row counts, token sums and cost are verified against the source; a mismatch exits 1. A rerun adds nothing twice. Do not add `--drop-old`: it is for a source you still own, and this source is a copy.
 
 With SQLite the rows land in `DATA_DIR/db/analytics.sqlite`; with PostgreSQL, in the schema `rllmx_analytics` of the same server.
 
@@ -161,7 +161,7 @@ Open `http://localhost:20128`, sign in, change the password in Settings, then se
 
 ## 8. Retire 9Router
 
-Keep it stopped. Providers with rotating refresh tokens (Codex, xAI, MiniMax) would invalidate each other's tokens while both run. Delete `~/9router-source` once the result is verified.
+Keep it stopped: providers with rotating refresh tokens (Codex, xAI, MiniMax) invalidate each other's tokens while both run. Delete `~/9router-source` once the result is verified.
 
 ---
 
@@ -169,7 +169,7 @@ Keep it stopped. Providers with rotating refresh tokens (Codex, xAI, MiniMax) wo
 
 The image has no entrypoint, so the command after the image name replaces the server. Run the migration commands as one-off containers against the same volume, then start the normal container as in the README.
 
-`rllmx.env` holds the same names as `.env`, in plain `KEY=value` lines (Docker's `--env-file` does not read quotes or expand `$`). It replaces `.env` for these commands, so it carries the same names:
+`rllmx.env` holds the same names as `.env`, in plain `KEY=value` lines (Docker's `--env-file` does not read quotes or expand `$`):
 
 ```sh
 mkdir -p rllmx-source
@@ -192,7 +192,7 @@ docker run --rm -it --env-file rllmx.env \
   dimaskiddo/rllmx:latest /usr/local/rllmx/rllmx db:import-analytics --from /import/data.sqlite
 ```
 
-The image runs as uid 1000, which is why the copy is handed to that user. Leave `DATA_DIR` empty: the working directory is `/usr/local/rllmx` and the volume is mounted over `storage`.
+The image runs as uid 1000, so the copy is handed to that user. Leave `DATA_DIR` empty: the working directory is `/usr/local/rllmx` and the volume is mounted over `storage`.
 
 ---
 
@@ -209,11 +209,11 @@ JWT_SECRET=<9router JWT_SECRET>
 DB_ENCRYPTION_SECRET=<openssl rand -hex 32>
 ```
 
-The first start backs the file up to `db/backups/pre-encryption-*` and seals every credential in place; 9Router cannot open it afterwards. Old usage stays until `db:import-analytics` runs with no `--from`. On a host outside UTC the same start also moves every stored timestamp into the host zone, after a `local-timestamps-*` backup. Two limits: PostgreSQL is out, and the file is no longer shareable with 9Router.
+The first start backs the file up to `db/backups/pre-encryption-*` and seals every credential in place; 9Router cannot open it afterwards. Old usage stays until `db:import-analytics` runs with no `--from`. On a host outside UTC the same start also moves every stored timestamp into the host zone, after a `local-timestamps-*` backup. Limits: PostgreSQL is out, and the file is no longer shareable with 9Router.
 
 ## Going back to 9Router
 
-While Router-LLM still runs on SQLite:
+While RLLMx still runs on SQLite:
 
 ```sh
 mkdir -p ~/rllmx-export
@@ -224,25 +224,25 @@ The command asks for the dashboard password, then writes a `VACUUM INTO` copy wi
 
 Then:
 
-1. Stop Router-LLM.
-2. Stop 9Router and remove its `db/data.sqlite`, `data.sqlite-wal` and `data.sqlite-shm` from the active folder (move them to a backup folder first; a stale `-wal` must not be left beside a different file).
+1. Stop RLLMx.
+2. Stop 9Router and remove its `db/data.sqlite`, `data.sqlite-wal` and `data.sqlite-shm` from the active folder (move them to a backup folder first; a stale `-wal` must not sit beside a different file).
 3. Copy the exported `data.sqlite` into `~/.9router/db/`.
-4. Keep `API_KEY_SECRET`, `MACHINE_ID_SALT` and `JWT_SECRET` set to the same values 9Router used before.
+4. Keep `API_KEY_SECRET`, `MACHINE_ID_SALT` and `JWT_SECRET` set to the values 9Router used before.
 5. Start 9Router and check a key and a provider.
 
 A skill this router does not ship (`commit-lint`, `hermes-toolkit`, …) has had its stored switch removed by the start-up cleanup, so 9Router reads that skill's own default after the switch back.
 
-A host outside UTC stores timestamps with an offset, which 9Router reads through `new Date()` but sorts as text. Convert them back first: start Router-LLM once with `TZ=UTC`, which rewrites every row to the `Z` form and takes one more `local-timestamps-*` backup, then export.
+A host outside UTC stores timestamps with an offset, which 9Router reads through `new Date()` but sorts as text. Convert them back first: start RLLMx once with `TZ=UTC`, which rewrites every row to the `Z` form and takes one more `local-timestamps-*` backup, then export.
 
 The copy holds plain credentials: delete `~/rllmx-export` once 9Router works.
 
-Two limits: the command refuses a PostgreSQL target, and it exports the configuration store only, so usage rows collected in Router-LLM stay in `DATA_DIR/db/analytics.sqlite` or the `rllmx_analytics` schema. With PostgreSQL the import never touched the original 9Router database, so the way back is to start 9Router on that file again; rotating-token providers may then need a fresh login, because Router-LLM refreshed them after the import.
+Limits: the command refuses a PostgreSQL target, and it exports the configuration store only, so usage rows collected in RLLMx stay in `DATA_DIR/db/analytics.sqlite` or the `rllmx_analytics` schema. With PostgreSQL the import never touched the original 9Router database, so start 9Router on that file again; rotating-token providers may need a fresh login, because RLLMx refreshed them after the import.
 
 ---
 
-## From an earlier Router-LLM build
+## From an earlier RLLMx build
 
-These changed after the framework removal, and none of them touches the database file:
+These changed after the framework removal; none touches the database file:
 
 | Change | What to do |
 |---|---|

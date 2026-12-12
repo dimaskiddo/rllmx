@@ -12,6 +12,9 @@ const (
 	KeyInvalid
 	// KeyValid is a presented key that matches an active key.
 	KeyValid
+	// KeyExpired is a presented key that matches an active key whose expiry has
+	// passed.
+	KeyExpired
 )
 
 // Caller is who made a request.

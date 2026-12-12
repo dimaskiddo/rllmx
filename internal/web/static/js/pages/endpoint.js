@@ -10,6 +10,10 @@ import { formatMethods } from "/static/js/ui/format.js";
 import { fieldMethods } from "/static/js/ui/fields.js";
 import { invalidateModelChoices, loadModelChoices } from "./model-choices.js";
 
+// EXPIRY_DAYS are the lifetimes a key can be given; no choice at all is a key
+// that never expires. They are strings because a select hands back text.
+const EXPIRY_DAYS = ["7", "30", "60", "90"];
+
 function budgetWindowKey(window) {
   return { day: "keys.perDay", month: "keys.perMonth", total: "keys.allTime" }[window];
 }
@@ -40,7 +44,8 @@ window.Alpine.data("endpointPage", () => Object.assign({
   baseUrl: location.origin + "/v1",
   revealed: {},
   busy: {},
-  create: { name: "", owner: "", error: "", busy: false },
+  expiryDays: EXPIRY_DAYS,
+  create: { name: "", owner: "", expiry: "never", error: "", busy: false },
   created: null,
   edit: null,
   choices: [],
@@ -141,6 +146,35 @@ window.Alpine.data("endpointPage", () => Object.assign({
     return this.budgetMeters(key).some((meter) => meter.percent <= 0);
   },
 
+  expiryLabel(days) {
+    return days + " " + t("keys.expiryDays");
+  },
+
+  // expiryAt is the instant a choice stands for, counted from now: "" for a key
+  // that never expires and undefined for "keep", which sends nothing.
+  expiryAt(choice) {
+    if (choice === "keep") {
+      return undefined;
+    }
+    if (EXPIRY_DAYS.indexOf(choice) < 0) {
+      return "";
+    }
+    return new Date(Date.now() + Number(choice) * 86400000).toISOString();
+  },
+
+  // expiryHint says in words what the chosen expiry means for this key.
+  expiryHint(form) {
+    if (!form) {
+      return "";
+    }
+    const at = form.expiry === "keep" ? form.expiresAt : this.expiryAt(form.expiry);
+    if (!at) {
+      return t("keys.expiryHintNever");
+    }
+    const past = new Date(at).getTime() <= Date.now();
+    return t(past ? "keys.expiredOn" : "keys.expiryHintOn") + " " + this.formatDate(at);
+  },
+
   keyText(key) {
     return this.revealed[key.id] || key.key;
   },
@@ -209,7 +243,7 @@ window.Alpine.data("endpointPage", () => Object.assign({
   },
 
   openCreate() {
-    this.create = { name: "", owner: "", error: "", busy: false };
+    this.create = { name: "", owner: "", expiry: "never", error: "", busy: false };
     this.$refs.createDlg.showModal();
     this.$refs.createName.focus();
   },
@@ -222,7 +256,7 @@ window.Alpine.data("endpointPage", () => Object.assign({
     this.create.error = "";
     this.create.busy = true;
     try {
-      const made = await api("/api/keys", { method: "POST", body: { name: this.create.name, owner: this.create.owner } });
+      const made = await api("/api/keys", { method: "POST", body: { name: this.create.name, owner: this.create.owner, expiresAt: this.expiryAt(this.create.expiry) } });
       // The key exists from here on, and its value is shown once: a failed list
       // read must not hide it or invite a second create.
       this.created = made;
@@ -311,6 +345,8 @@ window.Alpine.data("endpointPage", () => Object.assign({
       name: key.name,
       owner: key.owner || "",
       isActive: key.isActive,
+      expiresAt: key.expiresAt || "",
+      expiry: key.expiresAt ? "keep" : "never",
       responseCache: key.responseCache === true,
       restricted: access.restricted === true,
       allow: (access.allow || []).slice(),
@@ -400,6 +436,10 @@ window.Alpine.data("endpointPage", () => Object.assign({
         rate: this.rateBody(),
       }
       : { name: this.edit.name };
+    const expiry = this.isAdmin() ? this.expiryAt(this.edit.expiry) : undefined;
+    if (expiry !== undefined) {
+      body.expiresAt = expiry === "" ? null : expiry;
+    }
     try {
       await api("/api/keys/" + encodeURIComponent(this.edit.id), { method: "PUT", body: body });
       this.closeEdit();

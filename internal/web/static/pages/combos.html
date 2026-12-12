@@ -50,7 +50,7 @@
             </div>
             <div class="rl-inline">
               <select class="form-select form-select-sm" x-bind:aria-label="label('combos.strategy')" x-bind:value="strategyOf(combo)" x-on:change="setStrategy(combo, $event)">
-                <option value="" x-text="label('combos.strategyDefault') + ' (' + globalStrategy + ')'"></option>
+                <option value="" x-text="label('combos.strategyDefault') + ' (' + strategyName(globalStrategy) + ')'"></option>
                 <option value="fallback" x-t="combos.fallback"></option>
                 <option value="round-robin" x-t="combos.roundRobin"></option>
                 <option value="smart" x-t="combos.smart"></option>

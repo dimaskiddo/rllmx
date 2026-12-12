@@ -1,6 +1,6 @@
-# Router-LLM - Screenshots
+# RLLMx - Screenshots
 
-The dashboard, page by page. The captures below come from the dark theme at a desktop width; every page has the same layout in the light theme. Settings that live in a dialog open over the page they belong to.
+Dashboard pages, dark theme, desktop width. The light theme has the same layout. Dialogs open over the page they belong to.
 
 ---
 
@@ -8,9 +8,9 @@ The dashboard, page by page. The captures below come from the dark theme at a de
 
 ### Login
 
-![The sign-in page with the Router-LLM mark above the username and password fields](images/02-Login.png)
+![The sign-in page with the RLLMx mark above the username and password fields](images/02-Login.png)
 
-The password form. When single sign-on is configured, its button appears beside it.
+The password form. A single sign-on button appears beside it when configured.
 
 ---
 
@@ -20,19 +20,19 @@ The password form. When single sign-on is configured, its button appears beside 
 
 ![The Endpoint & Keys page with the base URL and the API key list](images/03-Endpoint-and-Keys.png)
 
-The one base URL clients point at, the key guard, and the keys with their access lists and budgets.
+The one base URL clients use, the key guard, and the keys with their access lists and budgets.
 
 ### Providers
 
 ![The Providers page with every OAuth provider and its readiness state](images/04-Providers.png)
 
-Every provider, OAuth or custom node, with its connections, readiness and a single test action.
+Every provider (OAuth or custom node) with its connections, readiness and one test action.
 
 ### Combos
 
 ![The Combos page with the member list and the smallest context and output each combo promises](images/05-Combos.png)
 
-Combos: an ordered member list with fallback, round robin or the smart router, and the smallest context and max output across the members.
+An ordered member list with fallback, round robin or the smart router, and the smallest context and max output across the members.
 
 ### Token Saver
 
@@ -44,7 +44,7 @@ RTK tool-output filters, the built-in prompt styles, Allow REA and the watermark
 
 ![The Skills page with the skill registry and the synced catalog](images/07-Skills.png)
 
-The skill registry, Skills Studio rules and the synced catalog. Skills are data and are never executed as code.
+The skill registry, Skills Studio rules and the synced catalog. Skills are data and never run as code.
 
 ### API key settings
 
@@ -66,7 +66,7 @@ A combo's members, reordered by dragging or with the arrows. The name is the mod
 
 ![The Usage page with request rows, tokens and cost](images/08-Usage.png)
 
-One metadata-only row per request: key, provider, model, tokens, cost and latency, with no prompts and no bodies.
+One metadata-only row per request: key, provider, model, tokens, cost and latency. No prompts, no bodies.
 
 ### Quota tracker
 
@@ -78,7 +78,7 @@ Each provider's quota windows, and a reset where the provider grants one.
 
 ![The Logs page with the console log](images/13-Logs.png)
 
-The last 500 log lines, already redacted and streamed as they happen. Clearing empties the window and leaves the log file untouched.
+The last 500 log lines, redacted and streamed live. Clearing empties the window and leaves the log file untouched.
 
 ---
 
@@ -88,7 +88,7 @@ The last 500 log lines, already redacted and streamed as they happen. Clearing e
 
 ![The Users page with dashboard accounts and roles](images/10-Users.png)
 
-Dashboard accounts and their roles. A standard user sees only the keys assigned to them and those keys' usage.
+Dashboard accounts and roles. A standard user sees only the keys assigned to them and those keys' usage.
 
 ### Settings
 

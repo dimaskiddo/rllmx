@@ -22,6 +22,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/server"
 	"github.com/dimaskiddo/rllmx/internal/server/middleware"
 	"github.com/dimaskiddo/rllmx/internal/store/analytics"
+	"github.com/dimaskiddo/rllmx/internal/store/dialect"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
 	"github.com/dimaskiddo/rllmx/tests/store"
@@ -925,5 +926,118 @@ func TestAnUnreadableRateTableIsAStorageFaultNotAnEmptyOne(t *testing.T) {
 		if rec := rig.call(t, c.method, c.path, c.body, keysLocalPeer); rec.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s %s: %d %s, want a storage fault so the page never shows the limits as empty", c.method, c.path, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func inDays(n int) string {
+	return time.Now().Add(time.Duration(n) * 24 * time.Hour).UTC().Format(time.RFC3339)
+}
+
+func TestAKeyCreatedWithAnExpiryStoresAndShowsIt(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	rec := rig.call(t, http.MethodPost, "/api/keys", `{"name":"temp","expiresAt":"`+inDays(7)+`"}`, keysLocalPeer)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var made struct{ ID, Key string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &made)
+	row, _, _ := rig.sq.APIKeys().GetByID(t.Context(), made.ID)
+	if row.ExpiresAt == "" || row.Expired(time.Now()) {
+		t.Fatalf("stored expiry %q", row.ExpiresAt)
+	}
+	if !rig.live(t, made.Key) {
+		t.Fatal("a key before its expiry is not accepted")
+	}
+	if list := rig.call(t, http.MethodGet, "/api/keys", "", keysLocalPeer); !strings.Contains(list.Body.String(), `"expiresAt":"`) || strings.Contains(list.Body.String(), `"expired"`) {
+		t.Fatalf("list: %s", list.Body.String())
+	}
+}
+
+func TestAKeyCreatedWithoutAnExpiryNeverExpires(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, _ := rig.create(t, "forever")
+	if row, _, _ := rig.sq.APIKeys().GetByID(t.Context(), id); row.ExpiresAt != "" {
+		t.Fatalf("expiry %q", row.ExpiresAt)
+	}
+}
+
+func TestABadExpiryIsRefusedAndNoKeyIsCreated(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	for _, at := range []string{"yesterday", inDays(-1), inDays(400)} {
+		if rec := rig.call(t, http.MethodPost, "/api/keys", `{"name":"x","expiresAt":"`+at+`"}`, keysLocalPeer); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", at, rec.Code, rec.Body.String())
+		}
+	}
+	if rows, _ := rig.sq.APIKeys().List(t.Context()); len(rows) != 0 {
+		t.Fatalf("a refused create left %d keys", len(rows))
+	}
+}
+
+func TestAnAdminSetsChangesAndClearsAKeysExpiry(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, key := rig.create(t, "laptop")
+	put := func(body string) *httptest.ResponseRecorder {
+		return rig.call(t, http.MethodPut, "/api/keys/"+id, body, keysLocalPeer)
+	}
+	if rec := put(`{"expiresAt":"` + inDays(30) + `"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"expiresAt":"`) {
+		t.Fatalf("set: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := put(`{"name":"renamed"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"expiresAt":"`) {
+		t.Fatalf("a rename dropped the expiry: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := put(`{"expiresAt":null}`); rec.Code != 200 || strings.Contains(rec.Body.String(), `"expiresAt"`) {
+		t.Fatalf("clear: %d %s", rec.Code, rec.Body.String())
+	}
+	if !rig.live(t, key) {
+		t.Fatal("a key with no expiry is refused")
+	}
+	for _, body := range []string{`{"expiresAt":"soon"}`, `{"expiresAt":5}`, `{"expiresAt":"` + inDays(-2) + `"}`} {
+		if rec := put(body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", body, rec.Code)
+		}
+	}
+}
+
+func TestAKeyPastItsExpiryIsRefusedAndListedAsExpired(t *testing.T) {
+	rig := newKeysRig(t, signedSession{})
+	id, key := rig.create(t, "old")
+	past := dialect.FormatTimestamp(time.Now().Add(-time.Hour))
+	if _, err := rig.sq.APIKeys().Update(t.Context(), id, repository.APIKeyPatch{ExpiresAt: &past}); err != nil {
+		t.Fatal(err)
+	}
+	rig.resolver.Changed()
+	if rig.live(t, key) {
+		t.Fatal("an expired key is accepted")
+	}
+	if list := rig.call(t, http.MethodGet, "/api/keys", "", keysLocalPeer); !strings.Contains(list.Body.String(), `"expired":true`) {
+		t.Fatalf("list: %s", list.Body.String())
+	}
+}
+
+func TestAStandardUserSeesAnExpiryButCannotChangeIt(t *testing.T) {
+	rig := newKeysRig(t, signedSession{role: auth.RoleUser, uid: "u1"})
+	seedUser(t, rig, "u1", "Dimas")
+	mine, _ := rig.sq.APIKeys().Create(t.Context(), "mine", "", "[REDACTED:OPENAI_KEY]")
+	_ = rig.users.SetOwner(t.Context(), mine.ID, "u1")
+	at := dialect.FormatTimestamp(time.Now().Add(72 * time.Hour))
+	if _, err := rig.sq.APIKeys().Update(t.Context(), mine.ID, repository.APIKeyPatch{ExpiresAt: &at}); err != nil {
+		t.Fatal(err)
+	}
+	if list := rig.call(t, http.MethodGet, "/api/keys", "", keysLocalPeer); !strings.Contains(list.Body.String(), `"expiresAt":"`+at+`"`) {
+		t.Fatalf("the user cannot see the expiry: %s", list.Body.String())
+	}
+	for _, body := range []string{`{"expiresAt":null}`, `{"expiresAt":""}`, `{"name":"x","expiresAt":"` + inDays(3) + `"}`} {
+		if rec := rig.call(t, http.MethodPut, "/api/keys/"+mine.ID, body, keysLocalPeer); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d", body, rec.Code)
+		}
+	}
+	if row, _, _ := rig.sq.APIKeys().GetByID(t.Context(), mine.ID); row.ExpiresAt != at || row.Name != "mine" {
+		t.Fatalf("a refused update changed the key: %+v", row)
+	}
+	if rec := rig.call(t, http.MethodPut, "/api/keys/"+mine.ID, `{"name":"renamed"}`, keysLocalPeer); rec.Code != 200 {
+		t.Fatalf("a rename: %d", rec.Code)
+	}
+	if row, _, _ := rig.sq.APIKeys().GetByID(t.Context(), mine.ID); row.ExpiresAt != at {
+		t.Fatalf("a rename changed the expiry: %q", row.ExpiresAt)
 	}
 }

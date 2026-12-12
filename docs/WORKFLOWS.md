@@ -1,6 +1,6 @@
-# Router-LLM - Workflows
+# RLLMx - Workflows
 
-Flow: env load, store open, authenticate, resolve, select account, translate, execute, stream, record usage. Owns startup order and operator procedures (migration, imports). Component detail: the design document for that area in [`docs/design/`](design/). Reference tracking: [`PARITY.md`](PARITY.md).
+Flow: env load, store open, authenticate, resolve, select account, translate, execute, stream, record usage. This file owns startup order and operator procedures (migration, imports). Component detail: the design document for that area in [`docs/design/`](design/). Reference tracking: [`PARITY.md`](PARITY.md).
 
 **Built today:** the whole flow below, from boot through the request stages to the usage row, including combinations, token savers, skills, rule hooks and Auto Plan.
 
@@ -271,7 +271,7 @@ The plan hook runs after the client bypass and before the model is resolved: the
 
 ### 14. Migrating a 9router Database
 
-The recommended path imports into a store this build owns, so the 9router database is only ever read and the target may be SQLite or PostgreSQL. The reader-facing steps, the `.env`, the container commands and the way back are in [`MIGRATING.md`](MIGRATING.md); the commands in order are `db:migrate`, `db:import-config --from <copy> --with-sso`, `db:import-analytics --from <copy>`.
+The recommended path imports into a store this build owns, so the 9router database is only read and the target may be SQLite or PostgreSQL. Steps, `.env`, container commands and the way back: [`MIGRATING.md`](MIGRATING.md). Commands in order: `db:migrate`, `db:import-config --from <copy> --with-sso`, `db:import-analytics --from <copy>`.
 
 The alternative, opening 9router's own data directory, is SQLite only and seals the file in place:
 
@@ -294,7 +294,7 @@ flowchart TD
 
 ### 15. Keeping up with the reference
 
-Router-LLM follows the behavior of 9router, pinned in [`PARITY.md`](PARITY.md). The code is written independently (Clean-Room, [`AGENTS.md`](../AGENTS.md)).
+RLLMx follows the behavior of 9router, pinned in [`PARITY.md`](PARITY.md). The code is written independently (Clean-Room, [`AGENTS.md`](../AGENTS.md)).
 
 When the reference moves: read its changelog, classify each change, update the parity rows, then bump the pin in the same change.
 
@@ -411,7 +411,7 @@ Source row whose JSON does not parse: skipped and counted.
 
 ## Release Checklist
 
-Run before a release is tagged. The maintainer owns the release itself; every line here is something that has gone out of step before.
+Run before a release is tagged. The maintainer owns the release itself; every line here has gone out of step before.
 
 1. **Gate.** `go vet ./... && go test -race ./... && staticcheck ./... && make build`, then `govulncheck ./...` and `deadcode ./...`. Nothing called is vulnerable.
 2. **Storage on PostgreSQL.** `make test-pg` with `TEST_PG_DSN` set. Design doc 15 stays `unverified` until this has run against a real server.

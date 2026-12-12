@@ -167,7 +167,7 @@ func (g *Guard) Protect(c *gin.Context) {
 	local := isLocalRequest(r, g.trustLoopback)
 	who, signedIn := g.auth.SessionInfo(r)
 	anonymousOK := local && !g.auth.RequireLogin(r.Context())
-	keyOK := false
+	keyOK, keyExpired := false, false
 	var caller identity.Caller
 	if class == ClassLLM {
 		limiter, throttled := g.auth.(keyLimiter)
@@ -189,6 +189,7 @@ func (g *Guard) Protect(c *gin.Context) {
 		if throttled && res.Status == identity.KeyInvalid {
 			limiter.KeyFailed(r)
 		}
+		keyExpired = res.Status == identity.KeyExpired
 		switch {
 		case res.Status == identity.KeyValid:
 			keyOK, caller = true, res.Caller
@@ -222,6 +223,9 @@ func (g *Guard) Protect(c *gin.Context) {
 		msg := ""
 		if class == ClassLLM {
 			msg = "API key required"
+			if keyExpired {
+				msg = "API key expired"
+			}
 		}
 		deny(c, http.StatusUnauthorized, msg)
 	case verdictForbidden:

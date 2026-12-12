@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimaskiddo/rllmx/internal/store/dialect"
 	"github.com/dimaskiddo/rllmx/internal/store/document"
 	"github.com/dimaskiddo/rllmx/tests"
 )
@@ -812,5 +813,55 @@ func TestSettingsDeleteRemovesOnlyTheNamedKeys(t *testing.T) {
 	}
 	if _, err := s.Settings().Delete(ctx, []string{"password"}); !errors.Is(err, ErrProtectedSetting) {
 		t.Fatalf("err %v, want ErrProtectedSetting", err)
+	}
+}
+
+func TestAKeysExpiryRoundTripsAndClears(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	k, _ := s.APIKeys().Create(ctx, "ci", "m", "[REDACTED:OPENAI_KEY]")
+	if k.ExpiresAt != "" {
+		t.Fatalf("a new key has no expiry: %q", k.ExpiresAt)
+	}
+	at := dialect.FormatTimestamp(time.Now().Add(48 * time.Hour))
+	if _, err := s.APIKeys().Update(ctx, k.ID, APIKeyPatch{ExpiresAt: &at}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := s.APIKeys().GetByID(ctx, k.ID)
+	if got.ExpiresAt != at || got.Expired(time.Now()) {
+		t.Fatalf("expiry = %+v", got)
+	}
+	name := "renamed"
+	if _, err := s.APIKeys().Update(ctx, k.ID, APIKeyPatch{Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ = s.APIKeys().GetByID(ctx, k.ID); got.ExpiresAt != at {
+		t.Fatalf("an update that names no expiry erased it: %q", got.ExpiresAt)
+	}
+	none := ""
+	if _, err := s.APIKeys().Update(ctx, k.ID, APIKeyPatch{ExpiresAt: &none}); err != nil {
+		t.Fatal(err)
+	}
+	if raw := s.one(t, `SELECT COALESCE("expiresAt",'null') FROM "apiKeys" WHERE "id"=?`, k.ID); raw != "null" {
+		t.Fatalf("clearing must store NULL, got %q", raw)
+	}
+}
+
+func TestAKeyIsExpiredAtItsInstantInAnyOffsetAndWhenUnreadable(t *testing.T) {
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		at      string
+		expired bool
+	}{
+		{"", false},
+		{"2026-12-12T10:00:01.000Z", false},
+		{"2026-12-12T10:00:00.000Z", true},
+		{"2026-12-12T17:00:00.000+07:00", true},
+		{"2026-12-12T18:00:00.000+07:00", false},
+		{"not a time", true},
+	} {
+		if got := (APIKey{ExpiresAt: tc.at}).Expired(now); got != tc.expired {
+			t.Errorf("Expired(%q) = %v, want %v", tc.at, got, tc.expired)
+		}
 	}
 }

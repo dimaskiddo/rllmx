@@ -13,6 +13,8 @@ import { invalidateModelChoices, loadModelChoices, modelCapabilities, normalizeM
 
 const emptyWeights = { reliability: 0.4, latency: 0.3, cost: 0.2, quality: 0.1 };
 
+const strategyKeys = { fallback: "combos.fallback", "round-robin": "combos.roundRobin", smart: "combos.smart", fusion: "combos.fusion" };
+
 function emptyForm() {
   return { mode: "create", id: "", was: "", name: "", models: [], add: "", firstToken: "", grace: "", error: "", busy: false };
 }
@@ -278,6 +280,10 @@ window.Alpine.data("combosPage", () => Object.assign({
 
   strategyOf(combo) {
     return this.entryFor(combo).fallbackStrategy || "";
+  },
+
+  strategyName(value) {
+    return strategyKeys[value] ? t(strategyKeys[value]) : value;
   },
 
   policyOf(combo) {

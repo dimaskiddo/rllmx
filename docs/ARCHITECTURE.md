@@ -1,17 +1,10 @@
-# Router-LLM - Architecture
+# RLLMx - Architecture
 
-Router-LLM is an LLM gateway in Go, built directly on gin, `database/sql` and a handful of the libraries listed below. A client sends a request in the OpenAI, Anthropic (Claude), Gemini, Responses or Ollama format. The router picks an account for the model, translates the request to the provider's format, streams the answer back in the client's format and records usage.
+RLLMx is an LLM gateway in Go, built on gin, `database/sql` and the libraries listed below. A client sends a request in the OpenAI, Anthropic (Claude), Gemini, Responses or Ollama format. The router picks an account for the model, translates the request to the provider's format, streams the answer back in the client's format and records usage.
 
-It is one static binary. The only process it ever starts is `git`, for the skill sync. Configuration defaults live in `.env.example`; never guess a value. The operator reference for every variable is `docs/ENVIRONMENT.md`.
+One static binary. The only process it starts is `git`, for the skill sync. Configuration defaults live in `.env.example`; never guess a value. Operator reference for every variable: `docs/ENVIRONMENT.md`.
 
-This file holds what cuts across every area:
-
-- the module map
-- the decisions behind the whole design
-- the approved modules
-- the Go conventions and terminal commands
-
-Per-area design and status live in `docs/design/`. `AGENTS.md` holds scope, build and security constraints and the compatibility contract. `ROADMAP.md` says what is built.
+This file holds what cuts across every area: the module map, the decisions behind the design, the approved modules, the Go conventions and terminal commands. Per-area design and status live in `docs/design/`. `AGENTS.md` holds scope, build and security constraints and the compatibility contract. `ROADMAP.md` says what is built.
 
 ---
 
@@ -54,7 +47,7 @@ graph LR
 
 ## Module Map
 
-The status of a feature is not kept here: each design document's `Status` line is the one source, `ROADMAP.md` summarises it, and `docs/PARITY.md` defines the words. This table says what each package holds and who calls it, and a test (`tests/docs_test.go`) fails when a package under `internal/` is missing from it.
+Feature status is not kept here: each design document's `Status` line is the one source, `ROADMAP.md` summarises it, `docs/PARITY.md` defines the words. This table says what each package holds and who calls it; `tests/docs_test.go` fails when a package under `internal/` is missing from it.
 
 | Package | Holds | Called by |
 |---|---|---|
@@ -98,8 +91,8 @@ The status of a feature is not kept here: each design document's `Status` line i
 | Source | Why it is built lazily |
 |---|---|
 | `providers.PipelineSource` | The stores open in a runner after the routes are declared |
-| `providers.CatalogSource` | Same reason: it reads the stores |
-| the media source | Same reason |
+| `providers.CatalogSource` | Same: it reads the stores |
+| the media source | Same |
 | the registry and capability tables | Read once at start, before any request |
 
 | Test package | Holds |
@@ -109,7 +102,7 @@ The status of a feature is not kept here: each design document's `Status` line i
 | `tests/usage` | A sink that collects usage rows |
 | `tests/login` | The OAuth fakes and rigs |
 
-The root `tests` package may import only packages whose own tests do not import it back, and `tests/imports_test.go` fails when it does. A helper that needs `repository` or `analytics` lives in a sub-package.
+The root `tests` package may import only packages whose own tests do not import it back (`tests/imports_test.go` fails otherwise). A helper that needs `repository` or `analytics` lives in a sub-package.
 
 `internal/git` is the one deny-by-default gate for `os/exec`.
 
@@ -128,7 +121,7 @@ The root `tests` package may import only packages whose own tests do not import 
 9. **Fail open for enhancements, fail closed for access.** Savers, skills and plan injection never fail a request; key checks, SSRF guards and local-only routes always do.
 10. **Declarative skill logic.** Rules instead of scripts: no code execution, bounded regex, header denylist, access re-checked.
 11. **The socket peer decides, and the dialer proves the address.** Inbound, forwarding headers count only from a trusted proxy peer. `internal/server/trust.go` is the one reader of `SERVER_TRUSTED_PROXIES`, and it decides HSTS, the limiter key and the cookie's `Secure` flag. Outbound, the guard resolves a name, classifies the addresses and dials the one it checked, so a check and a dial cannot disagree. Link-local and metadata addresses are always refused.
-12. **Read only what was verified.** The SAML verifier returns the assertion it proved, and every claim is read from that value rather than from the document it arrived in. The same rule guards the signature-wrapping attack that XML-DSig is famous for.
+12. **Read only what was verified.** The SAML verifier returns the assertion it proved, and every claim is read from that value rather than from the document it arrived in. This also guards against the signature-wrapping attack XML-DSig is known for.
 13. **Embedded dashboard on vendored libraries.** Static files in the binary, the reference's API contract, and five pinned libraries (`Approved Web Assets`). No bundler, build step or runtime CDN, and a page policy with no inline or evaluated code, so Alpine runs as its CSP build. One exception: the sign-in page loads the CAPTCHA provider's script while `AUTH_CAPTCHA_PROVIDER` is set, under a `/login`-only policy that adds that provider's hosts and nothing else (`design doc 2`).
 14. **Env-only configuration.** Process environment and `.env`; runtime behavior in the settings row.
 15. **SQLite and PostgreSQL** through `database/sql` and one small layer of ours, `internal/store/sqldb` (sqlx for scanning, modernc's driver for SQLite, pgx for PostgreSQL), one test suite on both. `dialect.Rebind` is the only dialect gap; the schema is applied by the store's idempotent plan, with no migration runner.
@@ -142,38 +135,38 @@ The root `tests` package may import only packages whose own tests do not import 
 
 ## Approved Modules
 
-Every module here is CGO-free, on the approved-module list above and named at the site that uses it. Anything not listed is not approved.
+Every module here is CGO-free and named at the site that uses it. Anything not listed is not approved.
 
 | Module | Why it exists, and why not our code |
 |---|---|
-| `tidwall/gjson`, `tidwall/sjson` | Edit a JSON `data` column in place. A map round trip reorders keys, reformats numbers and drops unknown fields, which breaks the byte-for-byte round trip the compatibility contract requires. `design doc 15` |
-| `gofrs/flock` | The data-directory lock. It is released when the process dies and works on Windows, which an advisory `flock` syscall does not. `design doc 15` |
-| `joho/godotenv` | Read the `.env` file. Its parser refuses a malformed line instead of ignoring it, so `settings.CheckEnvFile` can still reject a misspelled variable, a BOM or an oversized file, and the file's values never reach an error message. Maintainer's choice over gotenv. `design doc 17` |
-| `github.com/cespare/xxhash/v2` | The Claude CLI's body checksum (`cch` in the billing line) is an xxHash64 with a fixed seed over the exact bytes sent, and the standard library has no xxHash. Only `internal/llm/translate` imports it. Approved by the maintainer for step 4.146. `design doc 8` |
-| `github.com/robfig/cron/v3` | The scheduler and its parser, in `internal/store/data` and `internal/platform/settings` to refuse a bad `SCHEDULED_CRON_*` before it is registered, and to print each job's next run at start. Re-implementing cron syntax would drift from what actually runs. `design doc 15`, `design doc 17` |
-| `go-jose/go-jose/v4` | Parse an OIDC ID token and select its key from the provider's JWKS by `kid`, algorithm and use. JWS verification itself is unambiguous (the signed bytes are the raw string), but key selection is where a lenient check accepts a token signed by the provider's **encryption** key, and that is the piece worth a reviewed implementation. Every claim rule stays ours. `design doc 2` |
-| `russellhaering/goxmldsig` | Verify a SAML signature. Canonical XML has namespace-propagation and attribute-ordering rules that a hand-written implementation gets wrong in the *accepting* direction, which is a signature bypass rather than a rejection. The parsing, the claim checks and the reuse defence stay ours. `design doc 2` |
+| `tidwall/gjson`, `tidwall/sjson` | Edit a JSON `data` column in place. A map round trip reorders keys, reformats numbers and drops unknown fields, breaking the byte-for-byte round trip the compatibility contract requires. `design doc 15` |
+| `gofrs/flock` | The data-directory lock. Released when the process dies and works on Windows, which an advisory `flock` syscall does not. `design doc 15` |
+| `joho/godotenv` | Read `.env`. Its parser refuses a malformed line, so `settings.CheckEnvFile` can reject a misspelled variable, a BOM or an oversized file, and the file's values never reach an error message. Maintainer's choice over gotenv. `design doc 17` |
+| `github.com/cespare/xxhash/v2` | The Claude CLI's body checksum (`cch` in the billing line) is an xxHash64 with a fixed seed over the exact bytes sent; the standard library has no xxHash. Only `internal/llm/translate` imports it. Approved by the maintainer for step 4.146. `design doc 8` |
+| `github.com/robfig/cron/v3` | The scheduler and its parser, in `internal/store/data` and `internal/platform/settings` (refuses a bad `SCHEDULED_CRON_*` before registration, prints each job's next run at start). `design doc 15`, `design doc 17` |
+| `go-jose/go-jose/v4` | Parse an OIDC ID token and select its key from the provider's JWKS by `kid`, algorithm and use. Key selection is where a lenient check accepts a token signed by the provider's **encryption** key. Every claim rule stays ours. `design doc 2` |
+| `russellhaering/goxmldsig` | Verify a SAML signature. Canonical XML has namespace-propagation and attribute-ordering rules that a hand-written implementation gets wrong in the *accepting* direction, a signature bypass. Parsing, claim checks and the reuse defence stay ours. `design doc 2` |
 | `golang.org/x/sync`, `golang.org/x/term` | Used directly: `singleflight` for one cache load, and the hidden terminal prompt. |
-| `golang.org/x/net` (`html`, `html/charset`, `http2` for the browser-handshake lanes), `golang.org/x/text` (`unicode/norm`) | The built-in web fetch reads a page and a client's search query: `html.Parse` is an HTML5 tree builder, where a hand-written parser accepts markup a browser rejects and feeds the converter something the page never meant; `charset` turns a declared encoding into UTF-8, and `norm.NFKC` folds a query the way the reference does. The markdown writer stays ours, in `internal/llm/media/fetch`. `design doc 13` |
-| `google.golang.org/protobuf` | Record and read the fields of Cursor's agent protocol, which is protobuf on the wire. Only its `encoding/protowire` field reader and writer are used: the messages, their numbers and their meaning stay ours, in `internal/llm/executor/cursor`. A generated binding would need the vendor's `.proto` files, which the reference does not ship |
-| `andybalholm/brotli` | Encode an answer with Brotli, which no standard-library package does. It is pure Go and CGO-free, so the static binary and every cross-build are unchanged. Its encoder is used in `internal/server/compress.go` and its decoder in that package's tests; gzip stays the standard library's, and the negotiation, the type and size rules and the wrapper are ours. `design doc 1` |
-| `klauspost/compress` (`zstd`) | Decode a `zstd` answer on the Claude Code lane, which advertises it because the client it presents does, and no standard-library package decodes it. Pure Go and CGO-free, so the static binary and every cross-build are unchanged. Use v1.20.2 or later: v1.17.6 panics on a two-block frame (`govulncheck`, GO-2026-6865), and the decoder runs on an upstream's answer. The window is capped at 8 MiB (the library's default is 512 MiB) and the decoder is closed with the body. Only `internal/platform/network` imports it (`tests/imports_test.go`); `utls` already required the module. Approved by the maintainer. `design doc 14` |
+| `golang.org/x/net` (`html`, `html/charset`, `http2` for the browser-handshake lanes), `golang.org/x/text` (`unicode/norm`) | The built-in web fetch reads a page and a client's search query: `html.Parse` is an HTML5 tree builder, `charset` turns a declared encoding into UTF-8, `norm.NFKC` folds a query the way the reference does. The markdown writer stays ours, in `internal/llm/media/fetch`. `design doc 13` |
+| `google.golang.org/protobuf` | Cursor's agent protocol is protobuf on the wire. Only `encoding/protowire` is used: the messages, numbers and meaning stay ours, in `internal/llm/executor/cursor`. A generated binding would need the vendor's `.proto` files, which the reference does not ship |
+| `andybalholm/brotli` | Brotli encoding, which no standard-library package does. Encoder in `internal/server/compress.go`, decoder in that package's tests; gzip stays the standard library's; negotiation, the type and size rules and the wrapper are ours. `design doc 1` |
+| `klauspost/compress` (`zstd`) | Decode a `zstd` answer on the Claude Code lane, which advertises it because the client it presents does. Use v1.20.2 or later: v1.17.6 panics on a two-block frame (`govulncheck`, GO-2026-6865). The window is capped at 8 MiB (library default 512 MiB) and the decoder is closed with the body. Only `internal/platform/network` imports it (`tests/imports_test.go`); `utls` already required the module. Approved by the maintainer. `design doc 14` |
 | `google/uuid` | Version 4 ids for connections, nodes and rows (`internal/store/dialect.NewID`, the node id in the nodes handler). The stored id format is the 9router one, a lower-case v4 UUID. |
-| `go.opentelemetry.io/otel`, `otel/trace`, `otel/sdk`, `otel/propagation`, `otel/exporters/otlp/otlptrace/otlptracehttp`; `otel/sdk/trace/tracetest` in tests only | Optional request tracing (`TRACE_ENABLED`, off by default). The W3C trace-context format, the sampler, the batching span processor and the OTLP/HTTP protobuf encoding are a specification and a wire format, and a hand-written copy of either drifts from the collector it must talk to. Only the exporter's HTTP client is ours, built through the SSRF guard. Only `internal/platform/trace` imports them, and the pipeline sees a small interface. Approved by the maintainer for step 4.98. `design doc 22`, `docs/TRACING.md` |
-| `quic-go/quic-go` (`http3`) | Carry a chat upstream call over HTTP/3, for a host that advertised it, with an HTTP/2 fallback. The standard library has no QUIC client, and a hand-written one is a TLS 1.3 and flow-control implementation, not a transport wrapper. It is pure Go and CGO-free, and every QUIC dial still passes the guard (`internal/platform/network/quic.go`). `design doc 14` |
-| `refraction-networking/utls` | Present a browser's TLS ClientHello on the calls of a web-session provider whose data declares one. The standard library's `crypto/tls` fixes the extension set and order and has no GREASE, so a WAF that scores the handshake rejects it, and a hand-copied browser layout drifts with every Chrome release. v1.8.2 is pure Go, so the static binary and every cross-build are unchanged; it needs `klauspost/compress` (its own row) and the rest are modules already required. Only `internal/platform/network` imports it (`tests/imports_test.go`); every socket is still dialed by the SSRF guard and the library only wraps the checked connection. HTTP/2 stays `golang.org/x/net/http2`, because `net/http` runs h2 only over a `*tls.Conn`. Not `bogdanfinn/utls` with `fhttp`: two single-maintainer forks for HTTP/2 frame parity no lane needs yet. Approved by the maintainer. `design doc 14` |
-| `gin-gonic/gin` | The router and the handler context. It was already the engine under the framework this build replaced, at the same version (v1.12.0, built with `-tags nomsgpack`); the middleware, the guard and the streams stay ours. |
-| `jmoiron/sqlx` | Row scanning: a struct field carries a `db:"camelCase"` tag, and the store scans nullable columns, embedded structs and slices of scalars. It sits on `database/sql` and adds no query builder; every statement is ours. |
+| `go.opentelemetry.io/otel`, `otel/trace`, `otel/sdk`, `otel/propagation`, `otel/exporters/otlp/otlptrace/otlptracehttp`; `otel/sdk/trace/tracetest` in tests only | Optional request tracing (`TRACE_ENABLED`, off by default). W3C trace context, the sampler, the batching span processor and the OTLP/HTTP protobuf encoding are a specification and a wire format; a hand-written copy drifts from the collector. Only the exporter's HTTP client is ours, built through the SSRF guard. Only `internal/platform/trace` imports them; the pipeline sees a small interface. Approved by the maintainer for step 4.98. `design doc 22`, `docs/TRACING.md` |
+| `quic-go/quic-go` (`http3`) | Carry a chat upstream call over HTTP/3 for a host that advertised it, with an HTTP/2 fallback. The standard library has no QUIC client. Every QUIC dial still passes the guard (`internal/platform/network/quic.go`). `design doc 14` |
+| `refraction-networking/utls` | Present a browser's TLS ClientHello on calls of a web-session provider whose data declares one. `crypto/tls` fixes the extension set and order and has no GREASE, so a WAF that scores the handshake rejects it. v1.8.2 is pure Go; it needs `klauspost/compress` (its own row). Only `internal/platform/network` imports it (`tests/imports_test.go`); every socket is still dialed by the SSRF guard and the library only wraps the checked connection. HTTP/2 stays `golang.org/x/net/http2`, because `net/http` runs h2 only over a `*tls.Conn`. Not `bogdanfinn/utls` with `fhttp`: two single-maintainer forks for HTTP/2 frame parity no lane needs yet. Approved by the maintainer. `design doc 14` |
+| `gin-gonic/gin` | The router and the handler context, at the same version as the framework this build replaced (v1.12.0, built with `-tags nomsgpack`). Middleware, guard and streams stay ours. |
+| `jmoiron/sqlx` | Row scanning: a struct field carries a `db:"camelCase"` tag; scans nullable columns, embedded structs and slices of scalars. No query builder; every statement is ours. |
 | `modernc.org/sqlite` | SQLite without CGO. The DSN pragmas (`journal_mode`, `synchronous`, `busy_timeout`, `secure_delete`, `query_only`) are the driver's own, so the stored file stays the one the reference writes. Maintainer's choice over ncruces. |
-| `jackc/pgx/v5` (`stdlib`) | PostgreSQL over `database/sql`. Arguments travel in the extended protocol as separate bound values, never pasted into the statement text, so a value cannot change the query; the default statement cache reuses a prepared statement on each pooled connection. Only `internal/store/sqldb` imports it, and only its `database/sql` adapter: no `pgxpool`, no native API. Maintainer's choice over lib/pq. `design doc 15` |
-| `redis/go-redis/v9` | The Redis cache and the shared locks, over TLS with a private CA and a client certificate pair. A hand-written RESP client would be a protocol implementation, not a wrapper. |
-| `spf13/cobra`, `spf13/pflag` | The command line: one command per file, subcommands, flags and help. `pflag` is cobra's own flag set, read directly by `internal/command` (`Console.Option`), so a command's body and its help cannot disagree. Maintainer's choice. |
-| `go-playground/validator/v10` | The dashboard's request-body rules, with `max_bytes` and `printable` registered as our own tags. It was already in the module graph through gin, at the same version. |
-| `golang.org/x/crypto` (`bcrypt`) | The password hash, at cost 10, which is the format a migrated database carries. |
+| `jackc/pgx/v5` (`stdlib`) | PostgreSQL over `database/sql`. Arguments travel in the extended protocol as bound values, never pasted into statement text; the default statement cache reuses a prepared statement per pooled connection. Only `internal/store/sqldb` imports it, and only its `database/sql` adapter: no `pgxpool`, no native API. Maintainer's choice over lib/pq. `design doc 15` |
+| `redis/go-redis/v9` | The Redis cache and the shared locks, over TLS with a private CA and a client certificate pair. |
+| `spf13/cobra`, `spf13/pflag` | The command line: one command per file, subcommands, flags and help. `pflag` is read directly by `internal/command` (`Console.Option`), so a command's body and its help cannot disagree. Maintainer's choice. |
+| `go-playground/validator/v10` | The dashboard's request-body rules, with `max_bytes` and `printable` registered as our own tags. Already in the module graph through gin, same version. |
+| `golang.org/x/crypto` (`bcrypt`) | The password hash, at cost 10, the format a migrated database carries. |
 
 The session cookie's HS256 is our own `crypto/hmac`, not a JWT module.
 
-Everything under the direct requires in `go.mod` is transitive and comes from an approved module above: `gin`'s `binding` pulls the YAML, TOML and BSON codecs, `sqlx` pulls `go-sql-driver/mysql` for its own tests, `quic-go` and `redis` pull their protocol helpers. `go mod tidy` changes nothing on that set; it drops `spf13/cast`, which nothing reads now that the configuration table is gone, and promotes `spf13/pflag` to a direct require, because `internal/command` reads it; `bytedance/sonic` becomes an indirect requirement of `gin`, linked by no build because it does not compile on 32-bit targets. `go mod tidy -diff` is how to re-check the set.
+Everything under the direct requires in `go.mod` is transitive and comes from an approved module above: `gin`'s `binding` pulls the YAML, TOML and BSON codecs, `sqlx` pulls `go-sql-driver/mysql` for its own tests, `quic-go` and `redis` pull their protocol helpers. `go mod tidy` changes nothing on that set; it drops `spf13/cast` (nothing reads it now that the configuration table is gone) and promotes `spf13/pflag` to a direct require (`internal/command` reads it); `bytedance/sonic` becomes an indirect requirement of `gin`, linked by no build because it does not compile on 32-bit targets. `go mod tidy -diff` re-checks the set.
 
 ---
 
@@ -217,7 +210,7 @@ Refresh by hand: download the new tarball into an empty scratch folder, compare 
 
 ## Go Conventions
 
-`AGENTS.md` states each rule in one line. This section holds the reason and the shape, so a rule is written once.
+`AGENTS.md` states each rule in one line. This section holds the reason and the shape.
 
 | Topic | Rule and reason |
 |---|---|
@@ -265,7 +258,7 @@ A package in `pkg/` imports no `internal/` package, takes no product type in its
 
 `internal/bootstrap` builds the program: it loads the configuration, opens the logger, builds the typed wiring, constructs the gin server and returns the runners it starts, shutting them down in reverse start order. `internal/providers` holds the typed wiring each runner needs (the cache, the data pieces and the server), built in `New` and `NewHTTP`; `internal/config` loads the env file once into `settings.Config`, and `internal/platform/settings` owns every group, its default and its checks.
 
-A product package never constructs one of these. It takes an interface defined where it is used (the logger, the store, the cache, the clock), so a test passes a fake. The three imports a handler always has are `gin`, `internal/platform/failure` and, for a body, `internal/rules`.
+A product package never constructs one of these. It takes an interface defined where it is used (the logger, the store, the cache, the clock), so a test passes a fake. A handler always imports `gin`, `internal/platform/failure` and, for a body, `internal/rules`.
 
 ---
 

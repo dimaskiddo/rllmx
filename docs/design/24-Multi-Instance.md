@@ -12,11 +12,11 @@
 | N instances, PostgreSQL, Redis | **Recommended** | As above, plus the settings, key, model, response and limiter caches are shared, and a purge on one instance reaches the others |
 | N instances, one SQLite file | **Unsupported** | The lock only covers one `DATA_DIR`. Two data directories pointing `DB_DATABASE` at one file bypass it, and every in-memory item below diverges with nothing to reconcile it |
 
-Put the instances behind a load balancer with **sticky routing for the dashboard** (any stable key: the session cookie, or the client address). The API routes need none: a client request is self-contained.
+Put the instances behind a load balancer with **sticky routing for the dashboard** (any stable key: the session cookie, or the client address). API routes need none: a client request is self-contained.
 
 ## State inventory
 
-Each item is one of three kinds: **shared** (its source of truth is the database or a shared cache, so every instance sees it), **per instance** (memory in one process), or **per instance with a shared floor** (memory, plus a copy another instance can read).
+Each item is **shared** (source of truth is the database or a shared cache), **per instance** (memory in one process), or **per instance with a shared floor** (memory, plus a copy another instance can read).
 
 | State | Where | Kind | What a second instance sees |
 |---|---|---|---|
@@ -25,12 +25,12 @@ Each item is one of three kinds: **shared** (its source of truth is the database
 | Settings, API keys, the model snapshot | Database, with a 5 s snapshot and the `settings`, `apikeys` and `models` cache groups | Shared | A write on one instance purges the cache group, which every instance on one Redis sees. With no Redis the others see it after the snapshot's TTL |
 | Usage and analytics rows | Database | Shared | The writer batches in memory, so the live feed and a budget meter read the rows already written plus this instance's queue |
 | Provider health and breaker | `internal/gateway/health`, memory | Per instance | Each instance learns from its own failures: five in a row open its breaker. It only changes routing preference, never access, and a restart starts clean |
-| In-flight counts, and the `least-busy` pick order built on them | memory | Per instance | The usage page shows this instance's. A `least-busy` pick balances only the requests this instance is serving, and the "picked longest ago" tie-break is this instance's own sequence, so N instances each spread their own traffic and a shared account can still be busy through another instance |
+| In-flight counts, and the `least-busy` pick order built on them | memory | Per instance | The usage page shows this instance's. A `least-busy` pick balances only the requests this instance is serving, and the "picked longest ago" tie-break is this instance's own sequence, so a shared account can still be busy through another instance |
 | Combo rotation and smart sticky choice | memory | Per instance | The combo starts at a different member on each instance. A smart choice is re-made once on the other instance |
 | Guardrail policy and masked values | `internal/gateway/guardrail`, memory | Per instance | The policy is read from the settings row, so a write reaches every instance within 5 s. The vault that maps a masked value to its token lives for one request on one instance and is never shared or stored |
 | Key and address admission (rate buckets, concurrency slots, the waiting line) | `internal/access/quota`, memory | Per instance | Each instance admits up to the full limit, so N instances admit N times `rpmLimit`, `tpmLimit`, `concurrencyLimit` and `AUTH_IP_RATE_LIMIT_RPM`, and a request waits only in the line of the instance that received it. Nothing is shared through Redis, because a strict first-in-first-out line cannot be held across processes. Divide a limit by the instance count to keep a total |
 | Combo first-token grace | `internal/gateway/combo`, memory | Per instance | A member that timed out is skipped only by the instance that saw it, and a restart forgives every member |
-| Uptime heartbeat | `internal/providers`, memory | Per instance | Each instance pings its own `UPTIME_HEARTBEAT_URL` and checks its own store and listener, so a monitor entry is one instance's. Give each instance its own push URL; one shared URL stays quiet only when every instance has stopped |
+| Uptime heartbeat | `internal/providers`, memory | Per instance | Each instance pings its own `UPTIME_HEARTBEAT_URL` and checks its own store and listener. Give each instance its own push URL; one shared URL stays quiet only when every instance has stopped |
 | Login, API-key and metrics lockout | memory floor plus the `limiter` cache group | Per instance with a shared floor | A lock is copied to the shared store; the failure count is not. With N instances a caller gets up to N times five tries before the first lock, then every instance honours the lock within two seconds |
 | SAML assertion replay set | memory floor plus the `limiter` cache group | Per instance with a shared floor | An assertion id is claimed with one atomic add, so a captured response cannot be presented to a second instance |
 | OIDC and SAML pending sign-ins | memory | Per instance | **A sign-in must finish on the instance that started it.** Sticky routing is required |
@@ -43,16 +43,16 @@ Each item is one of three kinds: **shared** (its source of truth is the database
 
 ## What was closed
 
-- The login limiter now does what design 20 said it did: each lock is copied to the `limiter` group under the SHA-256 of the client key (an address never reaches Redis), a success deletes it, and `Locked` reads the larger of the local and the shared lock, re-reading the shared copy at most every two seconds. Redis down means the in-process lock alone, never a lifted lock.
-- The SAML replay set claims each assertion id in the same group with an atomic set-if-absent, so replaying a captured assertion against another instance fails. Redis down means the in-process set alone.
-- `cache.Cache.Add` (atomic claim, fail open) and `cache.Cache.Shared` (does a shared store exist) are the two additions both use.
+- The login limiter copies each lock to the `limiter` group under the SHA-256 of the client key (an address never reaches Redis); a success deletes it; `Locked` reads the larger of the local and the shared lock, re-reading the shared copy at most every two seconds. Redis down means the in-process lock alone, never a lifted lock.
+- The SAML replay set claims each assertion id in the same group with an atomic set-if-absent. Redis down means the in-process set alone.
+- `cache.Cache.Add` (atomic claim, fail open) and `cache.Cache.Shared` (does a shared store exist) serve both.
 
 ## Not done on purpose
 
-- Health and breaker state are not shared. Sharing them puts a Redis or database write on the request path for a preference that each instance relearns in five failures. The cost is a few extra attempts against an unhealthy provider, once per instance.
-- There is no leader election. Maintenance is idempotent; electing one instance would add a failure mode for no correctness gain. A deployer who wants one instance to own the schedule sets `SCHEDULED_ENABLED=false` on the others (design doc 15); the agent version job is the exception and keeps its own cron, because what it refreshes lives in one process's memory.
-- Only one start runs while the timestamp format changes. The first start of this build converts every stored timestamp to the server's zone; an older instance still running reads an offset value as unparseable, and an unparseable lock counts as no lock. Stop the whole fleet, start the new build once, then scale out (design doc 15).
-- There is no shared pending sign-in store. It would move a secret (the PKCE verifier and nonce) into Redis; sticky routing keeps it in one process.
+- Health and breaker state are not shared: it would put a Redis or database write on the request path for a preference each instance relearns in five failures.
+- No leader election. Maintenance is idempotent. To make one instance own the schedule, set `SCHEDULED_ENABLED=false` on the others (design doc 15); the agent version job keeps its own cron, because what it refreshes lives in one process's memory.
+- Only one start may run while the timestamp format changes. The first start of this build converts every stored timestamp to the server's zone; an older instance still running reads an offset value as unparseable, and an unparseable lock counts as no lock. Stop the whole fleet, start the new build once, then scale out (design doc 15).
+- No shared pending sign-in store: it would move a secret (the PKCE verifier and nonce) into Redis. Sticky routing keeps it in one process.
 
 ## Verification
 
@@ -68,5 +68,5 @@ Each item is one of three kinds: **shared** (its source of truth is the database
 
 | Finding | Decision |
 |---|---|
-| Design 20 and design 02 said the login limiter kept a Redis copy, and no code did, so each instance gave a guesser a fresh budget. | The limiter copies each lock to the shared store (4.95). |
-| The SAML replay set was per process, so a captured response could be presented once on each instance. | The set claims the id in the shared store first (4.95). |
+| Design 20 and design 02 said the login limiter kept a Redis copy, and no code did, so each instance gave a guesser a fresh budget. | The limiter copies each lock to the shared store. |
+| The SAML replay set was per process, so a captured response could be presented once on each instance. | The set claims the id in the shared store first. |

@@ -1,6 +1,6 @@
-# Router-LLM - Reference Parity
+# RLLMx - Reference Parity
 
-How closely Router-LLM follows 9router. The reference is read-only and never copied (`AGENTS.md`, Clean-Room Rule). Update the matching row with the feature.
+How closely RLLMx follows 9router. The reference is read-only and never copied (`AGENTS.md`, Clean-Room Rule). Update the matching row with the feature.
 
 ---
 
@@ -14,7 +14,7 @@ How closely Router-LLM follows 9router. The reference is read-only and never cop
 
 RTK is Rust and Apache-2.0; nothing of it is ported, only its behavior is re-authored in Go. Where it and the 9router baseline disagree, the baseline wins everywhere except the lossless-filter rules of design doc 10, where RTK is the stricter reference.
 
-The project also tracks the extended fork, [9Router-Extended](https://github.com/thunderkex/9router-extended), built on the same upstream release. On disagreement the baseline wins, and only the fork's own additions are adopted.
+The project also tracks the extended fork, [9Router-Extended](https://github.com/thunderkex/9router-extended), built on the same upstream release. On disagreement the baseline wins; only the fork's own additions are adopted.
 
 ---
 
@@ -44,7 +44,7 @@ Status changes go in the document holding the row; pins and status values stay h
 | `deprecated` | Still works, scheduled for removal; the design document names the replacement and the release it goes in |
 | `n/a` | Policy or a list, not a build target (design document 22) |
 
-`ROADMAP.md` is written for readers and uses three words. They map onto these: **built** is `done` or `unverified` (the second says the live check is still owed), **partial** is `partial`, and **planned** is `todo` or `deferred`.
+`ROADMAP.md` uses three words: **built** is `done` or `unverified` (the second says the live check is still owed), **partial** is `partial`, **planned** is `todo` or `deferred`.
 
 ---
 
@@ -54,5 +54,5 @@ A change to the pin in section 1 is recorded in the same change.
 
 | Pin | Moved from | What changed in the wire | Unverified until |
 |---|---|---|---|
-| 9router 0.6.1 (`2fb8f56f`, 2026-12-11) | 0.5.131 (`4dc4d3d2`) | The Codex handshake held for a single account, tool-schema patterns with lookaround stripped for Codex, a bound on a Responses stream collected into JSON, 429 locks released when a usage read shows room (Codex and Claude on a request, any provider on the dashboard) and a Claude refill that frees them, OpenRouter's speech route with Eleven v4 Turbo and Fish Audio Drama 3, MiniMax M4 and M3.1 Flash with a live model list, OpenCode's console sign-in and its Muse Ember stop rule, the Google AI Ultra plan | The Google AI plan, the OpenCode console sign-in and MiniMax's live list are checked against the reference's documented wire and fakes only; a live account is the evidence still owed (`unverified`, design docs 04, 06 and 08). Not taken: per-key limits, expiry and notes (D532), the Headroom pipx fix, the dashboard restyle and the translations |
+| 9router 0.6.1 (`2fb8f56f`, 2026-12-11) | 0.5.131 (`4dc4d3d2`) | The Codex handshake held for a single account, tool-schema patterns with lookaround stripped for Codex, a bound on a Responses stream collected into JSON, 429 locks released when a usage read shows room (Codex and Claude on a request, any provider on the dashboard) and a Claude refill that frees them, OpenRouter's speech route with Eleven v4 Turbo and Fish Audio Drama 3, MiniMax M4 and M3.1 Flash with a live model list, OpenCode's console sign-in and its Muse Ember stop rule, the Google AI Ultra plan | The Google AI plan, the OpenCode console sign-in and MiniMax's live list are checked against the reference's documented wire and fakes only; a live account is the evidence still owed (`unverified`, design docs 04, 06 and 08). Not taken: per-key limits and notes (D532); the per-key expiry is taken (D536), the Headroom pipx fix, the dashboard restyle and the translations |
 | 9router 0.5.131 (`4dc4d3d2`, 2026-12-09) | 0.5.128 (`1f3117cd`) | Claude's `C` signature form and blank signed thinking, a store for the signed thinking a client cannot send back, the Claude Code TLS lane, quota wording and a 413 as a rate limit, GLM-5.4 vision, Mistral Vibe, Kiro's catalog token type, Codex's schema strip, xAI speech and transcription, Gemini Live's protocol, HuggingFace's fal body, Codex image usage, Desearch | The Claude Code lane and the signed-thinking store are checked against the reference's documented wire and fakes only; a live Anthropic account is the evidence still owed (`unverified`, design docs 07 and 14) |

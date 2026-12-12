@@ -12,6 +12,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Configuration from the environment, redacting logs, scheduled upkeep | built |
 | Password login, sessions, API keys, CAPTCHA, OIDC and SAML sign-in | built |
 | Per-key model allow-lists and request, token and cost budgets | built |
+| Per-key expiry (7, 30, 60 or 90 days, or none), shared with 9Router's `expiresAt` column | built |
 | Per-key rate limits with a queue, and a per-address ceiling (in memory per instance) | built |
 | Outbound guardrails: secrets and personal data redacted, masked or refused, with custom rules and a dry run | built |
 | Stalled tool-loop detection: nudges by default, `off` or `block` | built |

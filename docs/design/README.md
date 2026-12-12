@@ -1,8 +1,8 @@
-# Router-LLM: Design Documents
+# RLLMx: Design Documents
 
-One file per area. Each carries its status, the design, its parity table against the reference, its deliberate differences (**Divergences**), and a **Findings** section for what was learned while building it.
+One file per area: status, design, parity table against the reference, deliberate differences (**Divergences**), and a **Findings** section for what building it taught.
 
-**Read only the design doc your task touches.** That is the point of the split: a storage task reads `15-Storage.md` and nothing else.
+**Read only the design doc your task touches** (a storage task reads `15-Storage.md` and nothing else).
 
 | # | Area | Status |
 |---|---|---|
@@ -32,7 +32,7 @@ One file per area. Each carries its status, the design, its parity table against
 | 24 | [Running More Than One Instance](24-Multi-Instance.md) | partial |
 | 25 | [Outbound Guardrails](25-Outbound-Guardrails.md) | done |
 
-**Status values** are defined once, in [`../PARITY.md`](../PARITY.md#3-status-values). A design document's own `Status` line is the one source of a feature's status; this index repeats it and a test fails when the two disagree, while `ROADMAP.md` summarises it in its three words.
+**Status values** are defined in [`../PARITY.md`](../PARITY.md#3-status-values). A design doc's own `Status` line is the source of a feature's status; this index repeats it and a test fails when they disagree. `ROADMAP.md` summarises it in three words.
 
 ## Cross-cutting
 
@@ -41,12 +41,12 @@ One file per area. Each carries its status, the design, its parity table against
 | `../AGENTS.md` | Scope, Go rules (concurrency, memory, security, clean code), framework and build constraints, the compatibility contract |
 | `../ARCHITECTURE.md` | Module map, key design decisions, approved modules, terminal commands |
 | `../WORKFLOWS.md` | Startup order and operator procedures |
-| `../MIGRATING.md` | Moving from 9Router to Router-LLM and back, step by step |
+| `../MIGRATING.md` | Moving from 9Router to RLLMx and back, step by step |
 | `../PARITY.md` | Pinned reference version, status vocabulary |
 | `../DIVERGENCES.md` | Index of divergence identifiers; the rows live in each design doc |
 
 ## Conventions
 
-- A design doc's **Findings** section is written when its status reaches `done`. It records what was discovered while building: framework behavior that forced a design, a bug already fixed, an approach abandoned. An open defect, an unverified claim or a carried risk belongs in the private working record, not in Findings. Cite a divergence number when the finding became a divergence; the row goes in that design doc's `Divergences` section and the count in `DIVERGENCES.md` is updated.
-- A finding that changes behavior toward a client is a row in that design doc's `Divergences` section, indexed in `DIVERGENCES.md`, not a note in Findings.
+- **Findings** is written when a doc's status reaches `done`. It records what building taught: framework behavior that forced a design, a bug already fixed, an approach abandoned. Open defects, unverified claims and carried risks belong in the private working record. Cite the divergence number when a finding became a divergence (row in that doc's `Divergences` section, count in `DIVERGENCES.md`).
+- A finding that changes behavior toward a client is a `Divergences` row, not a Findings note.
 - Section numbers are stable; other docs cite them as `design doc 15` or `design/15-Storage.md`.

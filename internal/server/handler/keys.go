@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -15,8 +16,32 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 	"github.com/dimaskiddo/rllmx/internal/platform/redactor"
 	"github.com/dimaskiddo/rllmx/internal/server"
+	"github.com/dimaskiddo/rllmx/internal/store/dialect"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
+
+// maxKeyLife bounds an expiry, so a typed year cannot set a date nobody meant.
+const maxKeyLife = 366 * 24 * time.Hour
+
+// storedExpiry reads a client's expiry into the stored form. An empty value
+// clears it; anything else must be a time in the future within maxKeyLife.
+func storedExpiry(raw string, now time.Time) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	at, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return "", errors.New("the expiry must be an RFC 3339 time")
+	}
+	if !at.After(now) {
+		return "", errors.New("the expiry must be in the future")
+	}
+	if at.After(now.Add(maxKeyLife)) {
+		return "", errors.New("the expiry must be within a year")
+	}
+	return dialect.FormatTimestamp(at), nil
+}
 
 // keyRules bound what a key body carries; the name's charset and its being
 // required stay with auth.ValidName, which the CLI uses too.
@@ -56,6 +81,10 @@ type keyView struct {
 	IsActive  bool       `json:"isActive"`
 	CreatedAt string     `json:"createdAt"`
 	Access    accessView `json:"access"`
+	// ExpiresAt is when the key stops working; absent when it never does.
+	ExpiresAt string `json:"expiresAt,omitempty"`
+	// Expired is set once that time has passed.
+	Expired bool `json:"expired,omitempty"`
 	// Quota is the key's budget; absent when it has none.
 	Quota *quota.Limit `json:"quota,omitempty"`
 	// Rate is the key's admission limits; absent when it has none.
@@ -94,6 +123,7 @@ func masked(k repository.APIKey, budget *quota.Limit, cacheOn bool, owner string
 	return keyView{
 		ID: k.ID, Name: k.Name, Key: auth.MaskKey(k.Key), IsActive: k.IsActive,
 		CreatedAt: k.CreatedAt, Unreadable: k.Unreadable, Quota: budget, ResponseCache: cacheOn, Owner: owner,
+		ExpiresAt: k.ExpiresAt, Expired: k.Expired(time.Now()),
 		Access: accessView{Restricted: k.AccessRestricted, Allow: allow},
 	}
 }
@@ -348,8 +378,9 @@ func (h *Keys) Create(c *gin.Context) {
 		return
 	}
 	var b struct {
-		Name  string `json:"name"`
-		Owner string `json:"owner"`
+		Name      string `json:"name"`
+		Owner     string `json:"owner"`
+		ExpiresAt string `json:"expiresAt"`
 	}
 	if err := bindJSON(c, &b); err != nil {
 		flat(c, http.StatusBadRequest, "Invalid request body")
@@ -361,6 +392,11 @@ func (h *Keys) Create(c *gin.Context) {
 	name := strings.TrimSpace(b.Name)
 	if !auth.ValidName(name) {
 		flat(c, http.StatusBadRequest, "The name must be 1 to 64 bytes with no control character")
+		return
+	}
+	expiry, err := storedExpiry(b.ExpiresAt, time.Now())
+	if err != nil {
+		flat(c, http.StatusBadRequest, sentence(err))
 		return
 	}
 	owner := strings.TrimSpace(b.Owner)
@@ -400,6 +436,16 @@ func (h *Keys) Create(c *gin.Context) {
 			return
 		}
 	}
+	if expiry != "" {
+		if _, err := st.APIKeys().Update(rc, row.ID, repository.APIKeyPatch{ExpiresAt: &expiry}); err != nil {
+			// A key must never be live without the expiry that was asked for.
+			if _, derr := st.APIKeys().Delete(rc, row.ID); derr != nil && h.Log != nil {
+				h.Log.Warnf("keys: a key left without its expiry could not be removed: id=%s: %v", row.ID, derr)
+			}
+			flat(c, http.StatusInternalServerError, "The key's expiry could not be stored")
+			return
+		}
+	}
 	h.changed()
 	c.JSON(http.StatusCreated, gin.H{
 		"id": row.ID, "key": key, "name": row.Name, "machineId": machineID,
@@ -423,13 +469,14 @@ func (h *Keys) Update(c *gin.Context) {
 		Rate          codec.RawMessage `json:"rate"`
 		ResponseCache *bool            `json:"responseCache"`
 		Owner         *string          `json:"owner"`
+		ExpiresAt     codec.RawMessage `json:"expiresAt"`
 	}
 	if err := bindJSON(c, &b); err != nil {
 		flat(c, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 	shape := b
-	shape.Access, shape.Quota, shape.Rate = nil, nil, nil
+	shape.Access, shape.Quota, shape.Rate, shape.ExpiresAt = nil, nil, nil, nil
 	if !server.Check(c, &shape, keyRules, nil) {
 		return
 	}
@@ -444,7 +491,7 @@ func (h *Keys) Update(c *gin.Context) {
 		}
 		// A standard user renames their key and nothing else: pausing it, its
 		// budget, allow-list, cache switch and owner belong to the admin.
-		if b.IsActive != nil || len(b.Access) > 0 || len(b.Quota) > 0 || len(b.Rate) > 0 || b.ResponseCache != nil || b.Owner != nil || b.Name == nil {
+		if b.IsActive != nil || len(b.Access) > 0 || len(b.Quota) > 0 || len(b.Rate) > 0 || len(b.ExpiresAt) > 0 || b.ResponseCache != nil || b.Owner != nil || b.Name == nil {
 			flat(c, http.StatusForbidden, "A standard user may only rename a key")
 			return
 		}
@@ -663,6 +710,7 @@ type keyUpdate struct {
 	Rate          codec.RawMessage `json:"rate"`
 	ResponseCache *bool            `json:"responseCache"`
 	Owner         *string          `json:"owner"`
+	ExpiresAt     codec.RawMessage `json:"expiresAt"`
 }
 
 // checkedUpdate validates every field before any is stored, so a refusal leaves
@@ -697,6 +745,19 @@ func (h *Keys) checkedUpdate(c *gin.Context, b keyUpdate) (repository.APIKeyPatc
 			return patch, nil, false
 		}
 		patch.Access = &checked
+	}
+	if len(b.ExpiresAt) > 0 {
+		raw := gjson.ParseBytes(b.ExpiresAt)
+		if raw.Type != gjson.Null && raw.Type != gjson.String {
+			flat(c, http.StatusBadRequest, "The expiry must be a string or null")
+			return patch, nil, false
+		}
+		expiry, err := storedExpiry(raw.String(), time.Now())
+		if err != nil {
+			flat(c, http.StatusBadRequest, sentence(err))
+			return patch, nil, false
+		}
+		patch.ExpiresAt = &expiry
 	}
 	var budget *quota.Limit
 	if len(b.Quota) > 0 && string(b.Quota) != "null" {
