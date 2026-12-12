@@ -267,3 +267,58 @@ func TestXAIForwardsTheTimestampFlagAndRefusesATimestampAnswerThatIsNotJSON(t *t
 		t.Fatal("bytes that are not JSON were passed on as a timestamped answer")
 	}
 }
+
+func openRouterRequest(model, body string) media.Request {
+	r := req("openrouter", model, body, &upstream.MediaConfig{BaseURL: "https://openrouter.ai/api/v1/audio/speech", DefaultModel: "openai/gpt-4o-mini-tts"})
+	r.Entry = upstream.Entry{Models: []upstream.Model{
+		{ID: "elevenlabs/eleven-v4-turbo", Kind: upstream.KindTTS, Voices: []upstream.Voice{{ID: "george"}, {ID: "sarah"}}},
+		{ID: "fish-audio/drama-3", Kind: upstream.KindTTS},
+	}}
+	return r
+}
+
+func TestOpenRouterSpeaksTheSpeechBodyAtTheSpeechAddress(t *testing.T) {
+	for name, tc := range map[string]struct {
+		model, body, wantModel, wantVoice, wantFormat string
+	}{
+		"a model and its own voice":                {"openai/gpt-4o-mini-tts/nova", `{"input":"hi"}`, "openai/gpt-4o-mini-tts", "nova", "mp3"},
+		"a two-segment model keeps its name":       {"elevenlabs/eleven-v4-turbo", `{"input":"hi","voice":"sarah"}`, "elevenlabs/eleven-v4-turbo", "sarah", "mp3"},
+		"no voice anywhere takes the first listed": {"elevenlabs/eleven-v4-turbo", `{"input":"hi"}`, "elevenlabs/eleven-v4-turbo", "george", "mp3"},
+		"the name's voice beats the body's":        {"elevenlabs/eleven-v4-turbo/sarah", `{"input":"hi","voice":"george"}`, "elevenlabs/eleven-v4-turbo", "sarah", "mp3"},
+		"a model with no voices sends none":        {"fish-audio/drama-3", `{"input":"hi"}`, "fish-audio/drama-3", "", "mp3"},
+		"a bare voice uses the default model":      {"alloy", `{"input":"hi"}`, "openai/gpt-4o-mini-tts", "alloy", "mp3"},
+		"the client's format goes upstream":        {"openai/tts-1/nova", `{"input":"hi","response_format":"wav"}`, "openai/tts-1", "nova", "wav"},
+		"json is sent as mp3":                      {"openai/tts-1/nova", `{"input":"hi","response_format":"json"}`, "openai/tts-1", "nova", "mp3"},
+	} {
+		call, err := (OpenRouter{}).Build(context.Background(), openRouterRequest(tc.model, tc.body), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if call.URL != "https://openrouter.ai/api/v1/audio/speech" || call.Header["Authorization"] != "Bearer KEY" {
+			t.Errorf("%s: %s %v", name, call.URL, call.Header)
+		}
+		got := gjson.ParseBytes(call.Body)
+		if got.Get("model").String() != tc.wantModel || got.Get("voice").String() != tc.wantVoice || got.Get("response_format").String() != tc.wantFormat || got.Get("input").String() != "hi" {
+			t.Errorf("%s: %s", name, call.Body)
+		}
+		if got.Get("modalities").Exists() || got.Get("stream").Exists() {
+			t.Errorf("%s: the chat audio fields are still sent: %s", name, call.Body)
+		}
+		if tc.wantVoice == "" && got.Get("voice").Exists() {
+			t.Errorf("%s: an empty voice was sent: %s", name, call.Body)
+		}
+	}
+}
+
+func TestOpenRouterPassesTheAudioBytesThroughWithTheirType(t *testing.T) {
+	audio := strings.Repeat("ab", 100)
+	header := http.Header{"Content-Type": []string{"audio/mpeg"}}
+	out, err := (OpenRouter{}).Parse(context.Background(), media.Request{}, nil, 200, header, []byte(audio))
+	if err != nil || string(out.Body) != audio || out.Header["Content-Type"] != "audio/mpeg" {
+		t.Fatalf("%v %v", out.Header, err)
+	}
+	var perr *media.ProviderError
+	if _, err := (OpenRouter{}).Parse(context.Background(), media.Request{}, nil, 402, nil, []byte(`{"error":{"message":"credits"}}`)); !errors.As(err, &perr) || perr.Status != 402 {
+		t.Fatalf("a refusal lost its status: %v", err)
+	}
+}

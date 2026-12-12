@@ -677,3 +677,34 @@ func TestATransportFailureNeverExpiresAnAccount(t *testing.T) {
 		t.Fatal("an outage expired the account")
 	}
 }
+
+// A renewal that names provider data, as a rotated proof nonce, has it stored
+// beside the keys the account already holds.
+func TestARenewalStoresTheProviderDataItNamesAndKeepsTheRest(t *testing.T) {
+	g := newRenewRig(t, good)
+	base := g.r.Flow
+	g.r.Flow = func(provider string) (oauth.Flow, bool) {
+		f, ok := base(provider)
+		f.Dialect = "rotates"
+		return f, ok
+	}
+	g.r.Tokens.Dialects = oauth.Dialects{Code: map[string]oauth.CodeDialect{"rotates": {
+		Refresh: func(context.Context, *oauth.TokenClient, oauth.Flow, string, map[string]string) (oauth.Tokens, error) {
+			return oauth.Tokens{Access: "NEW-AT", Refresh: "NEW-RT", ExpiresIn: 3600, PSD: `{"dpopNonce":"N9"}`}, nil
+		},
+	}}}
+	c, err := g.st.Connections().Create(context.Background(), repository.ConnInput{Provider: "claude", AuthType: "oauth", Fields: map[string]string{
+		"accessToken": `"OLD-AT"`, "refreshToken": `"OLD-RT"`, "testStatus": `"active"`,
+		"expiresAt": `"` + dialect.FormatTimestamp(epoch.Add(time.Minute)) + `"`,
+	}, PSD: `{"sub":"1","dpopNonce":"N0"}`}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.r.Ready(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := g.reload(t, c.ID).GetRaw("providerSpecificData")
+	if !strings.Contains(raw, `"dpopNonce":"N9"`) || !strings.Contains(raw, `"sub":"1"`) {
+		t.Fatalf("stored data %s", raw)
+	}
+}

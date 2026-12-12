@@ -888,3 +888,19 @@ func TestAnAuthTypeRequestAlsoRestrictsAPeek(t *testing.T) {
 		t.Fatalf("%v %s", err, sel.Conn.Name)
 	}
 }
+
+// A serving account does not hide the locked ones: the caller may ask the
+// provider whether their limit is still real, in the background.
+func TestASelectionThatServesStillNamesTheLockedAccounts(t *testing.T) {
+	r := newRig(t, `{}`)
+	a := r.add(t, "p", "a", nil)
+	b := r.add(t, "p", "b", nil)
+	r.fail(t, a.ID, 429, "slow down a")
+	sel, err := r.sel.Select(context.Background(), Request{Provider: "p", Model: "m"})
+	if err != nil || sel.Conn.ID != b.ID {
+		t.Fatalf("%v %v", sel.Conn.ID, err)
+	}
+	if len(sel.Locked) != 1 || sel.Locked[0].ID != a.ID {
+		t.Fatalf("locked %+v", sel.Locked)
+	}
+}

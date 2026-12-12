@@ -1476,3 +1476,119 @@ func TestClearAllLocksDropsEveryLockAndAModelNamedStarDropsNone(t *testing.T) {
 		t.Fatal("ReservedModel names the wrong ids")
 	}
 }
+
+func TestReleaseLocksJudgesEachLockOnItsOwn(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "x"})
+	now := time.Now()
+	mustLock(t, s, a.ID, "sonnet", now.Add(time.Hour), 429, "r", 1)
+	mustLock(t, s, a.ID, "opus", now.Add(time.Hour), 429, "r", 1)
+	if _, err := s.Connections().ReleaseLocks(ctx, a.ID, func(model string) bool { return model == "opus" }, now, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := s.Connections().Get(ctx, a.ID)
+	d := got.Doc()
+	if !d.IsNull("modelLock_opus") {
+		t.Errorf("a free lock was kept: %s", got.Data)
+	}
+	if v, _ := d.GetString("modelLock_sonnet"); v == "" {
+		t.Errorf("a lock that is still real was dropped: %s", got.Data)
+	}
+	if v, _ := d.GetString("testStatus"); v != "unavailable" {
+		t.Errorf("testStatus = %q while a lock is active", v)
+	}
+	if code, _ := d.GetInt("errorCode"); code != 429 {
+		t.Errorf("the error code went with a partial release: %d", code)
+	}
+}
+
+func TestReleaseLocksWithEveryLockFreedResetsTheAccountsHealth(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "x"})
+	now := time.Now()
+	mustLock(t, s, a.ID, "", now.Add(time.Hour), 429, "r", 2)
+	mustLock(t, s, a.ID, "old", now.Add(-time.Minute), 429, "r", 2)
+	released, err := s.Connections().ReleaseLocks(ctx, a.ID, func(model string) bool { return model == "" }, now, now.Add(time.Second))
+	if err != nil || !released {
+		t.Fatalf("%v %v", released, err)
+	}
+	got, _, _ := s.Connections().Get(ctx, a.ID)
+	d := got.Doc()
+	for _, k := range []string{"modelLock___all", "modelLock_old", "errorCode", "lastError", "lastErrorAt"} {
+		if !d.IsNull(k) {
+			t.Errorf("%s survived: %s", k, got.Data)
+		}
+	}
+	if v, _ := d.GetString("testStatus"); v != "active" {
+		t.Errorf("testStatus = %q", v)
+	}
+	if n, _ := d.GetInt("backoffLevel"); n != 0 {
+		t.Errorf("backoffLevel = %d", n)
+	}
+}
+
+func TestReleaseLocksNeverTouchesAnAccountThatFailedForAnotherReason(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "x"})
+	now := time.Now()
+	mustLock(t, s, a.ID, "", now.Add(time.Hour), 401, "bad token", 1)
+	released, err := s.Connections().ReleaseLocks(ctx, a.ID, func(string) bool { return true }, now, now.Add(time.Second))
+	if err != nil || released {
+		t.Fatalf("%v %v", released, err)
+	}
+	got, _, _ := s.Connections().Get(ctx, a.ID)
+	if v, _ := got.Doc().GetString("modelLock___all"); v == "" {
+		t.Errorf("a refused token's lock was released: %s", got.Data)
+	}
+}
+
+func TestReleaseLocksKeepsAFailureRecordedAfterTheRead(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "x"})
+	now := time.Now()
+	mustLock(t, s, a.ID, "m", now.Add(time.Hour), 429, "r", 1)
+	released, err := s.Connections().ReleaseLocks(ctx, a.ID, func(string) bool { return true }, now, now.Add(-time.Minute))
+	if err != nil || released {
+		t.Fatalf("%v %v", released, err)
+	}
+	got, _, _ := s.Connections().Get(ctx, a.ID)
+	if v, _ := got.Doc().GetString("modelLock_m"); v == "" {
+		t.Errorf("a failure newer than the read was released: %s", got.Data)
+	}
+}
+
+func TestReleaseLocksClearsAStaleLimitThatHasNoLockLeft(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "x"})
+	now := time.Now()
+	mustLock(t, s, a.ID, "old", now.Add(-time.Minute), 429, "r", 1)
+	if released, err := s.Connections().ReleaseLocks(ctx, a.ID, func(model string) bool { return model != "" }, now, now.Add(time.Second)); err != nil || released {
+		t.Fatalf("an account check that failed released it: %v %v", released, err)
+	}
+	released, err := s.Connections().ReleaseLocks(ctx, a.ID, func(string) bool { return true }, now, now.Add(time.Second))
+	if err != nil || !released {
+		t.Fatalf("%v %v", released, err)
+	}
+	got, _, _ := s.Connections().Get(ctx, a.ID)
+	if v, _ := got.Doc().GetString("testStatus"); v != "active" || !got.Doc().IsNull("errorCode") {
+		t.Errorf("%s", got.Data)
+	}
+}
+
+func TestAConnectionIsRateLimitedOnlyWhenItsLastFailureWasA429(t *testing.T) {
+	for data, want := range map[string]bool{
+		`{"errorCode":429}`: true,
+		`{"errorCode":503}`: false,
+		`{"errorCode":401}`: false,
+		`{}`:                false,
+	} {
+		if got := (Connection{Data: data}).RateLimited(); got != want {
+			t.Errorf("%s: RateLimited = %v", data, got)
+		}
+	}
+}

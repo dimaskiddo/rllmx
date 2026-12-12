@@ -22,8 +22,6 @@ const (
 	minPassRun      = 2        // a lone passing row is kept: its count would be longer
 	logMaxCommits   = 50       // commits shown; the rest are counted
 	logBodyLines    = 3        // body lines kept after a commit's subject
-	listPerDir      = 10
-	listTotalDirs   = 20
 	truncHead       = 120
 	truncTail       = 60
 	truncMinLines   = 250
@@ -49,6 +47,23 @@ var filters = []filter{
 	{"maven-test", mavenTest},
 	{"tsc", tscOutput},
 	{"pytest", pytestOutput},
+	{"go-test-text", goTestText},
+	{"xcodebuild", xcodebuildOutput},
+	{"ansible", ansibleOutput},
+	{"terraform", terraformOutput},
+	{"pre-commit", preCommitOutput},
+	{"spring-boot", springBootOutput},
+	{"pulumi", pulumiOutput},
+	{"monorepo", monorepoOutput},
+	{"rubocop", rubocopOutput},
+	{"psql", psqlOutput},
+	{"rspec", rspecOutput},
+	{"dotnet", dotnetOutput},
+	{"gradle", gradleOutput},
+	{"maven-build", mavenBuild},
+	{"docker-build", buildKitOutput},
+	{"docker-pull", dockerPull},
+	{"test-runner", runnerText},
 	{"go-test", goTestOutput},
 	{"build-output", buildOutput},
 	{"grep", grepOutput},
@@ -81,15 +96,51 @@ func detect(body string) *filter {
 		return byName("cargo-test")
 	case reMavenTotals.MatchString(tail):
 		return byName("maven-test")
-	case reJSSummary.MatchString(tail), reJestSummary.MatchString(tail), reJestRow.MatchString(head):
+	case reJSSummary.MatchString(tail), reJestSummary.MatchString(tail) && !rePHPSummary.MatchString(tail), reJestRow.MatchString(head):
 		return byName("js-test")
-	case reTscRow.MatchString(head):
+	case reDotnetHead.MatchString(head), reDotnetTail.MatchString(tail):
+		return byName("dotnet")
+	case reTscRow.MatchString(head), reTscPretty.MatchString(head):
 		return byName("tsc")
-	case rePytestHead.MatchString(head):
+	case rePytestHead.MatchString(head), rePytestTail.MatchString(tail):
 		return byName("pytest")
 	case isGoTestJSON(head):
 		return byName("go-test")
-	case reBuildLine.MatchString(head):
+	case goTestTextShape(head, tail):
+		return byName("go-test-text")
+	case runnerFor(tail) != nil:
+		return byName("test-runner")
+	case reXcodeHead.MatchString(head), reXcodeTail.MatchString(tail):
+		return byName("xcodebuild")
+	case reRspecTail.MatchString(tail):
+		return byName("rspec")
+	case reSpringHead.MatchString(head):
+		return byName("spring-boot")
+	case rePulumiHead.MatchString(head):
+		return byName("pulumi")
+	case reMonorepoHead.MatchString(head):
+		return byName("monorepo")
+	case reRubocopHead.MatchString(head):
+		return byName("rubocop")
+	case psqlShape(head):
+		return byName("psql")
+	case reAnsibleHead.MatchString(head):
+		return byName("ansible")
+	case reTerraformHead.MatchString(head), reTerraformTail.MatchString(tail):
+		return byName("terraform")
+	case rePreCommitHead.MatchString(head):
+		return byName("pre-commit")
+	case reGradleHead.MatchString(head), reGradleTail.MatchString(tail):
+		return byName("gradle")
+	case reMavenHead.MatchString(head), reMavenTail.MatchString(tail):
+		return byName("maven-build")
+	case reBuildKit.MatchString(head):
+		return byName("docker-build")
+	case reDockerLayer.MatchString(head):
+		return byName("docker-pull")
+	case progressThenDiagnostics(head):
+		return byName("grep")
+	case reBuildLine.MatchString(head), reBuildTail.MatchString(tail):
 		return byName("build-output")
 	case mostlyPorcelain(head):
 		return byName("git-status")
@@ -201,17 +252,28 @@ func normalize(text string) string {
 	}
 	lines := strings.Split(out, "\n")
 	for i, l := range lines {
-		l = strings.TrimSuffix(l, "\r")
-		if cr := strings.LastIndexByte(l, '\r'); cr >= 0 {
-			l = l[cr+1:]
-		}
-		lines[i] = strings.TrimRight(l, " \t\r\v\f")
+		lines[i] = strings.TrimRight(lastFrame(l), " \t\r\v\f")
 	}
 	out = strings.Join(lines, "\n")
 	if len(out) < len(text) {
 		return out
 	}
 	return text
+}
+
+// lastFrame is the last frame of a line redrawn with carriage returns that still
+// shows something: a trailing return is a line ending, not an empty frame.
+func lastFrame(l string) string {
+	for {
+		cr := strings.LastIndexByte(l, '\r')
+		if cr < 0 {
+			return l
+		}
+		if seg := l[cr+1:]; strings.TrimSpace(seg) != "" {
+			return seg
+		}
+		l = l[:cr]
+	}
 }
 
 // needsNormalize reports whether normalize would change the text, so a block

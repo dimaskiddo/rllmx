@@ -14,8 +14,12 @@ var (
 	reDiffHunk     = regexp.MustCompile(`(?m)^@@ `)
 	reStatusLine   = regexp.MustCompile(`(?m)^On branch |^nothing to commit|^Changes (not |to be )|^Untracked files:`)
 	rePorcelain    = regexp.MustCompile(`(?m)^[ MADRCU?!][ MADRCU?!] \S`)
-	reBuildLine    = regexp.MustCompile(`(?im)^(npm (warn|error|ERR!)|yarn (warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (SUCCESS|SUCCESSFUL|FAILED|FAILURE)|\s*Finished\s+|Successfully (installed|built)|ERROR:|make(\[\d+\])?: Entering directory|\S+: Refreshing state\.\.\.|Progress: resolved)`)
+	reBuildLine    = regexp.MustCompile(`(?im)^(npm (warn|error|ERR!)|yarn (warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (SUCCESS|SUCCESSFUL|FAILED|FAILURE)|\s*Finished\s+|Successfully (installed|built)|ERROR:|make(\[\d+\])?: Entering directory|\S+: Refreshing state\.\.\.|(\S+ \| )?Progress: resolved|Using cached \S+|Requirement already satisfied: \S+ in |Collecting \S+( \(from |$)|Fetching gem metadata|Loading composer repositories|==> (Fetching|Downloading|Pouring) |go: (downloading|finding|extracting) |\[INFO\] Download(ing|ed) from |\[\s*\d+/\d+\] Compiling |Updating (crates\.io index|git repository)|Locking \d+ packages?|Copying (blob|config) sha256:|\[info\] (welcome to sbt|loading settings for project)|bun install v\S+|\[info\] compiling \d+ (Scala|Java)|\S+ \d+ms \(unchanged\)$|No syntax errors detected in )`)
+	// reBuildTail is how a package manager sums up after progress the head may not
+	// show.
+	reBuildTail    = regexp.MustCompile(`(?m)^(Successfully installed |Bundle complete!|Generating autoload files)`)
 	reTreeGlyph    = regexp.MustCompile(`├──|└──|│  `)
+	reTreeSummary  = regexp.MustCompile(`^\d+ director(y|ies)(, \d+ files?)?$`)
 	reLSRow        = regexp.MustCompile(`(?m)^[-dlbcps][rwx-]{9}`)
 	reLSTotal      = regexp.MustCompile(`(?m)^total \d+$`)
 	reNumberedLine = regexp.MustCompile(`^\s*\d+\|`)
@@ -24,14 +28,26 @@ var (
 	// Test runners and compilers, whose summary sits at the end of the output.
 	reCargoResult = regexp.MustCompile(`(?m)^test result: (ok|FAILED)\.`)
 	reCargoRun    = regexp.MustCompile(`(?m)^running \d+ tests?$`)
-	reCargoRow    = regexp.MustCompile(`(?m)^test \S+ \.\.\. `)
+	reCargoRow    = regexp.MustCompile(`(?m)^test .+ \.\.\. `)
 	reMavenTotals = regexp.MustCompile(`(?m)^\[(?:INFO|ERROR|WARNING)\] Tests run: \d+, Failures: \d+`)
 	reJSSummary   = regexp.MustCompile(`(?m)^\s+Test Files\s+\d+|^\s+Tests\s+\d+`)
 	reJestSummary = regexp.MustCompile(`(?m)^Tests:\s+\d+`)
-	reJestRow     = regexp.MustCompile(`(?m)^(PASS|FAIL) \S`)
-	reTscRow      = regexp.MustCompile(`(?m)^(\S.*?)\((\d+),(\d+)\): (error|warning) (TS\d+): (.*)$`)
+	// rePHPSummary is PHPUnit's closing line, which reads like jest's.
+	rePHPSummary = regexp.MustCompile(`(?m)^Tests: \d+, Assertions: \d+`)
+	reJestRow    = regexp.MustCompile(`(?m)^(PASS|FAIL) \S`)
+	reTscRow     = regexp.MustCompile(`(?m)^(\S.*?)\((\d+),(\d+)\): (error|warning) ([A-Z]{2,}\d+): (.*)$`)
+	// reDiagGlobal is a compiler row that names no file.
+	reDiagGlobal = regexp.MustCompile(`^(error|warning) [A-Z]{2,}\d+: `)
+	// reMypyNote is a context line a type checker prints with no line number,
+	// under the source file it is about.
+	reMypyNote = regexp.MustCompile(`^([^:\s][^:]*\.[A-Za-z0-9]{1,5}): note: `)
+	// reTscPretty is the row tsc prints with --pretty, followed by a code frame.
+	reTscPretty = regexp.MustCompile(`(?m)^(\S.*?):(\d+):(\d+) - (error|warning) ([A-Z]{2,}\d+): (.*)$`)
+	reTscFrame  = regexp.MustCompile(`^\d+\s`)
+	reTscTable  = regexp.MustCompile(`^(Errors\s+Files|\s+\d+\s+\S+)$`)
+	reCaretOnly = regexp.MustCompile(`^\s*[~^]+\s*$`)
 	// reDiagSummary is the trailer a compiler or linter prints after its rows.
-	reDiagSummary = regexp.MustCompile(`^(Found \d+ errors?|Success: no issues found|\d+ (warnings?|errors?)( and \d+ (warnings?|errors?))? generated\.?|✖ \d+ problems?)`)
+	reDiagSummary = regexp.MustCompile(`^(Found \d+ errors?|Success: no issues found|\d+ (warnings?|errors?)( and \d+ (warnings?|errors?))? generated\.?|✖ \d+ problems?|\d+ issues?:$|\* [\w.-]+: \d+$|\[\*\] \d+ fixable|No fixes available)`)
 	rePkgHeader   = regexp.MustCompile(`^# \S+$`)
 )
 

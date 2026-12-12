@@ -11,6 +11,9 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/store/sqldb"
 )
 
+// rateLimited is the error code a limit leaves on a connection.
+const rateLimited = 429
+
 // LockPrefix starts the name of every per-model lock field in a connection's data.
 const LockPrefix = modelLockPrefix
 
@@ -174,6 +177,70 @@ func (r *ConnectionsRepo) clearLocks(ctx context.Context, id, model string, all 
 		_, err = r.writeData(tx, c, d)
 		return err
 	})
+}
+
+// ReleaseLocks drops the 429 locks of a connection that free says are gone, each
+// judged on its own: free gets the model a lock is for, and "" for the account
+// lock. It reports whether the account is healthy again, which happens when every
+// lock in force was released, or, with none in force, when free("") holds.
+//
+// Only a connection whose last failure was a 429 is touched, so a refused token
+// or an upstream fault keeps its lock whatever the usage says. A failure recorded
+// after since keeps everything: the reading that freed a lock may predate it.
+func (r *ConnectionsRepo) ReleaseLocks(ctx context.Context, id string, free func(model string) bool, at, since time.Time) (bool, error) {
+	released := false
+	err := r.s.Tx(ctx, func(tx sqldb.Conn) error {
+		c, d, err := r.lockRow(tx, id)
+		if err != nil {
+			return err
+		}
+		if !rateLimitedData(d) || failedSince(d, since) {
+			return nil
+		}
+		held, kept, changed := false, false, false
+		for _, k := range d.Keys() {
+			if !strings.HasPrefix(k, modelLockPrefix) || d.IsNull(k) {
+				continue
+			}
+			if until, ok := lockExpiry(d, k); ok && !until.After(at) {
+				if err := d.SetNull(k); err != nil {
+					return err
+				}
+				changed = true
+				continue
+			}
+			held = true
+			model := strings.TrimPrefix(k, modelLockPrefix)
+			if k == accountLockKey {
+				model = ""
+			}
+			if !free(model) {
+				kept = true
+				continue
+			}
+			if err := d.SetNull(k); err != nil {
+				return err
+			}
+			changed = true
+		}
+		healthy := (held && !kept) || (!held && free(""))
+		if healthy {
+			if err := resetHealth(&d); err != nil {
+				return err
+			}
+			if err := d.SetString("testStatus", "active"); err != nil {
+				return err
+			}
+		} else if !changed {
+			return nil
+		}
+		if _, err := r.writeData(tx, c, d); err != nil {
+			return err
+		}
+		released = healthy
+		return nil
+	})
+	return released, err
 }
 
 // locksToClear is what a success would drop on one row, and whether a lock in

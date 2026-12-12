@@ -48,6 +48,7 @@ type Store interface {
 	Get(ctx context.Context, id string) (repository.Connection, bool, error)
 	List(ctx context.Context, f repository.ConnFilter) ([]repository.Connection, error)
 	SwapCredentials(ctx context.Context, id, old string, fields map[string]string) (repository.Connection, bool, error)
+	PatchPSD(ctx context.Context, id string, set map[string]string, remove []string) error
 	MarkExpired(ctx context.Context, id, old, message string, at time.Time) (bool, error)
 }
 
@@ -311,10 +312,32 @@ func (r *Refresher) exchange(ctx context.Context, st Store, f Flow, conn reposit
 	if !expires.IsZero() {
 		fields["expiresAt"] = document.Encode(dialect.FormatTimestamp(expires))
 	}
-	if _, _, err := st.SwapCredentials(ctx, conn.ID, rt, fields); err != nil {
+	_, swapped, err := st.SwapCredentials(ctx, conn.ID, rt, fields)
+	if err != nil {
 		return nil, ErrStorage
 	}
+	if swapped {
+		r.keepPSD(ctx, st, conn.ID, t.PSD)
+	}
 	return []byte(outcomeOK), nil
+}
+
+// keepPSD stores the provider data a renewal named, a key at a time so the rest
+// of the account's data stays. It is a saving, as a rotated proof nonce is, not
+// the credential: a failed write is logged and the renewal stands.
+func (r *Refresher) keepPSD(ctx context.Context, st Store, id, psd string) {
+	obj := gjson.Parse(psd)
+	if !obj.IsObject() {
+		return
+	}
+	set := map[string]string{}
+	obj.ForEach(func(k, v gjson.Result) bool {
+		set[k.String()] = v.Raw
+		return true
+	})
+	if err := st.PatchPSD(ctx, id, set, nil); err != nil {
+		r.warn("oauth: storing renewed account data failed: %v", err)
+	}
 }
 
 // Ensure is what testing an account does: renew the token when it is due, then

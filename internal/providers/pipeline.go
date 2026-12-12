@@ -79,9 +79,10 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Reporter: account.NewReporter(store.Connections(), log, nil),
 		Declarer: &declaredStore{store: store, reg: h.Registry, caps: h.Capabilities},
 		Executor: mux.New(&executor.Default{Client: client, Fresh: freshClient(h.Upstream), Browser: h.Browser, Agents: h.Agents}, mux.Options{
-			PeekIdle: h.Stream.Stall, VertexTokens: h.Google.Vertex, MimoCookies: h.Google.Mimo, OpenCodeClient: freeLane,
+			PeekIdle: h.Stream.Stall, JSONIdle: h.Stream.ResponsesJSONIdle, VertexTokens: h.Google.Vertex, MimoCookies: h.Google.Mimo, OpenCodeClient: freeLane,
 			ZedTokens: h.Zed, FreebuffSessions: h.Freebuff, QoderKey: qoderKey(h.Registry), Cache: app.Cache(),
 			KiroCreateResponse: h.Upstream.KiroCreateResponse, Antigravity429: h.Upstream.AntigravityMax429, FirstEvent: h.Stream.FirstChunk,
+			Placeholders: h.Capabilities.Placeholders(),
 		}),
 		Nodes:          store.Nodes(),
 		Registry:       h.Registry,
@@ -110,13 +111,14 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Refresher:      h.Refresher,
 		Minter:         h.Minter,
 		Accounts:       h.Quota,
-		Recovery:       codexRecoverer(store.Connections(), h.Quota, log),
+		Recovery:       lockRecoverer(app.Context(), store.Connections(), h.Quota, log),
 		Projects:       h.Google.Projects,
 		Targets:        zed.Targets{Client: h.Zed},
 		Catalog:        CatalogGuard(h, app),
 		Quota:          h.Google.Quota,
 		Agents:         h.Agents,
 		Timers:         stream.Timers{FirstChunk: h.Stream.FirstChunk, Stall: h.Stream.Stall, UsageWait: h.Stream.UsageWait},
+		ResponsesIdle:  h.Stream.ResponsesJSONIdle,
 		Keepalive:      h.Stream.Keepalive,
 		Peek:           h.Stream.Peek,
 		Log:            log,
@@ -194,14 +196,20 @@ func tracerFor(h *HTTP) pipeline.Tracer {
 	return pipelineTracer{h.Tracer}
 }
 
-// CatalogGuard builds the one live-catalog guard the request path and the
-// dashboard's model list share, so a provider's list is fetched once.
+// CatalogGuard is the one live-catalog guard the request path, the model list
+// and the dashboard share, so a provider's list is fetched once and read over one
+// transport.
 func CatalogGuard(h *HTTP, app *App) *catalog.Guard {
+	h.guardOnce.Do(func() { h.guard = newCatalogGuard(h, app) })
+	return h.guard
+}
+
+func newCatalogGuard(h *HTTP, app *App) *catalog.Guard {
 	client := network.NewClient(network.Options{
 		ConnectTimeout: h.Upstream.ConnectTimeout, MaxRedirects: -1, Allow: h.Upstream.Allow, BodyCap: -1,
 		Curves: h.Upstream.Curves,
 	})
-	return &catalog.Guard{Cache: app.Cache(), Fetchers: catalog.Fetchers(h.Registry, client, h.Agents)}
+	return &catalog.Guard{Cache: app.Cache(), Fetchers: catalog.Fetchers(h.Registry, client, h.Agents), Lists: catalog.Lists(h.Registry, client)}
 }
 
 // qoderKey reads the signing key the gateway's providers carry. It is public

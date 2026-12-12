@@ -12,6 +12,19 @@
     "format": "openai"
   },
   "executor": "opencode-zen",
+  "oauth": {
+    "flow": "device",
+    "dialect": "opencode",
+    "deviceUrl": "https://opencode.ai/console/auth/device/code",
+    "tokenUrl": "https://opencode.ai/console/auth/device/token",
+    "scope": "",
+    "callHeaders": { "User-Agent": "opencode/1.18.31" },
+    "endpoints": {
+      "user": "https://opencode.ai/console/api/user",
+      "orgs": "https://opencode.ai/console/api/orgs"
+    },
+    "refresh": { "encoding": "json", "leadSeconds": 300 }
+  },
   "auth": {
     "scheme": "bearer",
     "header": "Authorization",

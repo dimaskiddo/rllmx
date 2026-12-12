@@ -406,3 +406,27 @@ func TestAnOpenAIAnswerGivesTheClientsToolNameBack(t *testing.T) {
 		t.Fatalf("stream name = %+v", chunks)
 	}
 }
+
+// A client that echoes the tool calls it was given hands back each call's
+// signature on the call itself, where the answer put it.
+func TestAToolCallsOwnSignatureIsReadAndTheMessageLevelOneStillWorks(t *testing.T) {
+	read := func(body string) []translate.ToolCall {
+		return mustRead(t, OpenAICodec{}, body).Messages[1].ToolCalls
+	}
+	calls := read(`{"model":"m","messages":[{"role":"user","content":"x"},{"role":"assistant","tool_calls":[` +
+		`{"id":"a","type":"function","function":{"name":"f","arguments":"{}"},"extra_content":{"google":{"thought_signature":"SIG-A"}}},` +
+		`{"id":"b","type":"function","function":{"name":"g","arguments":"{}"},"extra_content":{"google":{"thought_signature":"SIG-B"}}}]}]}`)
+	if len(calls) != 2 || calls[0].Signature != "SIG-A" || calls[1].Signature != "SIG-B" {
+		t.Fatalf("%+v", calls)
+	}
+	calls = read(`{"model":"m","messages":[{"role":"user","content":"x"},{"role":"assistant","extra_content":{"google":{"thought_signature":"SIG-M"}},"tool_calls":[` +
+		`{"id":"a","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`)
+	if len(calls) != 1 || calls[0].Signature != "SIG-M" {
+		t.Fatalf("%+v", calls)
+	}
+	calls = read(`{"model":"m","messages":[{"role":"user","content":"x"},{"role":"assistant","extra_content":{"google":{"thought_signature":"SIG-M"}},"tool_calls":[` +
+		`{"id":"a","type":"function","function":{"name":"f","arguments":"{}"},"extra_content":{"google":{"thought_signature":"SIG-OWN"}}}]}]}`)
+	if calls[0].Signature != "SIG-OWN" {
+		t.Fatalf("the message's signature beat the call's own: %+v", calls)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/minimax"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/muse"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/nous"
+	"github.com/dimaskiddo/rllmx/internal/llm/oauth/opencode"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/qoder"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/xai"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/zcode"
@@ -37,8 +38,9 @@ func Default() oauth.Dialects {
 				Variants:    kiro.Variants(),
 				RenewParams: map[string]string{"idp": "authMethod"},
 			},
-			"zed":    {Exchange: zed.Exchange, Refresh: zed.NoRefresh, Authorize: zed.Authorize},
-			"kimchi": {Exchange: kimchi.Exchange, Refresh: kimchi.NoRefresh},
+			"zed":            {Exchange: zed.Exchange, Refresh: zed.NoRefresh, Authorize: zed.Authorize},
+			"kimchi":         {Exchange: kimchi.Exchange, Refresh: kimchi.NoRefresh},
+			"google-ai-plan": {Exchange: google.AIPlanExchange, Refresh: google.AIPlanRefresh, RenewParams: google.AIPlanRenewParams()},
 		},
 		Device: map[string]oauth.DeviceDialect{
 			"freebuff":  {Start: freebuff.Start, Poll: freebuff.Poll},
@@ -48,6 +50,7 @@ func Default() oauth.Dialects {
 			"minimax":   {Start: minimax.Start, Poll: minimax.Poll},
 			"zcode":     {Start: zcode.Start, Poll: zcode.Poll},
 			"kiro":      {Start: kiro.Start, Poll: kiro.Poll, Refresh: kiro.Refresh},
+			"opencode":  {Start: opencode.Start, Poll: opencode.Poll},
 		},
 		Hooks: map[string]oauth.Hook{
 			"codex": func(_ context.Context, _ *oauth.TokenClient, _ oauth.Flow, t oauth.Tokens, _ map[string]string) (oauth.Account, error) {

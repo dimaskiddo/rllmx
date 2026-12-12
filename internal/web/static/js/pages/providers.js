@@ -15,6 +15,7 @@ const PROVIDER_ICONS = {
   "chatgpt-web": "openai",
   "deepseek-web": "deepseek",
   "gemini-web": "gemini",
+  "google-ai-plan": "gemini",
   "kiro-social": "kiro",
   "minimax-code": "minimax",
   "minimax-code-global": "minimax",

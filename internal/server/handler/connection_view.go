@@ -19,7 +19,7 @@ var viewFields = []string{
 }
 
 // secretish are the name fragments that mark a value as a credential.
-var secretish = []string{"token", "secret", "key", "password", "passwd", "cookie", "credential", "authorization"}
+var secretish = []string{"token", "secret", "key", "password", "passwd", "cookie", "credential", "authorization", "jwk"}
 
 const maskedValue = "***"
 

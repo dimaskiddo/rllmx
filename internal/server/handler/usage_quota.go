@@ -60,7 +60,12 @@ func (h *Usage) Connection(c *gin.Context) {
 		flat(c, http.StatusInternalServerError, "Failed to fetch usage")
 		return
 	}
-	force := c.Query("force") == "1"
+	// An account held by a 429 is read fresh: a limit reset outside this router
+	// frees it, and a cached reading would keep the lock.
+	limited := conn.RateLimited()
+	force := c.Query("force") == "1" || limited
+	// The store stamps a failure with the wall clock, so the read is timed by it too.
+	started := time.Now()
 	out, err := q.Read(c.Request.Context(), conn, force)
 	switch {
 	case errors.Is(err, quota.ErrUnsupported):
@@ -80,7 +85,24 @@ func (h *Usage) Connection(c *gin.Context) {
 		h.failed(c, "quota", "Failed to fetch usage", err)
 		return
 	}
+	if limited {
+		h.releaseFromUsage(c.Request.Context(), conn, out, started)
+	}
 	c.JSON(http.StatusOK, out)
+}
+
+// releaseFromUsage drops the 429 locks a fresh reading shows are gone. Each lock
+// is judged on its own model, and a failure that landed after the read began
+// keeps its lock. A failed release changes nothing the client sees.
+func (h *Usage) releaseFromUsage(ctx context.Context, conn repository.Connection, out quota.Reading, started time.Time) {
+	st := h.store()
+	if st == nil || out.Message != "" {
+		return
+	}
+	free := func(model string) bool { return quota.Room(conn.Provider, out, model) }
+	if _, err := st.Connections().ReleaseLocks(ctx, conn.ID, free, time.Now(), started); err != nil && h.Log != nil {
+		h.Log.Warnf("quota: releasing a freed limit failed: %v", err)
+	}
 }
 
 // quotaReason is the reason a renewal failed, without the credential or a page
@@ -161,6 +183,13 @@ func (h *Usage) ClaudeReset(c *gin.Context) {
 		return
 	}
 	if out.OK {
+		// The refill has just freed the windows, so the locks that followed the
+		// old deadlines are stale.
+		if st := h.store(); st != nil {
+			if err := st.Connections().ClearAllLocks(c.Request.Context(), conn.ID, time.Now()); err != nil && h.Log != nil {
+				h.Log.Warnf("claude-reset: clearing the locks failed: %v", err)
+			}
+		}
 		c.JSON(http.StatusOK, out)
 		return
 	}

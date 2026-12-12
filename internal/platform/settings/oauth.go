@@ -22,24 +22,29 @@ var oauthClients = map[string]string{
 	"kimi":   "OAUTH_CLIENT_ID_KIMI",
 	"muse":   "OAUTH_CLIENT_ID_MUSE",
 	"nous":   "OAUTH_CLIENT_ID_NOUS",
-	"xai":    "OAUTH_CLIENT_ID_XAI",
+	// OpenCode Go and Zen share the console's sign-in.
+	"opencode-go": "OAUTH_CLIENT_ID_OPENCODE",
+	"xai":         "OAUTH_CLIENT_ID_XAI",
 	// Both MiniMax Code sites log in with this one id.
 	"minimax-code": "OAUTH_CLIENT_ID_MINIMAX_CODE",
 	// Gemini CLI is the Google client; Antigravity has its own.
 	"gemini-cli":  "OAUTH_CLIENT_ID_GOOGLE",
 	"antigravity": "OAUTH_CLIENT_ID_ANTIGRAVITY",
+	// Google AI Ultra signs in through the OpenCode client.
+	"google-ai-plan": "OAUTH_CLIENT_ID_GOOGLE_AI_PLAN",
 }
 
 // oauthSecrets maps a provider id to the config key holding its client secret.
 // Only a client that has one is listed.
 var oauthSecrets = map[string]string{
-	"gemini-cli":  "OAUTH_CLIENT_SECRET_GOOGLE",
-	"antigravity": "OAUTH_CLIENT_SECRET_ANTIGRAVITY",
+	"gemini-cli":     "OAUTH_CLIENT_SECRET_GOOGLE",
+	"antigravity":    "OAUTH_CLIENT_SECRET_ANTIGRAVITY",
+	"google-ai-plan": "OAUTH_CLIENT_SECRET_GOOGLE_AI_PLAN",
 }
 
 // sharedClients lists the providers that log in with another provider's client
 // id: Grok CLI is the xAI client, the global MiniMax Code site the China one.
-var sharedClients = map[string]string{"grok-cli": "xai", "minimax-code-global": "minimax-code"}
+var sharedClients = map[string]string{"grok-cli": "xai", "minimax-code-global": "minimax-code", "opencode-zen": "opencode-go"}
 
 // OAuth is the validated view of the OAUTH_* settings.
 type OAuth struct {

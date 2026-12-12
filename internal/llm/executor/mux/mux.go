@@ -40,6 +40,9 @@ type Mux struct {
 type Options struct {
 	// PeekIdle bounds the silence tolerated while an answer's start is checked.
 	PeekIdle time.Duration
+	// JSONIdle is the shorter bound a Codex start gets when its client reads one
+	// JSON answer.
+	JSONIdle time.Duration
 	// VertexTokens trades a Vertex key for a bearer token; nil leaves the Vertex
 	// executors able to serve raw API keys only.
 	VertexTokens google.TokenSource
@@ -65,6 +68,9 @@ type Options struct {
 	// Antigravity429 is the upstream 429s one Antigravity request may spend; zero
 	// takes the default.
 	Antigravity429 int
+	// Placeholders are the stand-in thought signatures the router writes; the
+	// Google AI plan never sends them back.
+	Placeholders []string
 	// FirstEvent is how long an Antigravity stream may stay silent after its
 	// headers before the attempt is failed over; zero waits without a bound.
 	FirstEvent time.Duration
@@ -76,7 +82,7 @@ func New(d *executor.Default, o Options) *Mux {
 	return &Mux{byName: map[string]executor.Executor{
 		upstream.ExecutorDefault: d,
 		upstream.ExecutorAzure:   &openai.Azure{Default: d},
-		upstream.ExecutorCodex:   &openai.Codex{Default: d, PeekIdle: o.PeekIdle},
+		upstream.ExecutorCodex:   &openai.Codex{Default: d, PeekIdle: o.PeekIdle, JSONIdle: o.JSONIdle},
 		upstream.ExecutorGrokCLI: &openai.Grok{Default: d},
 		upstream.ExecutorGitHub:  &openai.GitHub{Default: d},
 
@@ -88,6 +94,7 @@ func New(d *executor.Default, o Options) *Mux {
 		upstream.ExecutorAntigravity:   &google.CloudCode{Default: d, Antigravity: true, Refused: google.NewRefusals(), Budget429: o.Antigravity429, FirstEvent: o.FirstEvent},
 		upstream.ExecutorVertex:        &google.Vertex{Default: d, Tokens: o.VertexTokens},
 		upstream.ExecutorVertexPartner: &google.Vertex{Default: d, Tokens: o.VertexTokens, Partner: true},
+		upstream.ExecutorGoogleAIPlan:  &google.AIPlan{Default: d, Placeholders: o.Placeholders},
 
 		upstream.ExecutorBedrock:    &aws.Bedrock{Default: d},
 		upstream.ExecutorBedrockXAI: &aws.Bedrock{Default: d, XAI: true},

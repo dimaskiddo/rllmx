@@ -54,6 +54,8 @@ const (
 	// EndpointVerify is the page a device login falls back to when the provider
 	// names none.
 	EndpointVerify = "verify"
+	// EndpointOrgs lists the workspaces a login belongs to.
+	EndpointOrgs = "orgs"
 
 	// DeviceIDToken is the one placeholder a call header may hold: the id made for
 	// the account when its device login starts.
@@ -67,6 +69,9 @@ const (
 	RedirectToken = "{redirect}"
 	StateToken    = "{state}"
 	NonceToken    = "{nonce}"
+	// ChallengeNonceToken is a nonce made from the PKCE challenge, so the exchange
+	// can make it again from the verifier.
+	ChallengeNonceToken = "{challengeNonce}"
 
 	EncodingJSON = "json"
 	EncodingForm = "form"
@@ -85,8 +90,8 @@ var (
 	// refreshHooks run after a token renewal; dialects replace the start and the
 	// poll of a device login that does not follow RFC 8628.
 	refreshHooks   = map[string]bool{"": true, "nous": true}
-	deviceDialects = map[string]bool{"kilocode": true, "codebuddy": true, "minimax": true, "zcode": true, "kiro": true, "freebuff": true, "qoder": true}
-	codeDialects   = map[string]bool{"cline": true, "kiro-social": true, "zed": true, "kimchi": true}
+	deviceDialects = map[string]bool{"kilocode": true, "codebuddy": true, "minimax": true, "zcode": true, "kiro": true, "freebuff": true, "qoder": true, "opencode": true}
+	codeDialects   = map[string]bool{"cline": true, "kiro-social": true, "zed": true, "kimchi": true, "google-ai-plan": true}
 
 	paramName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	// ownParams are set by the login itself, so a data file cannot name them.
@@ -579,7 +584,7 @@ func (o *OAuth) validateRest() error {
 // login fills a nonce for either flow; the redirect and the state are the
 // parameters a code login writes itself.
 func (o *OAuth) paramRest(v string) string {
-	v = strings.ReplaceAll(v, NonceToken, "")
+	v = strings.ReplaceAll(strings.ReplaceAll(v, NonceToken, ""), ChallengeNonceToken, "")
 	if o.Flow == FlowCode {
 		v = strings.ReplaceAll(strings.ReplaceAll(v, RedirectToken, ""), StateToken, "")
 	}

@@ -194,3 +194,25 @@ func TestDefaultsEnumsAndConstsAreDataAndStayAsTheyAre(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 }
+
+func TestLookaroundPatternsAreRemovedAndTheRestIsKept(t *testing.T) {
+	for _, p := range []string{`^(?!\\.\\.?$)[a-z0-9-]+$`, `^(?=abc)abc$`, `(?<=prefix)suffix$`, `(?<!prefix)suffix$`} {
+		in := `{"type":"object","properties":{"a":{"type":"string","minLength":2,"pattern":"` + p + `"}}}`
+		out := stripUnicodePatterns(in)
+		if gjson.Get(out, "properties.a.pattern").Exists() || !gjson.Valid(out) {
+			t.Errorf("%s: %s", p, out)
+		}
+		if gjson.Get(out, "properties.a.minLength").Int() != 2 {
+			t.Errorf("%s: a sibling was lost: %s", p, out)
+		}
+	}
+}
+
+func TestPatternsThatOnlyLookLikeLookaroundStayByteForByte(t *testing.T) {
+	for _, p := range []string{`^\\(?=literal$`, `^[a-z(?=!<]+$`, `^(?:abc|def)$`, `^\\\\(?:x)$`} {
+		in := `{"type":"string","pattern":"` + p + `"}`
+		if got := stripUnicodePatterns(in); got != in {
+			t.Errorf("changed:\n%s\n%s", in, got)
+		}
+	}
+}

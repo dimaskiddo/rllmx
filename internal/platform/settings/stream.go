@@ -13,6 +13,9 @@ type Stream struct {
 	UsageWait  time.Duration
 	Keepalive  time.Duration
 	Peek       time.Duration
+	// ResponsesJSONIdle bounds the silence while a Responses stream is collected
+	// into one JSON answer, where the client waits on a single reply.
+	ResponsesJSONIdle time.Duration
 }
 
 // LoadStream reads the STREAM_* settings. Each is a tuning value: an unreadable
@@ -24,5 +27,6 @@ func LoadStream(env Env) (*Stream, error) {
 	s.UsageWait = duration(env, "STREAM_USAGE_WAIT", 100*time.Millisecond, 30*time.Second, 3*time.Second, &s.Notices)
 	s.Keepalive = duration(env, "STREAM_KEEPALIVE", 0, 5*time.Minute, 15*time.Second, &s.Notices)
 	s.Peek = duration(env, "STREAM_EMPTY_PEEK_DEADLINE", time.Second, 10*time.Minute, 45*time.Second, &s.Notices)
+	s.ResponsesJSONIdle = duration(env, "STREAM_RESPONSES_JSON_IDLE", 5*time.Second, time.Hour, 120*time.Second, &s.Notices)
 	return s, nil
 }

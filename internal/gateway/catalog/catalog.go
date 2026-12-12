@@ -51,6 +51,17 @@ type Loader interface {
 // saved key are all it gets.
 type NodeFetch func(ctx context.Context, nodeType, baseURL, key string) ([]Model, error)
 
+// LiveLister reads the models a provider describes with a live list, for the
+// providers that have one.
+type LiveLister interface {
+	HasList(provider string) bool
+	Live(ctx context.Context, provider string, conn repository.Connection) ([]string, bool)
+}
+
+// maxLiveAsks bounds how many accounts of one provider a listing may ask before
+// it settles for the static list.
+const maxLiveAsks = 3
+
 // Catalog assembles the lists. It is safe for concurrent use.
 type Catalog struct {
 	Registry *upstream.Registry
@@ -65,7 +76,10 @@ type Catalog struct {
 	// it was given; without Cache every request fetches.
 	Fetch NodeFetch
 	Cache Loader
-	Log   redactor.Log
+	// Live adds the ids a provider's own list names beside its built-in ones; nil
+	// lists the built-in ones alone.
+	Live LiveLister
+	Log  redactor.Log
 	// Created is the time every entry reports.
 	Created int64
 }
@@ -146,13 +160,34 @@ func (c *Catalog) providerEntries(ctx context.Context, out []Entry, byProvider m
 		if owner == "" {
 			owner = e.ID
 		}
-		models := baseModels(e)
+		models := c.withLive(ctx, e, baseModels(e), cs)
 		if e.ID == azureProvider {
 			models = append(models, pooledDeployments(cs)...)
 		}
 		out = append(out, c.entries(e.ID, owner, merge(models, names, custom, aliases, off), cs)...)
 	}
 	return out, nil
+}
+
+// withLive adds the ids the provider's live list names that the built-in rows
+// lack. The first account that answers decides, since accounts of one provider
+// see one list; a provider whose accounts all fail keeps its static rows.
+func (c *Catalog) withLive(ctx context.Context, e upstream.Entry, models []Model, conns []repository.Connection) []Model {
+	if c.Live == nil || !c.Live.HasList(e.ID) {
+		return models
+	}
+	for i, cn := range conns {
+		if i == maxLiveAsks {
+			break
+		}
+		ids, ok := c.Live.Live(ctx, e.ID, cn)
+		if !ok {
+			continue
+		}
+		models = AddLive(models, ids)
+		break
+	}
+	return models
 }
 
 // azureProvider is the one provider whose connections may each name their own

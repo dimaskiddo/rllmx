@@ -54,9 +54,12 @@ type Projects interface {
 }
 
 // Recoverer clears a lock the provider has already released, before a request
-// gives up on every account. It answers whether it cleared anything.
+// gives up on every account. It answers whether it cleared anything. Hint asks
+// the same question without holding the request, for the locked accounts beside
+// one that serves: it never blocks and reports nothing.
 type Recoverer interface {
 	Recover(ctx context.Context, provider, model string, locked []repository.Connection) bool
+	Hint(ctx context.Context, provider, model string, locked []repository.Connection)
 }
 
 // ClaudeAccounts answers the uuid the provider reports for a Claude login, or ""
@@ -245,6 +248,9 @@ type Deps struct {
 	// Sessions names the conversation a request belongs to; nil makes one.
 	Sessions *conversation.Store
 	Timers   stream.Timers
+	// ResponsesIdle shortens both stream waits while a Responses stream is
+	// collected into one JSON answer. Zero leaves the shared bounds.
+	ResponsesIdle time.Duration
 	// BodyTimeout bounds reading a whole non-stream answer; zero means ten minutes.
 	BodyTimeout time.Duration
 	// Keepalive writes a comment line after that much silence on an open SSE

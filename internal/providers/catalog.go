@@ -66,7 +66,7 @@ func buildCatalog(app *App) (*catalog.Catalog, error) {
 		Registry: h.Registry, Caps: h.Capabilities,
 		Resolver: resolver, Combos: resolver,
 		Conns: store.Connections(), Nodes: store.Nodes(), KV: store.KV(),
-		Fetch: nodeFetch(h.Checker), Log: app.Log, Created: time.Now().Unix(),
+		Fetch: nodeFetch(h.Checker), Live: CatalogGuard(h, app), Log: app.Log, Created: time.Now().Unix(),
 	}
 	if ch := app.Cache(); ch != nil {
 		c.Cache = ch

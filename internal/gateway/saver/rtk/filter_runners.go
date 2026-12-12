@@ -16,33 +16,14 @@ const (
 )
 
 var (
-	reAnsiCSI    = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
-	reAnsiOSC    = regexp.MustCompile(`(?s)\x1b\].*?(?:\x07|\x1b\\)`)
-	rePytestHead = regexp.MustCompile(`=== test session starts`)
-	reFailHeader = regexp.MustCompile(`^=+ (FAILURES|ERRORS) =+$`)
+	reAnsiCSI = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+	reAnsiOSC = regexp.MustCompile(`(?s)\x1b\].*?(?:\x07|\x1b\\)`)
 )
 
 // goTestActions are the events a go test stream carries.
 var goTestActions = map[string]bool{
 	"run": true, "pause": true, "cont": true, "pass": true, "bench": true, "fail": true,
 	"output": true, "skip": true, "start": true, "build-output": true, "build-fail": true,
-}
-
-// pytestOutput keeps everything from the first FAILURES or ERRORS header to the
-// end, verbatim: a failure line is never cut or capped. A run with no failure
-// comes back with only its colour codes removed.
-func pytestOutput(in string) string {
-	text := in
-	if strings.Contains(text, "\x1b") {
-		text = reAnsiCSI.ReplaceAllString(text, "")
-	}
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		if reFailHeader.MatchString(strings.TrimSpace(l)) {
-			return strings.TrimRight(strings.Join(lines[i:], "\n"), "\n")
-		}
-	}
-	return text
 }
 
 // goTestEvent reads one line of a go test stream, or reports it is not one.

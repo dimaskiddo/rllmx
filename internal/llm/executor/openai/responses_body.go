@@ -133,9 +133,32 @@ func fixToolChoice(body []byte, names map[string]bool) []byte {
 // even number means the backslash is itself escaped and the "p" is literal.
 var unicodeProperty = regexp.MustCompile(`(^|[^\\])(\\\\)*\\[pP]\{`)
 
+// hasLookaround reports a lookahead or lookbehind group outside a character
+// class, whose engine has none. A backslash escapes the next character, so an
+// escaped parenthesis is a literal and never opens a group.
+func hasLookaround(p string) bool {
+	inClass := false
+	for i := 0; i < len(p); i++ {
+		switch c := p[i]; {
+		case c == '\\':
+			i++
+		case inClass:
+			inClass = c != ']'
+		case c == '[':
+			inClass = true
+		case c == '(' && strings.HasPrefix(p[i:], "(?"):
+			rest := p[i+2:]
+			if strings.HasPrefix(rest, "=") || strings.HasPrefix(rest, "!") || strings.HasPrefix(rest, "<=") || strings.HasPrefix(rest, "<!") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // stripUnicodePatterns removes what the Codex backend's schema validator refuses,
-// at any depth: a "pattern" that holds a Unicode property escape (its engine has
-// none) and every "uniqueItems". Either answers 400 for the whole request. The
+// at any depth: a "pattern" that holds a Unicode property escape or a lookaround
+// group (its engine has neither) and every "uniqueItems". Either answers 400 for the whole request. The
 // keys under "properties", "$defs" and "definitions" are names, never keywords,
 // and a "default" or "enum" is literal data, so none of them is read as schema.
 // A schema with nothing to remove comes back byte for byte.
@@ -183,7 +206,7 @@ func stripObject(n gjson.Result, names bool) (string, bool) {
 	first, changed := true, false
 	n.ForEach(func(k, v gjson.Result) bool {
 		key := k.String()
-		if !names && ((key == "pattern" && v.Type == gjson.String && unicodeProperty.MatchString(v.String())) || key == "uniqueItems") {
+		if !names && ((key == "pattern" && v.Type == gjson.String && (unicodeProperty.MatchString(v.String()) || hasLookaround(v.String()))) || key == "uniqueItems") {
 			changed = true
 			return true
 		}

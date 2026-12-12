@@ -342,3 +342,81 @@ func TestAResetWithAMalformedBodyIsRefusedBeforeAnythingIsAsked(t *testing.T) {
 		t.Fatalf("a reset was attempted with grant %q from a broken body", f.grant)
 	}
 }
+
+func claudeWindows(plan string, session, week float64) quota.Reading {
+	return quota.Reading{Plan: plan, Quotas: map[string]quota.Quota{
+		"Session (5h)": quota.Share(session, time.Time{}),
+		"Weekly (7d)":  quota.Share(week, time.Time{}),
+	}}
+}
+
+func lockForTest(t *testing.T, r *usageRig, id, model string, status int) {
+	t.Helper()
+	if _, err := r.m.st.Connections().LockFromLevel(context.Background(), id, model, status, "limit", func(int) (time.Time, int, bool) {
+		return time.Now().Add(time.Hour), 1, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lockedNow(t *testing.T, r *usageRig, id, model string) bool {
+	t.Helper()
+	c, _, _ := r.m.st.Connections().Get(context.Background(), id)
+	return account.LockActive(c.Doc(), model, time.Now())
+}
+
+func TestAUsageReadThatShowsRoomReleasesA429Lock(t *testing.T) {
+	r, f := quotaRig(t)
+	claude := seedConnection(t, r, "claude", "oauth")
+	lockForTest(t, r, claude.ID, "", 429)
+	f.reading = claudeWindows("Claude Code", 10, 20)
+	code, _, raw := r.m.call("GET", "/api/usage/"+claude.ID, "", true)
+	if code != 200 || !f.forced {
+		t.Fatalf("%d %s forced=%v: a 429 account is read fresh", code, raw, f.forced)
+	}
+	if lockedNow(t, r, claude.ID, "claude-opus-5-5") {
+		t.Fatal("the lock outlived a reading that shows room")
+	}
+}
+
+func TestAUsageReadThatShowsALimitKeepsTheLock(t *testing.T) {
+	r, f := quotaRig(t)
+	claude := seedConnection(t, r, "claude", "oauth")
+	lockForTest(t, r, claude.ID, "", 429)
+	f.reading = claudeWindows("Claude Code", 100, 20)
+	if code, _, raw := r.m.call("GET", "/api/usage/"+claude.ID, "", true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if !lockedNow(t, r, claude.ID, "claude-opus-5-5") {
+		t.Fatal("a spent window released the lock")
+	}
+	f.reading = quota.Reading{Plan: "Claude Code", Message: "Claude reported no quota", Quotas: map[string]quota.Quota{}}
+	r.m.call("GET", "/api/usage/"+claude.ID, "", true)
+	if !lockedNow(t, r, claude.ID, "claude-opus-5-5") {
+		t.Fatal("a reading with no windows released the lock")
+	}
+}
+
+func TestAUsageReadLeavesARefusedTokenAndAnUnlockedAccountAlone(t *testing.T) {
+	r, f := quotaRig(t)
+	claude := seedConnection(t, r, "claude", "oauth")
+	lockForTest(t, r, claude.ID, "", 401)
+	f.reading = claudeWindows("Claude Code", 10, 20)
+	r.m.call("GET", "/api/usage/"+claude.ID, "", true)
+	if f.forced || !lockedNow(t, r, claude.ID, "claude-opus-5-5") {
+		t.Fatalf("a 401 lock was read for or released: forced=%v", f.forced)
+	}
+}
+
+func TestASpentClaudeResetFreesTheAccountsLocks(t *testing.T) {
+	r, f := quotaRig(t)
+	claude := seedConnection(t, r, "claude", "oauth")
+	lockForTest(t, r, claude.ID, "", 429)
+	f.reset = quota.ResetResult{OK: true, Status: 200, Result: "reset", ResetsLeft: 1}
+	if code, _, raw := r.m.call("POST", "/api/usage/"+claude.ID+"/claude-reset", `{"grantId":"g"}`, true); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if lockedNow(t, r, claude.ID, "claude-opus-5-5") {
+		t.Fatal("a reset left the lock in place")
+	}
+}

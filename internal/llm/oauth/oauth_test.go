@@ -2,6 +2,7 @@ package oauth_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -606,5 +607,22 @@ func TestAReconnectIsRefusedWhenTheProviderCannotRenewInPlace(t *testing.T) {
 	}
 	if _, err := svc.Start(oauth.StartRequest{Provider: "codex", Bind: "bind", Local: true, RouterPort: 20128}); err != nil {
 		t.Fatalf("a fresh login was refused: %v", err)
+	}
+}
+
+func TestAParameterMayCarryANonceThatIsADigestOfTheChallenge(t *testing.T) {
+	f := flowFor(t, "claude")
+	f.Params = append(append([]upstream.Param{}, f.Params...), upstream.Param{Name: "nonce", Value: upstream.ChallengeNonceToken})
+	got := f.URL("http://localhost:20128/callback", "ST", "CHAL", "RANDOM")
+	want := oauth.ChallengeNonce("CHAL")
+	if !strings.Contains(got, "nonce="+want) || strings.Contains(got, "RANDOM") {
+		t.Fatalf("%s", got)
+	}
+	if oauth.ChallengeNonce("CHAL") != want || oauth.ChallengeNonce("OTHER") == want {
+		t.Fatal("the nonce is not a function of the challenge alone")
+	}
+	sum := sha256.Sum256([]byte("nonce:CHAL"))
+	if want != base64.RawURLEncoding.EncodeToString(sum[:]) {
+		t.Fatalf("%q", want)
 	}
 }

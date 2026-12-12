@@ -104,6 +104,16 @@ func RegistryAll(ctx context.Context, kv KV, entries []upstream.Entry) ([][]Mode
 // as built-in rows, the operator's custom models added, and switched-off ids
 // dropped.
 func LiveList(ctx context.Context, kv KV, e upstream.Entry, ids []string) ([]Model, error) {
+	return listWith(ctx, kv, e, AddLive(nil, ids))
+}
+
+// MergedList is LiveList for a provider whose live list only describes models:
+// the embedded rows stay and the live ids join them, as /v1/models lists them.
+func MergedList(ctx context.Context, kv KV, e upstream.Entry, ids []string) ([]Model, error) {
+	return listWith(ctx, kv, e, AddLive(baseModels(e), ids))
+}
+
+func listWith(ctx context.Context, kv KV, e upstream.Entry, base []Model) ([]Model, error) {
 	custom, err := kv.List(ctx, repository.ScopeCustomModels)
 	if err != nil {
 		return nil, err
@@ -113,11 +123,22 @@ func LiveList(ctx context.Context, kv KV, e upstream.Entry, ids []string) ([]Mod
 	if err != nil {
 		return nil, err
 	}
-	base := make([]Model, 0, len(ids))
-	for _, id := range ids {
-		base = append(base, Model{ID: id, Source: "live"})
-	}
 	return merge(base, names, custom, nil, off), nil
+}
+
+// AddLive appends, as live rows, the ids models lack. Each id lands once.
+func AddLive(models []Model, ids []string) []Model {
+	seen := make(map[string]struct{}, len(models)+len(ids))
+	for _, m := range models {
+		seen[m.ID] = struct{}{}
+	}
+	for _, id := range ids {
+		if _, dup := seen[id]; !dup {
+			seen[id] = struct{}{}
+			models = append(models, Model{ID: id, Source: "live"})
+		}
+	}
+	return models
 }
 
 func baseModels(e upstream.Entry) []Model {

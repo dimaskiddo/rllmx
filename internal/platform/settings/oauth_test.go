@@ -71,3 +71,16 @@ func TestOAuthSettingsRefuseBadValuesWithoutRepeatingThem(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCodeGoAndZenShareOneConsoleClient(t *testing.T) {
+	o, err := LoadOAuth(oauthConfig(map[string]any{"oauth.opencode_client_id": "opencode-cli"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.ClientID("opencode-go") != "opencode-cli" || o.ClientID("opencode-zen") != "opencode-cli" {
+		t.Fatalf("go %q zen %q", o.ClientID("opencode-go"), o.ClientID("opencode-zen"))
+	}
+	if off, _ := LoadOAuth(oauthConfig(nil)); off.ClientID("opencode-go") != "" || off.ClientID("opencode-zen") != "" {
+		t.Fatal("an empty id did not switch the login off")
+	}
+}

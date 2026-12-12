@@ -44,7 +44,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Combos: fallback, round-robin, smart and fusion, with first-token timeouts and nested combos | built |
 | Vision and audio adapter for a model that cannot read the turn | built |
 | Response cache, exact or similar, with per-route rules | built |
-| Token savers: tool-output compaction, prompt styles, Headroom sidecar, watermark remover | built |
+| Token savers: tool-output compaction (git, package managers, builds, test runners, compilers, containers, infrastructure runs), prompt styles, Headroom sidecar, watermark remover | built |
 | Skills registry, Skills Studio and catalog sync | built |
 | Auto plan: a classifier, a planning combo and a code-combo switch | built |
 | Uptime heartbeat for a push monitor (`UPTIME_HEARTBEAT_URL`, off by default) | built |
@@ -57,7 +57,8 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Provider checks, custom endpoints and models, aliases, header overrides | built |
 | Live model catalog per account and a models.dev catalog sync | built |
 | Quota readers with reset credits and auto-ping | built |
-| Provider and model catalog in sync with 9router 0.5.131 | built |
+| Provider and model catalog in sync with 9router 0.6.1 | built |
+| Google AI Ultra plan, OpenCode console sign-in and MiniMax live model lists (not yet tried against a live account) | built |
 | Model Auto-Switcher: moves a task to a second model after its request limit | built |
 
 ## Media

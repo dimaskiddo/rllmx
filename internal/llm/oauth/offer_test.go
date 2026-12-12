@@ -119,6 +119,7 @@ func TestNoShippedLoginIsSwitchedOffWithNoSettingToTurnItOn(t *testing.T) {
 	configurable := map[string]bool{
 		"claude": true, "codex": true, "github": true, "kimi": true, "muse": true, "nous": true, "xai": true,
 		"grok-cli": true, "minimax-code": true, "minimax-code-global": true, "gemini-cli": true, "antigravity": true,
+		"opencode-go": true, "opencode-zen": true, "google-ai-plan": true,
 	}
 	for _, e := range registry(t).All() {
 		if e.OAuth == nil || configurable[e.ID] {

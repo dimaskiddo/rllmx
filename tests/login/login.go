@@ -40,6 +40,9 @@ type Hit struct {
 type Reply struct {
 	Status int
 	Body   string
+	// Header is added to the answer, for a provider whose headers carry a nonce or
+	// its own clock.
+	Header map[string]string
 }
 
 // OK is a 200 with the given body.
@@ -77,6 +80,9 @@ func NewFake(t *testing.T) *Fake {
 			return
 		}
 		rep := seq[min(i, len(seq)-1)]
+		for k, v := range rep.Header {
+			w.Header().Set(k, v)
+		}
 		if rep.Status != 0 {
 			w.WriteHeader(rep.Status)
 		}

@@ -298,12 +298,20 @@ func (h *Providers) ModelsList(c *gin.Context) {
 		storageDown(c)
 		return
 	}
-	// An OAuth account's provider can name its live list; the embedded one is the
-	// fallback when it cannot be read.
-	if h.LiveCatalog != nil && (conn.AuthType == "oauth" || conn.AuthType == "access_token") {
-		if ids, live := h.LiveCatalog.Live(rc, conn.Provider, conn); live {
-			if fresh, lerr := catalog.LiveList(rc, st.KV(), entry, ids); lerr == nil {
-				models = fresh
+	// An OAuth account's provider can name its live list, which replaces the
+	// embedded one; a provider whose list only describes models adds to it. Either
+	// falls back to the embedded list when the live one cannot be read.
+	if h.LiveCatalog != nil {
+		listed := h.LiveCatalog.HasList(conn.Provider)
+		if listed || conn.AuthType == "oauth" || conn.AuthType == "access_token" {
+			if ids, live := h.LiveCatalog.Live(rc, conn.Provider, conn); live {
+				build := catalog.LiveList
+				if listed {
+					build = catalog.MergedList
+				}
+				if fresh, lerr := build(rc, st.KV(), entry, ids); lerr == nil {
+					models = fresh
+				}
 			}
 		}
 	}

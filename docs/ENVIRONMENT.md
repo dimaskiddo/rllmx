@@ -156,8 +156,10 @@ Off by default; the two tuning rows are read only when `UPTIME_HEARTBEAT_URL` is
 | `OAUTH_CLIENT_ID_CLAUDE`, `OAUTH_CLIENT_ID_CODEX` | the tools' published values | Client ids of the Claude Code command line tool and Codex, which their logins use. Both are public ids; empty switches that login off. A login only works on the redirect the tool registered, so replace an id only with an app of your own and register the redirect the dashboard shows. |
 | `OAUTH_CLIENT_ID_GITHUB` | the plugin's published value | Client id of the GitHub Copilot editor plugin, for the GitHub device login. A public id; empty switches the login off. |
 | `OAUTH_CLIENT_ID_KIMI`, `OAUTH_CLIENT_ID_MUSE`, `OAUTH_CLIENT_ID_NOUS`, `OAUTH_CLIENT_ID_XAI` | the tools' published values | Client ids of the Kimi, Meta Muse, Nous and xAI command line tools, for their device logins. All are public ids; empty switches that login off. The xAI id also serves the Grok CLI login. |
+| `OAUTH_CLIENT_ID_OPENCODE` | the tool's published value | Client id of the OpenCode command line tool, for the console sign-in that OpenCode Go and OpenCode Zen share. A public id; empty switches that login off. |
 | `OAUTH_CLIENT_ID_MINIMAX_CODE` | the tool's published value | Client id of MiniMax Code, for both its sites (China and global). A public id. |
 | `OAUTH_CLIENT_ID_GOOGLE`, `OAUTH_CLIENT_SECRET_GOOGLE`, `OAUTH_CLIENT_ID_ANTIGRAVITY`, `OAUTH_CLIENT_SECRET_ANTIGRAVITY` | the tools' published installed-app values | Id and secret of the Gemini CLI client and of the Antigravity client. Both are public installed-app values these tools publish, so the secret protects nothing; empty switches that login off. |
+| `OAUTH_CLIENT_ID_GOOGLE_AI_PLAN`, `OAUTH_CLIENT_SECRET_GOOGLE_AI_PLAN` | the OpenCode client's published installed-app values | Id and secret of the Google client the Google AI Ultra login signs in through. Public like the others; empty switches that login off. |
 
 The values in `.env.example` are the vendors' published installed-app values, not this project's secrets. They are public by design and appear in every release. Replace any of them with your own app when you register one.
 
@@ -170,6 +172,7 @@ The values in `.env.example` are the vendors' published installed-app values, no
 | `STREAM_USAGE_WAIT` | `3s` | How long a finished turn waits for the usage report some upstreams send after it. 100ms to 30s. |
 | `STREAM_KEEPALIVE` | `15s` | How long an open event stream may stay silent before a comment line is sent, so a client or proxy that times out on silence keeps the connection while the upstream is thinking. 0 turns it off; Ollama's NDJSON answer never gets one. 0 to 5m. |
 | `STREAM_EMPTY_PEEK_DEADLINE` | `45s` | How long a combo member's answer may be held before it carries content, so a failure before that point can still be answered by the next member. 1s to 10m. |
+| `STREAM_RESPONSES_JSON_IDLE` | `120s` | How long a Responses stream may stay silent while it is collected into one JSON answer, so a client that did not ask for a stream hears of a stalled upstream sooner than `STREAM_STALL_TIMEOUT` allows and a combo can move on. 5s to 1h. |
 
 ## Data
 

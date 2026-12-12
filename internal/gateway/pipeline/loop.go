@@ -195,6 +195,9 @@ func (c *call) selectAccount(ctx context.Context, exclude map[string]bool) (acco
 		Hold: c.hold(c.dest.provider, c.dest.model), Prefer: c.in.Connection,
 	}
 	sel, err := c.p.d.Selector.Select(ctx, req)
+	if err == nil && len(sel.Locked) > 0 && c.p.d.Recovery != nil {
+		c.p.d.Recovery.Hint(ctx, c.dest.provider, c.dest.model, sel.Locked)
+	}
 	var locked *account.AllLockedError
 	if err == nil || c.p.d.Recovery == nil || !errors.As(err, &locked) {
 		return sel, err

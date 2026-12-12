@@ -12,7 +12,7 @@ func TestThePassthroughProvidersAreMarked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"commandcode", "opencode", "kimchi", "bedrock", "zed", "openrouter", "nous"} {
+	for _, id := range []string{"commandcode", "opencode", "kimchi", "bedrock", "zed", "openrouter", "nous", "minimax"} {
 		e, ok := reg.ByID(id)
 		if !ok {
 			t.Fatalf("%s is missing", id)

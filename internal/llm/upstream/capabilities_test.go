@@ -656,3 +656,63 @@ func TestMistralFillsTheVibeCallSource(t *testing.T) {
 		}
 	}
 }
+
+func TestMiniMaxM4KeepsItsEffortWhileTheOlderModelsDropIt(t *testing.T) {
+	c := caps(t)
+	for _, p := range []string{"minimax", "minimax-cn"} {
+		m4 := c.For(p, "MiniMax-M4")
+		if m4.DropOutputConfig {
+			t.Errorf("%s drops output_config from M4, which takes an effort", p)
+		}
+		if m4.ContextWindow != 1000000 || m4.MaxOutput != 262144 || !m4.Reasoning || !m4.Vision {
+			t.Errorf("%s M4 limits %+v", p, m4)
+		}
+		if m4.ThinkingCanOff {
+			t.Errorf("%s M4 can switch thinking off", p)
+		}
+		if !c.For(p, "MiniMax-M3").DropOutputConfig {
+			t.Errorf("%s M3 keeps output_config", p)
+		}
+	}
+	if c.For("minimax", "MiniMax-M3.1-Flash").DropOutputConfig != true {
+		t.Error("M3.1 Flash does not fall to the M3 rule")
+	}
+}
+
+func TestMuseEmberFreeOnOpenCodeGoIsSentNoStopSequences(t *testing.T) {
+	c := caps(t)
+	drops := func(provider, model string) bool {
+		for _, r := range c.ParamRules(provider, model) {
+			if slices.Contains(r.Drop, "stop") {
+				return true
+			}
+		}
+		return false
+	}
+	if !drops("opencode-go", "muse-ember-1.1-free") || !drops("opencode-go", "Muse-Ember-1.1-Free") {
+		t.Error("opencode-go sends stop to Muse Ember 1.1 Free")
+	}
+	if drops("openai", "muse-ember-1.1-free") {
+		t.Error("the rule leaked to another provider")
+	}
+	if drops("opencode-go", "muse-ember-1.2") {
+		t.Error("the rule reached another model")
+	}
+}
+
+func TestTheGoogleAIPlanModelsThinkInLevelsAndNeverRunALongDecode(t *testing.T) {
+	c := caps(t)
+	for _, id := range []string{"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-flash-lite-latest"} {
+		got := c.For("google-ai-plan", id)
+		if !got.Reasoning || !got.Vision || !got.VideoInput || !got.AudioInput || got.ThinkingFormat != "gemini-level" || got.ThinkingCanOff ||
+			got.ContextWindow != 1048576 || got.MaxOutput != 65536 {
+			t.Errorf("%s: %+v", id, got)
+		}
+		if got.LongDecode {
+			t.Errorf("%s: the plan continues no answer over several calls", id)
+		}
+	}
+	if !c.For("antigravity", "gemini-4-hydrogen-high").LongDecode {
+		t.Error("the row for the plan reached Antigravity's Hydrogen")
+	}
+}

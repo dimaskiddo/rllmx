@@ -6,24 +6,64 @@ import (
 	"strings"
 )
 
-// progressKind is a run of lines that only say a build is moving: they are
-// collapsed to one count when they come in a row.
+// progressKind is a family of lines that only say a build is moving. Rows of
+// one family that come in a row, whichever pattern each matches, collapse to one
+// count: pip alternates Collecting and Downloading, so a single pattern per run
+// would never see two in a row.
 type progressKind struct {
-	re      *regexp.Regexp
+	res     []*regexp.Regexp
 	summary string
 }
 
+func family(summary string, patterns ...string) progressKind {
+	k := progressKind{summary: summary}
+	for _, p := range patterns {
+		k.res = append(k.res, regexp.MustCompile(p))
+	}
+	return k
+}
+
+// mavenTransferPattern is a Maven artifact transfer row, which the build log and
+// the Maven filters both count.
+const mavenTransferPattern = `^\[INFO\] Download(ing|ed) from \S+`
+
+// The order is the match order: a family with a narrower shape comes before a
+// broader one that would otherwise take its rows.
 var progressKinds = []progressKind{
-	{regexp.MustCompile(`(?i)^Compiling\s+\S+`), "Compiled %d packages"},
-	{regexp.MustCompile(`(?i)^(Checking|Fresh)\s+\S+`), "Checked %d packages"},
-	{regexp.MustCompile(`(?i)^(Downloading|Downloaded)\s+\S+|^Fetching\s+`), "Downloaded %d packages"},
-	{regexp.MustCompile(`(?i)^(Collecting\s+\S+|Using cached\s+\S+|Requirement already satisfied:)`), "Resolved %d pip requirement lines"},
-	{regexp.MustCompile(`(?i)^Progress: resolved`), "Resolved %d pnpm rows"},
-	{regexp.MustCompile(`(?i)^Using \S+ \d[\w.]*$`), "Resolved %d gem lines"},
-	{regexp.MustCompile(`(?i)^- (Installing|Downloading|Locking) `), "Installed %d composer packages"},
-	{regexp.MustCompile(`(?i)^==> (Downloading|Pouring|Fetching) `), "Downloaded %d brew items"},
-	{regexp.MustCompile(`(?i)^make(\[\d+\])?: (Entering|Leaving) directory`), "Entered %d make directories"},
-	{regexp.MustCompile(`^\S+: Refreshing state\.\.\.`), "Refreshed %d resources"},
+	family("Ran %d build steps",
+		`^\[\s*\d+(/\d+|%)\]\s+(Building|Linking|Generating|Compiling|Emitting|Write|Planning)\b`,
+		`^Scanning dependencies of target `, `^\[\s*\d+%\]\s+Built target `),
+	family("Compiled %d packages", `(?i)^Compiling\s+\S+`),
+	family("Checked %d packages", `(?i)^(Checking|Fresh)\s+\S+`),
+	family("Resolved %d pip requirement lines",
+		`(?i)^(Collecting\s+\S+|Using cached\s+\S+|Requirement already satisfied:)`,
+		`^Downloading\s+\S+\.(whl|tar\.gz|zip)\b`,
+		`^Preparing metadata\b`, `^Building wheel for\s+\S+`, `^Created wheel for\s+\S+`, `^Stored in directory:`,
+		`^(Installing build dependencies|Getting requirements to build wheel|Getting requirements to build editable)\b`,
+		`^Attempting uninstall:`, `^Found existing installation:`, `^Uninstalling\s+\S+-\S+:`, `^Successfully uninstalled\s+\S+`),
+	family("Resolved %d gem lines",
+		`^Fetching gem metadata\b`, `^Fetching\s+\S+\s+\d[\w.]*$`, `^Installing\s+\S+\s+\d[\w.]*$`, `(?i)^Using \S+ \d[\w.]*$`),
+	family("Resolved %d cargo rows",
+		`^Updating (crates\.io index|git repository)`, `^Locking \d+ packages?`, `^Adding \S+ v\d`,
+		`^Blocking waiting for file lock`, `^Installing\s+\S+\s+v\d[\w.+-]*( \(.*\))?$`),
+	family("Copied %d image blobs", `^Copying (blob|config) sha256:`),
+	family("Loaded %d sbt startup rows",
+		`^\[info\] (welcome to sbt|loading (global plugins|settings for project|project definition)|resolving key references|set current project to)\b`),
+	family("Left %d files unchanged", `^\S+ \d+ms \(unchanged\)$`),
+	family("Checked %d PHP files", `^No syntax errors detected in \S+$`),
+	family("Ran %d sbt compile rows", `^\[info\] compiling \d+ (Scala|Java)`),
+	family("Ran %d bun install rows", `^bun install v\S+`, `^Resolving dependencies$`, `^Resolved, downloaded and extracted \[\d+\]$`, `^Saved lockfile$`),
+	family("Fetched %d Go modules", `^go: (downloading|finding|extracting|found)\s+\S+`),
+	family("Transferred %d Maven artifacts", mavenTransferPattern),
+	family("Downloaded %d deno modules", `^Download https?://\S+`),
+	family("Downloaded %d packages", `(?i)^(Downloading|Downloaded)\s+\S+|^Fetching\s+`),
+	family("Resolved %d pnpm rows", `(?i)^(\S+ \| )?Progress: resolved`, `^\+{3,}-*$`),
+	family("Resolved %d terraform provider rows",
+		`^- (Finding|Installed|Using previously-installed|Reusing previous version)\b`, `^- Installing\s+\S+\s+v\d`),
+	family("Installed %d composer packages", `(?i)^[-•] (Installing|Downloading|Locking|Updating|Removing) `),
+	family("Downloaded %d brew items", `(?i)^==> (Downloading|Pouring|Fetching) `, `^Already downloaded:`, `^#{2,}\s*[\d.]+%$`),
+	family("Entered %d make directories", `(?i)^make(\[\d+\])?: (Entering|Leaving) directory`),
+	family("Refreshed %d resources", `^\S+: Refreshing state\.\.\.`),
 }
 
 var (
@@ -33,8 +73,10 @@ var (
 
 func progressOf(trimmed string) *progressKind {
 	for i := range progressKinds {
-		if progressKinds[i].re.MatchString(trimmed) {
-			return &progressKinds[i]
+		for _, re := range progressKinds[i].res {
+			if re.MatchString(trimmed) {
+				return &progressKinds[i]
+			}
 		}
 	}
 	return nil

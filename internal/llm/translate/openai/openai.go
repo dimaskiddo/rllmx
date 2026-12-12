@@ -116,9 +116,10 @@ func ReadOpenAIMessage(m gjson.Result) translate.Message {
 		msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{
 			ID: tc.Get("id").String(), Name: tc.Get("function.name").String(),
 			Arguments: translate.ArgsText(tc.Get("function.arguments")),
+			Signature: tc.Get("extra_content.google.thought_signature").String(),
 		})
 	}
-	if sig := m.Get("extra_content.google.thought_signature").String(); sig != "" && len(msg.ToolCalls) > 0 {
+	if sig := m.Get("extra_content.google.thought_signature").String(); sig != "" && len(msg.ToolCalls) > 0 && msg.ToolCalls[0].Signature == "" {
 		msg.ToolCalls[0].Signature = sig
 	}
 	return msg

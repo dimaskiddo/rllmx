@@ -347,3 +347,21 @@ func TestTheLoginsThatCannotRenewInPlaceAreMarked(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCodeGoAndZenCanSignInThroughTheConsoleAndKeepTheirKeys(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"opencode-go", "opencode-zen"} {
+		e, ok := reg.ByID(id)
+		if !ok || e.OAuth == nil || e.Auth.Header == "" {
+			t.Fatalf("%s: a login or a key is missing", id)
+		}
+		o := e.OAuth
+		if o.Flow != FlowDevice || o.Dialect != "opencode" || o.NoClient || o.Refresh.Encoding != EncodingJSON ||
+			o.Endpoints[EndpointUser] == "" || o.Endpoints[EndpointOrgs] == "" || !strings.HasPrefix(o.DeviceURL, "https://opencode.ai/console/") {
+			t.Errorf("%s: %+v", id, o)
+		}
+	}
+}

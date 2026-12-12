@@ -27,9 +27,9 @@ func (r *readsOf) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func peekReads(t *testing.T, eager bool, parts ...string) (peekVerdict, string) {
+func peekReads(t *testing.T, parts ...string) (peekVerdict, string) {
 	t.Helper()
-	verdict, rest := peekStreamMode(context.Background(), io.NopCloser(&readsOf{parts: parts}), time.Second, eager)
+	verdict, rest := peekStreamMode(context.Background(), io.NopCloser(&readsOf{parts: parts}), time.Second)
 	if rest == nil {
 		return verdict, ""
 	}
@@ -42,36 +42,49 @@ func peekReads(t *testing.T, eager bool, parts ...string) (peekVerdict, string) 
 // client's to read.
 func TestEveryHandshakeFrameOfOneReadCountsTowardTheBound(t *testing.T) {
 	half := strings.Repeat(handshakeFrame, maxBootstrapFrames/2+1)
-	verdict, got := peekReads(t, false, half, half, overloadedFrame)
+	verdict, got := peekReads(t, half, half, overloadedFrame)
 	if want := half + half + overloadedFrame; verdict != peekClean || got != want {
 		t.Fatalf("verdict %v, %d of %d bytes replayed", verdict, len(got), len(want))
 	}
 	// Under the bound the same refusal is still seen, so another account can serve.
 	few := strings.Repeat(handshakeFrame, 2)
-	if verdict, _ := peekReads(t, false, few, few, overloadedFrame); verdict != peekBusy {
+	if verdict, _ := peekReads(t, few, few, overloadedFrame); verdict != peekBusy {
 		t.Fatalf("a refusal inside the held window was missed: %v", verdict)
 	}
 }
 
-func TestAnEagerPeekCommitsAtTheFirstFrame(t *testing.T) {
-	verdict, got := peekReads(t, true, handshakeFrame, overloadedFrame)
-	if want := handshakeFrame + overloadedFrame; verdict != peekClean || got != want {
-		t.Fatalf("verdict %v, %q", verdict, got)
+// The handshake is held whether or not another account exists: a refusal after
+// the metadata frame is still the router's to fail over or retry, not a 200 the
+// client reads as an empty answer.
+func TestTheHandshakeIsHeldForAnyNumberOfAccounts(t *testing.T) {
+	const metadata = "event: response.metadata\ndata: {\"type\":\"response.metadata\",\"metadata\":{}}\n\n"
+	if verdict, _ := peekReads(t, handshakeFrame, metadata, overloadedFrame); verdict != peekBusy {
+		t.Fatalf("a refusal after the handshake was missed: %v", verdict)
 	}
 }
 
 // A frame end can arrive split across two reads, or be written with CRLF; the
-// bound and the eager commit count it either way.
+// bound counts it either way.
 func TestAFrameEndSplitAcrossReadsOrWrittenWithCRLFStillCounts(t *testing.T) {
-	for name, parts := range map[string][]string{
-		"split between the newlines": {"event: x\ndata: {}\n", "\n", overloadedFrame},
-		"crlf":                       {"event: x\r\ndata: {}\r\n\r\n", overloadedFrame},
-		"split inside a crlf":        {"event: x\r\ndata: {}\r\n\r", "\n", overloadedFrame},
+	for name, frame := range map[string][]string{
+		"whole":                      {"event: x\ndata: {}\n\n"},
+		"split between the newlines": {"event: x\ndata: {}\n", "\n"},
+		"crlf":                       {"event: x\r\ndata: {}\r\n\r\n"},
+		"split inside a crlf":        {"event: x\r\ndata: {}\r\n\r", "\n"},
 	} {
+		var parts []string
+		for range maxBootstrapFrames {
+			parts = append(parts, frame...)
+		}
+		// Every frame counts, so the refusal after the bound reaches the client.
+		parts = append(parts, overloadedFrame)
 		want := strings.Join(parts, "")
-		verdict, got := peekReads(t, true, parts...)
-		if verdict != peekClean || got != want {
-			t.Errorf("%s: verdict %v, %q", name, verdict, got)
+		if verdict, got := peekReads(t, parts...); verdict != peekClean || got != want {
+			t.Errorf("%s: verdict %v, %d of %d bytes", name, verdict, len(got), len(want))
+		}
+		// One frame fewer, and the refusal is still seen.
+		if verdict, _ := peekReads(t, append(parts[:len(parts)-len(frame)-1:len(parts)-len(frame)-1], overloadedFrame)...); verdict != peekBusy {
+			t.Errorf("%s: a refusal inside the bound was missed: %v", name, verdict)
 		}
 	}
 	if n := frameEnds([]byte("a\n\nb\n\nc"), 0); n != 2 {

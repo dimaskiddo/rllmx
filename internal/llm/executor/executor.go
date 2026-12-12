@@ -48,9 +48,12 @@ type Request struct {
 	// Levels are the reasoning efforts the model accepts; empty means any.
 	Levels []string
 	// MoreAccounts says another account of the provider can still serve this
-	// request. An executor that holds an answer before committing it uses it to
-	// decide whether holding is worth anything.
+	// request. An executor that refuses an answer before any output uses it to
+	// choose between handing the request to that account and retrying here.
 	MoreAccounts bool
+	// Buffered says the client reads one JSON answer, so the router collects the
+	// stream itself and an executor may bound its own wait more tightly.
+	Buffered bool
 	// LongDecode marks a model that continues one answer over several calls on
 	// a token. The caller sets it from the model's capabilities.
 	LongDecode bool

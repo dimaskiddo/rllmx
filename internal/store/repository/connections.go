@@ -61,6 +61,15 @@ type Connection struct {
 // Doc returns the data column for reading single fields.
 func (c Connection) Doc() document.Doc { return document.From(c.Data) }
 
+// RateLimited reports a connection whose last failure was a 429, the one code a
+// usage reading can show is gone.
+func (c Connection) RateLimited() bool { return rateLimitedData(c.Doc()) }
+
+func rateLimitedData(d document.Doc) bool {
+	code, _ := d.GetInt("errorCode")
+	return code == rateLimited
+}
+
 // ConnInput describes a connection to create. Fields and PSD hold raw JSON values.
 type ConnInput struct {
 	Provider string

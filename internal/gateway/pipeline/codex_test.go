@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -194,15 +195,20 @@ func TestAGrokTurnDoesNotAdvanceWhenTheSameRequestMovesToAnotherAccount(t *testi
 
 // fakeRecovery answers Recover and records the request it was asked about.
 type fakeRecovery struct {
-	clear bool
-	asked int
-	seen  []string
+	clear  bool
+	asked  int
+	seen   []string
+	hinted []string
 }
 
 func (f *fakeRecovery) Recover(_ context.Context, provider, model string, locked []repository.Connection) bool {
 	f.asked++
 	f.seen = append(f.seen, provider+"/"+model)
 	return f.clear
+}
+
+func (f *fakeRecovery) Hint(_ context.Context, provider, model string, locked []repository.Connection) {
+	f.hinted = append(f.hinted, provider+"/"+model+"#"+strconv.Itoa(len(locked)))
 }
 
 func TestAStaleCodexLockIsProbedBeforeEveryAccountIsCalledLimited(t *testing.T) {
@@ -244,10 +250,36 @@ type recovering struct {
 	model string
 }
 
+func (c recovering) Hint(ctx context.Context, provider, model string, locked []repository.Connection) {
+	c.inner.Hint(ctx, provider, model, locked)
+}
+
 func (c recovering) Recover(ctx context.Context, provider, model string, locked []repository.Connection) bool {
 	if !c.inner.Recover(ctx, provider, model, locked) {
 		return false
 	}
 	_ = c.r.st.Connections().ClearAllLocks(ctx, c.id, time.Now())
 	return true
+}
+
+// A lock beside a serving account is not waited on: the request goes through at
+// once and the provider is asked about the lock in the background.
+func TestALockedAccountBesideAServingOneIsOnlyHintedAbout(t *testing.T) {
+	r := newRig(t, codexReply())
+	locked := r.conn("cdx", "k1")
+	r.conn("cdx", "k2")
+	if _, err := r.st.Connections().LockFromLevel(context.Background(), locked.ID, "cm", 429, "limit", func(int) (time.Time, int, bool) {
+		return time.Now().Add(time.Hour), 0, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := &fakeRecovery{}
+	r.p.d.Recovery = rec
+	out, _ := r.do("/v1/responses", `{"model":"cdx/cm","input":[{"type":"message","role":"user","content":"hi"}]}`)
+	if out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if rec.asked != 0 || len(rec.hinted) != 1 || rec.hinted[0] != "cdx/cm#1" {
+		t.Fatalf("asked %d, hinted %v", rec.asked, rec.hinted)
+	}
 }

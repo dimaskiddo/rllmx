@@ -70,7 +70,8 @@ type Selection struct {
 	// one, so a failure of this one can be answered by the next.
 	More bool
 	// Locked are the connections that could not serve because a lock was still in
-	// force. A caller that recovers a stale lock may pick again.
+	// force, beside a serving one or, with none, alone. A caller that recovers a
+	// stale lock may pick again.
 	Locked []repository.Connection
 	// Release gives back the in-flight slot a least-busy pick claimed with the
 	// choice. It is nil for every other pick, which claim nothing.
@@ -241,7 +242,7 @@ func (s *Selector) pick(ctx context.Context, req Request, write bool) (Selection
 	if req.Prefer != "" {
 		for _, c := range usable {
 			if c.ID == req.Prefer {
-				return Selection{Conn: c, Skipped: skipped, More: len(usable) > 1}, nil
+				return Selection{Conn: c, Skipped: skipped, More: len(usable) > 1, Locked: locked}, nil
 			}
 		}
 	}
@@ -250,7 +251,7 @@ func (s *Selector) pick(ctx context.Context, req Request, write bool) (Selection
 	if err != nil {
 		return Selection{}, err
 	}
-	return Selection{Conn: conn, Skipped: skipped, More: len(usable) > 1, Release: release}, nil
+	return Selection{Conn: conn, Skipped: skipped, More: len(usable) > 1, Locked: locked, Release: release}, nil
 }
 
 // Expired reports a connection whose refresh token was refused for good.

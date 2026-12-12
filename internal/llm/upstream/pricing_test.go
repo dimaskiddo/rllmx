@@ -495,3 +495,20 @@ func TestAFreeTaggedModelTakesNoWildcardPrice(t *testing.T) {
 		t.Fatal("the paid model lost its wildcard price")
 	}
 }
+
+func TestMiniMaxM4IsPricedOnBothSites(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb, err := DefaultTable(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"minimax", "minimax-cn"} {
+		r, ok := tb.Lookup(p, "MiniMax-M4")
+		if !ok || !near(r.Input, 0.80) || !near(r.Output, 3.10) || !near(r.Cached, 0.05) {
+			t.Errorf("%s M4 %+v %v", p, r, ok)
+		}
+	}
+}

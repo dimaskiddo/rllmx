@@ -158,6 +158,12 @@ func (c *TokenClient) DevicePoll(ctx context.Context, f Flow, st DeviceState, de
 	if err != nil {
 		return Tokens{}, PollDone, err
 	}
+	return ReadPoll(status, raw)
+}
+
+// ReadPoll reads the answer to a device poll: the error names of RFC 8628 say
+// to wait, slow down or stop, and a 2xx answer without one holds the tokens.
+func ReadPoll(status int, raw []byte) (Tokens, PollState, error) {
 	if !gjson.ValidBytes(raw) || !gjson.ParseBytes(raw).IsObject() {
 		return Tokens{}, PollDone, &Error{StatusClass(status)}
 	}

@@ -39,6 +39,18 @@ type Codex struct {
 	// this long, so a quiet upstream is the stream timers' business. Zero is no
 	// bound.
 	PeekIdle time.Duration
+	// JSONIdle is the shorter bound for a call whose client reads one JSON
+	// answer. Zero leaves PeekIdle.
+	JSONIdle time.Duration
+}
+
+// peekIdle is how long the start of an answer may stay quiet: the shorter of
+// the two bounds when the client waits on a single JSON reply.
+func (c *Codex) peekIdle(buffered bool) time.Duration {
+	if buffered && c.JSONIdle > 0 && (c.PeekIdle <= 0 || c.JSONIdle < c.PeekIdle) {
+		return c.JSONIdle
+	}
+	return c.PeekIdle
 }
 
 // Execute sends one call.
@@ -62,10 +74,10 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 		if err != nil || resp.Status < 200 || resp.Status > 299 || !executor.IsEventStream(resp.Header) {
 			return resp, err
 		}
-		// With one eligible account there is nothing to fail over to, so the first
-		// frame is released at once; with more, the handshake is held long enough
-		// to catch a refusal inside the 200 before the client sees a byte.
-		verdict, rest := peekStreamMode(ctx, resp.Body, c.PeekIdle, !req.MoreAccounts)
+		// The handshake is held for any number of accounts: releasing it would
+		// commit a 200, and an overload that follows would reach the client as an
+		// empty answer instead of a refusal the router can retry or fail over.
+		verdict, rest := peekStreamMode(ctx, resp.Body, c.peekIdle(req.Buffered))
 		switch verdict {
 		case peekClean:
 			resp.Body = rest

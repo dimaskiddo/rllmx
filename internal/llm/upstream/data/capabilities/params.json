@@ -1,6 +1,13 @@
 {
   "rules": [
     {
+      "provider": "opencode-go",
+      "pattern": "muse-ember-1.1-free",
+      "drop": [
+        "stop"
+      ]
+    },
+    {
       "pattern": "claude-opus-*",
       "drop": [
         "temperature"

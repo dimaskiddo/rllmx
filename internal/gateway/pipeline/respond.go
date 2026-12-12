@@ -66,6 +66,25 @@ func (c *call) timers() stream.Timers {
 	return t
 }
 
+// collectTimers are the waits for a stream that is read into one JSON answer.
+// A Responses stream is held to the shorter idle, so a client that asked for no
+// stream hears of a stalled upstream, and a combo moves on, sooner than the
+// shared stall bound allows.
+func (c *call) collectTimers() stream.Timers {
+	t := c.timers()
+	idle := c.p.d.ResponsesIdle
+	if idle <= 0 || c.dest.format != translate.FormatResponses {
+		return t
+	}
+	if t.FirstChunk <= 0 || idle < t.FirstChunk {
+		t.FirstChunk = idle
+	}
+	if t.Stall <= 0 || idle < t.Stall {
+		t.Stall = idle
+	}
+	return t
+}
+
 // framesWire is what a binary-framed answer carries. The executor knows, not
 // the format: a Kiro request and a Claude request to another provider both go
 // out in "claude", and only one of them frames its answer.
@@ -167,7 +186,7 @@ func (c *call) buffered(ctx context.Context, resp executor.Response) (Output, *a
 }
 
 func (c *call) collect(ctx context.Context, resp executor.Response, src stream.Source) (Output, *accountFail) {
-	got, err := stream.Collect(ctx, resp.Body, src, c.dest.format, c.tctx, c.timers(), len(c.body))
+	got, err := stream.Collect(ctx, resp.Body, src, c.dest.format, c.tctx, c.collectTimers(), len(c.body))
 	if err != nil {
 		if ctx.Err() != nil {
 			return c.readFailed(ctx)

@@ -5,6 +5,8 @@
 package oauth
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -190,7 +192,7 @@ func (f Flow) URLWith(redirect, state, challenge, nonce, verifier string) string
 			pairs = append(pairs, [2]string{"code_challenge", challenge}, [2]string{"code_challenge_method", oidc.Method})
 		}
 	}
-	fill := strings.NewReplacer(upstream.RedirectToken, redirect, upstream.StateToken, state, upstream.NonceToken, nonce)
+	fill := strings.NewReplacer(upstream.RedirectToken, redirect, upstream.StateToken, state, upstream.NonceToken, nonce, upstream.ChallengeNonceToken, ChallengeNonce(challenge))
 	for _, p := range f.Params {
 		pairs = append(pairs, [2]string{p.Name, fill.Replace(p.Value)})
 	}
@@ -210,6 +212,13 @@ func (f Flow) URLWith(redirect, state, challenge, nonce, verifier string) string
 		b.WriteString(strings.ReplaceAll(url.QueryEscape(p[1]), "+", "%20"))
 	}
 	return b.String()
+}
+
+// ChallengeNonce is the OIDC nonce a login ties to its PKCE challenge: the
+// exchange makes it again from the verifier, so the session keeps nothing more.
+func ChallengeNonce(challenge string) string {
+	sum := sha256.Sum256([]byte("nonce:" + challenge))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // URL is the address the browser is sent to, for a login that keeps nothing of

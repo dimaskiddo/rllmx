@@ -443,23 +443,39 @@ func TestARefusalBeforeOutputRotatesToAnotherAccountWhenThereIsOne(t *testing.T)
 	}
 }
 
-func TestOneAccountReleasesTheFirstFrameAtOnce(t *testing.T) {
-	// Sixteen handshake frames with no output: the eager path must not wait for
-	// the bound, so a response arrives as soon as the first frame does.
-	var hs strings.Builder
-	for range 4 {
-		hs.WriteString("event: response.in_progress\ndata: {\"type\":\"response.in_progress\"}\n\n")
-	}
-	hs.WriteString("event: response.output_text.delta\ndata: {\"delta\":\"hi\"}\n\n")
-	up := tests.NewUpstream(t, sse(hs.String()))
+const codexHandshake = "event: response.created\ndata: {\"type\":\"response.created\"}\n\n" +
+	"event: response.in_progress\ndata: {\"type\":\"response.in_progress\"}\n\n" +
+	"event: response.metadata\ndata: {\"type\":\"response.metadata\",\"metadata\":{}}\n\n"
+
+func TestOneAccountRetriesAnOverloadThatFollowsTheHandshake(t *testing.T) {
+	up := tests.NewUpstream(t, sse(codexHandshake+busyBody), sse(okStream))
 	var w []time.Duration
 	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", func(r *executor.Request) { r.MoreAccounts = false })
 	if err != nil || resp.Status != http.StatusOK {
 		t.Fatalf("%d %v", resp.Status, err)
 	}
 	got, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(got), "response.output_text.delta") {
-		t.Fatalf("the stream lost its output: %q", got)
+	if !strings.Contains(string(got), "response.output_text.delta") || len(up.Calls()) != 2 {
+		t.Fatalf("%d calls, body %q", len(up.Calls()), got)
+	}
+}
+
+func TestOneAccountAnswers503WhenEveryAttemptIsOverloaded(t *testing.T) {
+	bad := sse(codexHandshake + busyBody)
+	up := tests.NewUpstream(t, bad, bad, bad, bad, bad, bad)
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", func(r *executor.Request) { r.MoreAccounts = false })
+	if err != nil || resp.Status != http.StatusServiceUnavailable || len(up.Calls()) < 2 {
+		t.Fatalf("%d %v after %d calls; an overload inside a 200 reached the client", resp.Status, err, len(up.Calls()))
+	}
+}
+
+func TestAnOverloadAfterTheMetadataFrameRotatesToAnotherAccount(t *testing.T) {
+	up := tests.NewUpstream(t, sse(codexHandshake+busyBody))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/backend/responses", func(r *executor.Request) { r.MoreAccounts = true })
+	if err != nil || resp.Status != http.StatusServiceUnavailable || len(up.Calls()) != 1 {
+		t.Fatalf("%d %v after %d calls", resp.Status, err, len(up.Calls()))
 	}
 }
 
@@ -479,5 +495,40 @@ func TestTheBootstrapWindowIsBounded(t *testing.T) {
 	got, _ := io.ReadAll(resp.Body)
 	if n := strings.Count(string(got), "event: response.in_progress"); n != maxBootstrapFrames+4 {
 		t.Fatalf("the committed stream kept %d of %d frames", n, maxBootstrapFrames+4)
+	}
+}
+
+func TestAJSONClientsPeekIsHeldToTheShorterIdle(t *testing.T) {
+	for name, tc := range map[string]struct {
+		peek, json time.Duration
+		buffered   bool
+		want       time.Duration
+	}{
+		"a buffered call takes the shorter bound": {6 * time.Minute, 2 * time.Minute, true, 2 * time.Minute},
+		"a streamed call keeps the peek bound":    {6 * time.Minute, 2 * time.Minute, false, 6 * time.Minute},
+		"an unset JSON bound changes nothing":     {6 * time.Minute, 0, true, 6 * time.Minute},
+		"a peek with no bound takes the JSON one": {0, 2 * time.Minute, true, 2 * time.Minute},
+		"a shorter peek bound stays":              {time.Minute, 2 * time.Minute, true, time.Minute},
+	} {
+		c := &Codex{PeekIdle: tc.peek, JSONIdle: tc.json}
+		if got := c.peekIdle(tc.buffered); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestAQuietCodexStartIsReleasedAtTheJSONIdleForABufferedCall(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{ContentType: "text/event-stream", Chunks: []string{codexHandshake}, ThenSilent: true})
+	var w []time.Duration
+	c := codexExec(t, time.Minute, &w)
+	c.JSONIdle = 100 * time.Millisecond
+	start := time.Now()
+	resp, err := runCodex(t, c, up.URL+"/backend/responses", func(r *executor.Request) { r.Buffered = true })
+	if err != nil || resp.Status != http.StatusOK {
+		t.Fatalf("%d %v", resp.Status, err)
+	}
+	_ = resp.Body.Close()
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("took %v: the minute-long peek bound ran", took)
 	}
 }

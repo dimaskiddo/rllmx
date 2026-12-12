@@ -176,11 +176,7 @@ func (c *TokenClient) Post(ctx context.Context, target, encoding string, fields,
 		body, _ = codec.Marshal(fields)
 		contentType = "application/json"
 	} else {
-		form := url.Values{}
-		for k, v := range fields {
-			form.Set(k, v)
-		}
-		body, contentType = []byte(form.Encode()), "application/x-www-form-urlencoded"
+		body, contentType = formBody(fields), "application/x-www-form-urlencoded"
 	}
 	return c.do(ctx, http.MethodPost, target, contentType, body, headers)
 }
@@ -223,6 +219,25 @@ func (c *TokenClient) Send(ctx context.Context, method, target string, body []by
 }
 
 func (c *TokenClient) do(ctx context.Context, method, target, contentType string, body []byte, headers map[string]string) (int, []byte, error) {
+	status, _, raw, err := c.doFull(ctx, method, target, contentType, body, headers)
+	return status, raw, err
+}
+
+// PostFormWithHeaders is Post for a form that also needs the answer's headers,
+// as a token endpoint that hands back a nonce or its own clock does.
+func (c *TokenClient) PostFormWithHeaders(ctx context.Context, target string, fields, headers map[string]string) (int, http.Header, []byte, error) {
+	return c.doFull(ctx, http.MethodPost, target, "application/x-www-form-urlencoded", formBody(fields), headers)
+}
+
+func formBody(fields map[string]string) []byte {
+	form := url.Values{}
+	for k, v := range fields {
+		form.Set(k, v)
+	}
+	return []byte(form.Encode())
+}
+
+func (c *TokenClient) doFull(ctx context.Context, method, target, contentType string, body []byte, headers map[string]string) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
 	defer cancel()
 	var rd io.Reader
@@ -231,7 +246,7 @@ func (c *TokenClient) do(ctx context.Context, method, target, contentType string
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {
-		return 0, nil, &Error{ClassTransport}
+		return 0, nil, nil, &Error{ClassTransport}
 	}
 	req.Header.Set("Accept", "application/json")
 	for k, v := range headers {
@@ -242,17 +257,17 @@ func (c *TokenClient) do(ctx context.Context, method, target, contentType string
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return 0, nil, &Error{ClassTransport}
+		return 0, nil, nil, &Error{ClassTransport}
 	}
 	defer resp.Body.Close()
 	raw, err := file.ReadCapped(resp.Body, maxTokenBody)
 	if errors.Is(err, file.ErrTooLarge) {
-		return 0, nil, &Error{ClassMalformed}
+		return 0, nil, nil, &Error{ClassMalformed}
 	}
 	if err != nil {
-		return 0, nil, &Error{ClassTransport}
+		return 0, nil, nil, &Error{ClassTransport}
 	}
-	return resp.StatusCode, raw, nil
+	return resp.StatusCode, resp.Header, raw, nil
 }
 
 // PostJSON sends a JSON body that holds more than strings, for a hook's call.

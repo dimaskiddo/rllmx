@@ -65,6 +65,9 @@ const (
 	ExecutorAntigravity   = "antigravity"
 	ExecutorVertex        = "vertex"
 	ExecutorVertexPartner = "vertex-partner"
+	// ExecutorGoogleAIPlan is the Gemini Interactions API a Google AI Ultra plan's
+	// per-user quota is spent on.
+	ExecutorGoogleAIPlan = "google-ai-plan"
 	// The AWS executors: Bedrock with an Anthropic body or with a Chat
 	// Completions body, and CodeWhisperer's own conversation body.
 	ExecutorBedrock    = "bedrock"
@@ -108,7 +111,7 @@ var (
 	executors  = map[string]bool{
 		ExecutorDefault: true, ExecutorAzure: true, ExecutorCodex: true, ExecutorGrokCLI: true, ExecutorGitHub: true,
 		ExecutorCodeBuddyCN: true, ExecutorCodeBuddyIntl: true, ExecutorMinimaxCode: true,
-		ExecutorGeminiCLI: true, ExecutorAntigravity: true, ExecutorVertex: true, ExecutorVertexPartner: true,
+		ExecutorGeminiCLI: true, ExecutorAntigravity: true, ExecutorVertex: true, ExecutorVertexPartner: true, ExecutorGoogleAIPlan: true,
 		ExecutorBedrock: true, ExecutorBedrockXAI: true, ExecutorKiro: true,
 		ExecutorOllamaLocal: true, ExecutorXiaomiTokenPlan: true, ExecutorXiaomiMimo: true, ExecutorCommandCode: true,
 		ExecutorOpenCode: true, ExecutorOpenCodeGo: true, ExecutorOpenCodeZen: true, ExecutorZed: true, ExecutorFreebuff: true, ExecutorQoder: true,

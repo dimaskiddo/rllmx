@@ -24,6 +24,10 @@
   },
   "models": [
     {
+      "id": "MiniMax-M4",
+      "name": "MiniMax M4"
+    },
+    {
       "id": "MiniMax-M3",
       "name": "MiniMax M3"
     },

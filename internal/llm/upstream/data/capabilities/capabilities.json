@@ -432,6 +432,82 @@
         "thinkingCanDisable": true
       }
     },
+    "google-ai-plan": {
+      "gemini-4-hydrogen": {
+        "tools": true,
+        "vision": true,
+        "pdf": true,
+        "audioInput": true,
+        "videoInput": true,
+        "search": true,
+        "reasoning": true,
+        "thinkingFormat": "gemini-level",
+        "thinkingCanDisable": false,
+        "contextWindow": 1048576,
+        "maxOutput": 65536
+      },
+      "gemini-4-neon": {
+        "tools": true,
+        "vision": true,
+        "pdf": true,
+        "audioInput": true,
+        "videoInput": true,
+        "search": true,
+        "reasoning": true,
+        "thinkingFormat": "gemini-level",
+        "thinkingCanDisable": false,
+        "contextWindow": 1048576,
+        "maxOutput": 65536
+      },
+      "gemini-4-carbon": {
+        "tools": true,
+        "vision": true,
+        "pdf": true,
+        "audioInput": true,
+        "videoInput": true,
+        "search": true,
+        "reasoning": true,
+        "thinkingFormat": "gemini-level",
+        "thinkingCanDisable": false,
+        "contextWindow": 1048576,
+        "maxOutput": 65536
+      },
+      "gemini-flash-lite-latest": {
+        "tools": true,
+        "vision": true,
+        "pdf": true,
+        "audioInput": true,
+        "videoInput": true,
+        "search": true,
+        "reasoning": true,
+        "thinkingFormat": "gemini-level",
+        "thinkingCanDisable": false,
+        "contextWindow": 1048576,
+        "maxOutput": 65536
+      }
+    },
+    "minimax": {
+      "MiniMax-M4": {
+        "tools": true,
+        "vision": true,
+        "reasoning": true,
+        "thinkingFormat": "claude-adaptive",
+        "thinkingCanDisable": false,
+        "contextWindow": 1000000,
+        "maxOutput": 262144
+      }
+    },
+    "minimax-cn": {
+      "MiniMax-M4": {
+        "tools": true,
+        "vision": true,
+        "reasoning": true,
+        "thinkingFormat": "claude-adaptive",
+        "thinkingCanDisable": false,
+        "contextWindow": 1000000,
+        "maxOutput": 262144
+      }
+    },
     "minimax-code": {
       "MiniMax-M3.1-Flash-Preview": {
         "vision": true,

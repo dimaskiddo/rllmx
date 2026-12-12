@@ -461,11 +461,26 @@ func googleReset(raw []byte, antigravity bool, now time.Time) (time.Time, bool) 
 		if !antigravity && d.Get("@type").String() != "type.googleapis.com/google.rpc.RetryInfo" {
 			continue
 		}
-		if sec, err := strconv.ParseFloat(strings.TrimSuffix(delay, "s"), 64); err == nil && sec > 0 && sec < 86400*7 {
-			return now.Add(time.Duration(sec * float64(time.Second))), true
+		if wait, ok := delayWithin(delay, maxCloudDelay); ok {
+			return now.Add(wait), true
 		}
 	}
 	return time.Time{}, false
+}
+
+// maxCloudDelay is the longest retry delay a Cloud Code refusal may name before
+// it is taken for garbage.
+const maxCloudDelay = 7 * 24 * time.Hour
+
+// delayWithin reads a google.rpc.Duration such as "301s" or "0.5s" and reports it
+// when it is positive and shorter than max, so a huge or negative value never
+// reaches a time.Duration conversion.
+func delayWithin(s string, max time.Duration) (time.Duration, bool) {
+	secs, err := strconv.ParseFloat(strings.TrimSuffix(s, "s"), 64)
+	if err != nil || !(secs > 0 && secs < max.Seconds()) {
+		return 0, false
+	}
+	return time.Duration(secs * float64(time.Second)), true
 }
 
 // antigravityDelay says how long to wait before trying again, or false when the

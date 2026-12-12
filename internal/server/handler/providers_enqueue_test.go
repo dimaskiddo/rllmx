@@ -104,3 +104,71 @@ func TestTheModelListUsesTheProvidersLiveCatalog(t *testing.T) {
 		t.Fatalf("the embedded fallback is empty")
 	}
 }
+
+// A key account of a provider with a descriptive list gets that list on its model
+// page, and the embedded one when the list cannot be read.
+func TestTheModelListOfAKeyAccountUsesTheProvidersDescriptiveList(t *testing.T) {
+	m := newMgmtRig(t)
+	conn, err := m.st.Store.Connections().Create(context.Background(), repository.ConnInput{
+		Provider: "minimax", AuthType: "apikey", Name: "mm", Fields: map[string]string{"apiKey": `"mm-key"`},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fail := false
+	m.pc.LiveCatalog = &catalog.Guard{Lists: map[string]catalog.Listed{
+		"minimax": func(context.Context, repository.Connection) ([]string, bool, error) {
+			if fail {
+				return nil, false, catalog.ErrNoCatalog
+			}
+			return []string{"MiniMax-M4", "MiniMax-Next"}, false, nil
+		},
+	}}
+	has := func(raw map[string]any, id string) bool {
+		for _, item := range raw["models"].([]any) {
+			if row, _ := item.(map[string]any); row["id"] == id {
+				return true
+			}
+		}
+		return false
+	}
+	code, out, raw := m.call("GET", "/api/providers/"+conn.ID+"/models", "", true)
+	if code != 200 || !has(out, "MiniMax-Next") {
+		t.Fatalf("%d the live id is missing: %s", code, raw)
+	}
+	fail = true
+	code, out, raw = m.call("GET", "/api/providers/"+conn.ID+"/models", "", true)
+	if code != 200 || has(out, "MiniMax-Next") || !has(out, "MiniMax-M4") {
+		t.Fatalf("%d the embedded list was not the fallback: %s", code, raw)
+	}
+}
+
+// The model page and the /v1/models list agree: a live list adds ids to the
+// embedded ones and never takes an embedded id away.
+func TestTheModelListOfADescriptiveListProviderKeepsItsEmbeddedRows(t *testing.T) {
+	m := newMgmtRig(t)
+	conn, err := m.st.Store.Connections().Create(context.Background(), repository.ConnInput{
+		Provider: "minimax", AuthType: "apikey", Name: "mm", Fields: map[string]string{"apiKey": `"mm-key"`},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.pc.LiveCatalog = &catalog.Guard{Lists: map[string]catalog.Listed{
+		"minimax": func(context.Context, repository.Connection) ([]string, bool, error) {
+			return []string{"MiniMax-Next", "MiniMax-Next"}, false, nil
+		},
+	}}
+	code, out, raw := m.call("GET", "/api/providers/"+conn.ID+"/models", "", true)
+	if code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	seen := map[string]int{}
+	for _, item := range out["models"].([]any) {
+		row, _ := item.(map[string]any)
+		id, _ := row["id"].(string)
+		seen[id]++
+	}
+	if seen["MiniMax-Next"] != 1 || seen["MiniMax-M4"] != 1 {
+		t.Fatalf("the live id must join the embedded ones, once each: %s", raw)
+	}
+}

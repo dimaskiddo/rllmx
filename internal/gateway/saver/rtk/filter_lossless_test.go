@@ -234,7 +234,7 @@ func TestPytestKeepsTheFailuresVerbatimAndStripsColour(t *testing.T) {
 	if f == nil || f.name != "pytest" {
 		t.Fatalf("detected %v", f)
 	}
-	want := "=== FAILURES ===\n___ test_x ___\n\n    def test_x():\n>       assert 1 == 2\nE       assert 1 == 2\n\n=== short test summary info ===\nFAILED tests/a.py::test_x\n=== 1 failed, 2 passed in 0.1s ==="
+	want := "=== test session starts ===\ncollected 3 items\n\ntests/a.py .F.   [100%]\n\n=== FAILURES ===\n___ test_x ___\n\n    def test_x():\n>       assert 1 == 2\nE       assert 1 == 2\n\n=== short test summary info ===\nFAILED tests/a.py::test_x\n=== 1 failed, 2 passed in 0.1s ===\n"
 	if got := pytestOutput(in); got != want {
 		t.Fatalf("got:\n%s", got)
 	}
@@ -529,5 +529,72 @@ func BenchmarkNormalizeCleanText(b *testing.B) {
 		if got := normalize(text); len(got) != len(text) {
 			b.Fatal("a clean text was changed")
 		}
+	}
+}
+
+func TestFindAndASearchListNameEveryPathWithNoCap(t *testing.T) {
+	var find, search strings.Builder
+	var all []string
+	search.WriteString("Result of search in 'src' (total 360 files):\n")
+	for d := range 30 {
+		for n := range 12 {
+			p := fmt.Sprintf("internal/service/package%02d/file%02d.go", d, n)
+			all = append(all, p)
+			find.WriteString(p + "\n")
+			search.WriteString("- " + p + "\n")
+		}
+	}
+	for name, out := range map[string]string{"find": findOutput(find.String()), "search": searchList(search.String())} {
+		if strings.Contains(out, "more dirs") {
+			t.Errorf("%s capped the directories:\n%.200s", name, out)
+		}
+		for _, p := range all {
+			dir, base := splitPath(p)
+			if !strings.Contains(out, dir+"/") || !strings.Contains(out, base) {
+				t.Fatalf("%s lost %s", name, p)
+			}
+		}
+		if got := strings.Count(out, "file11.go"); got != 30 {
+			t.Errorf("%s lists the last name of each directory %d times, want 30", name, got)
+		}
+	}
+}
+
+func TestAnLSBlockWithALineItCannotParseComesBackWhole(t *testing.T) {
+	good := "drwxr-xr-x 2 me me 4096 Jan  1 12:00 src\n-rw-r--r-- 1 me me  123 Jan  1 12:00 a.go\n-rw-r--r-- 1 me me  456 Jan  1 12:00 b.go\n"
+	for name, in := range map[string]string{
+		"error row":     "ls: cannot access 'gone': No such file or directory\ntotal 8\n" + good,
+		"second header": "total 8\n" + good + "\nsub:\ntotal 4\n" + good,
+	} {
+		if got := lsOutput(in); got != in {
+			t.Errorf("%s: a line the filter cannot read was dropped:\n%s", name, got)
+		}
+	}
+	if got := lsOutput("total 8\n" + good); !strings.Contains(got, "Summary: 2 files, 1 dirs") {
+		t.Fatalf("a plain listing is no longer compacted: %q", got)
+	}
+}
+
+func TestATreeEntryThatLooksLikeASummaryIsKept(t *testing.T) {
+	in := ".\n├── directory_file.go\n├── files_in_directory\n└── b\n\n1 directory, 2 files\n"
+	got := treeOutput(in)
+	if !strings.Contains(got, "directory_file.go") || !strings.Contains(got, "files_in_directory") {
+		t.Fatalf("a real entry was dropped: %q", got)
+	}
+	if strings.Contains(got, "1 directory, 2 files") {
+		t.Fatalf("the summary stayed: %q", got)
+	}
+	if got := treeOutput(".\n└── a\n\n3 directories\n"); strings.Contains(got, "directories") {
+		t.Fatalf("a directories-only summary stayed: %q", got)
+	}
+}
+
+func TestACarriageReturnTailKeepsTheLastNonEmptyFrame(t *testing.T) {
+	in := strings.Repeat("filler row of ordinary output\n", 20) +
+		"Downloading 10%\rDownloading 90%\r\r\n" +
+		"Building 1\rBuilding 2\r \r\n"
+	out := normalize(in)
+	if !strings.Contains(out, "\nDownloading 90%\n") || !strings.Contains(out, "\nBuilding 2\n") {
+		t.Fatalf("a trailing carriage return blanked the frame: %q", out[len(out)-60:])
 	}
 }

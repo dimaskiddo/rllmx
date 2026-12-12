@@ -26,6 +26,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/gateway/health"
 	"github.com/dimaskiddo/rllmx/internal/gateway/metrics"
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
+	"github.com/dimaskiddo/rllmx/internal/llm/catalog"
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/freebuff"
@@ -152,6 +153,10 @@ type HTTP struct {
 	// it and the dashboard writes it, so a change made there is seen by the next
 	// request.
 	Skills *skill.Registry
+
+	// guard is the live-catalog guard CatalogGuard builds on first use.
+	guardOnce sync.Once
+	guard     *catalog.Guard
 }
 
 // ResetCombo forgets a combo's rotation and sticky choice, for a combo whose

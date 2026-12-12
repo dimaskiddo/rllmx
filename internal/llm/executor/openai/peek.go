@@ -49,10 +49,8 @@ const maxBootstrapFrames = 16
 
 // peekStreamMode reads the start of a stream answer. A busy or full verdict
 // means the body is closed and nothing is to be replayed; a clean one returns a
-// body that yields every byte again. Eager mode commits at the first frame that
-// carries anything at all: with no other account to fail over to, holding the
-// stream buys nothing and only delays the client.
-func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration, eager bool) (peekVerdict, io.ReadCloser) {
+// body that yields every byte again.
+func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration) (peekVerdict, io.ReadCloser) {
 	var scan peekScan
 	verdict := peekClean
 	done, frames := 0, 0
@@ -71,7 +69,7 @@ func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration,
 		// A held handshake frame ends at each boundary: LF or CRLF.
 		if n := frameEnds(seen, prev); n > 0 {
 			frames += n
-			if eager || frames >= maxBootstrapFrames {
+			if frames >= maxBootstrapFrames {
 				return 0, false, true
 			}
 		}

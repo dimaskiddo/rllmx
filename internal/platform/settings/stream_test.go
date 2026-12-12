@@ -61,3 +61,18 @@ func TestLoadStreamWarnsAndKeepsTheDefaults(t *testing.T) {
 		t.Fatalf("defaults = %+v", s)
 	}
 }
+
+func TestTheResponsesJSONIdleIsTighterThanTheStallAndKeepsItsRange(t *testing.T) {
+	s, err := LoadStream(testEnv(map[string]any{}))
+	if err != nil || s.ResponsesJSONIdle != 120*time.Second || len(s.Warnings) != 0 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	s, _ = LoadStream(testEnv(map[string]any{"stream.responses_json_idle": "30s"}))
+	if s.ResponsesJSONIdle != 30*time.Second {
+		t.Fatalf("a valid value was not read: %v", s.ResponsesJSONIdle)
+	}
+	s, _ = LoadStream(testEnv(map[string]any{"stream.responses_json_idle": "1s"}))
+	if s.ResponsesJSONIdle != 120*time.Second || len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "STREAM_RESPONSES_JSON_IDLE") {
+		t.Fatalf("%v %v", s.ResponsesJSONIdle, s.Warnings)
+	}
+}

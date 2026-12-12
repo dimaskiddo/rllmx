@@ -15,9 +15,9 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 5 | Account Selection, Error Rules & Backoff | 10 | [05-…](design/05-Account-Selection-and-Backoff.md) |
 | 6 | OAuth & Token Refresh | 34 | [06-…](design/06-OAuth-and-Token-Refresh.md) |
 | 7 | Format Translation | 44 | [07-…](design/07-Format-Translation.md) |
-| 8 | Executors | 62 | [08-…](design/08-Executors.md) |
-| 9 | Streaming | 12 | [09-…](design/09-Streaming.md) |
-| 10 | Token Savers | 11 | [10-…](design/10-Token-Savers.md) |
+| 8 | Executors | 63 | [08-…](design/08-Executors.md) |
+| 9 | Streaming | 13 | [09-…](design/09-Streaming.md) |
+| 10 | Token Savers | 13 | [10-…](design/10-Token-Savers.md) |
 | 11 | Skills, Session & Auto Plan | 38 | [11-…](design/11-Skills-Session-and-Auto-Plan.md) |
 | 12 | Health, Circuit Breaker & Probe | 13 | [12-…](design/12-Health-Circuit-Breaker-and-Probe.md) |
 | 13 | Media Endpoints | 40 | [13-…](design/13-Media-Endpoints.md) |
@@ -28,11 +28,11 @@ Each row carries a stable identifier, what we do differently and why it is bette
 | 18 | Web Dashboard | 24 | [18-…](design/18-Web-Dashboard.md) |
 | 19 | Go Interfaces | 0 | [19-…](design/19-Go-Interfaces.md) |
 | 20 | Cache | 7 | [20-…](design/20-Cache.md) |
-| 21 | API Key Limits | 5 | [21-…](design/21-API-Key-Limits.md) |
+| 21 | API Key Limits | 6 | [21-…](design/21-API-Key-Limits.md) |
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
 | 25 | Outbound Guardrails | 1 | [25-…](design/25-Outbound-Guardrails.md) |
-| **Total** | | **488** | |
+| **Total** | | **493** | |
 
 ## Kinds
 

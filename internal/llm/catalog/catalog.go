@@ -45,6 +45,9 @@ type Fetcher func(ctx context.Context, conn repository.Connection) ([]string, er
 type Guard struct {
 	Cache    *cache.Cache
 	Fetchers map[string]Fetcher
+	// Lists describe the models of a provider that serves any id: they are shown,
+	// and never decide what a request may name.
+	Lists map[string]Listed
 	// Now is the clock; nil uses time.Now.
 	Now func() time.Time
 }
@@ -58,7 +61,7 @@ func (g *Guard) Live(ctx context.Context, provider string, conn repository.Conne
 	}
 	fetch, ok := g.Fetchers[provider]
 	if !ok {
-		return nil, false
+		return g.listedLive(ctx, provider, conn)
 	}
 	ids, err := g.list(ctx, provider, conn, fetch)
 	if err != nil || len(ids) == 0 {
