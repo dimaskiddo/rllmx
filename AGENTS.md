@@ -1,8 +1,8 @@
-# Router-LLM - Agent Instructions
+# RLLMx - Agent Instructions
 
 Instructions for AI coding agents working in this repository. Humans: start at [`README.md`](README.md) and [`ROADMAP.md`](ROADMAP.md).
 
-Router-LLM (RLLM, binary `rllmx`): LLM gateway in Go. A single endpoint speaks the OpenAI, Anthropic, Gemini, Responses and Ollama client APIs and routes to many upstream providers. Go rewrite of 9router; opens an existing 9router database as a drop-in replacement. Open source (MIT).
+RLLMx (binary `rllmx`): LLM gateway in Go. A single endpoint speaks the OpenAI, Anthropic, Gemini, Responses and Ollama client APIs and routes to many upstream providers. Go rewrite of 9router; opens an existing 9router database as a drop-in replacement. Open source (MIT).
 
 **Scope:** LLM request router. Reject MITM interception, tunnels, relay deployers, process managers, auto-installers, cloud sync, licensing, and anything that shells out beyond the git allowlist.
 
@@ -151,7 +151,7 @@ Full wording and reasons for the Go rules: `docs/ARCHITECTURE.md`, Go Convention
 | `docs/ARCHITECTURE.md` | Module map, design decisions, approved modules, Go conventions, terminal commands |
 | `docs/PARITY.md`, `docs/DIVERGENCES.md` | Pinned references and status vocabulary; divergence index |
 | `docs/WORKFLOWS.md` | Pipeline, startup order and operator procedures |
-| `docs/MIGRATING.md` | Moving from 9Router to Router-LLM and back, step by step |
+| `docs/MIGRATING.md` | Moving from 9Router to RLLMx and back, step by step |
 | `docs/ENVIRONMENT.md` | The same variables as an operator reference, in `.env.example` order |
 | `docs/METRICS.md` | The `GET /metrics` export: how to connect Prometheus and Grafana, every family, the query cookbook |
 | `Makefile`, `Dockerfile`, `.goreleaser.yml` | Build, container, release |

@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/images/01-Logo-Optimized.jpeg" alt="Router-LLM logo" width="200"></p>
+<p align="center"><img src="docs/images/01-Logo-Optimized.jpeg" alt="RLLMx logo" width="200"></p>
 
-# 🔀 Router-LLM - Single Endpoint for Every Model
+# 🔀 RLLMx - Single Endpoint for Every Model
 
-**Router-LLM** (short name **RLLM**, binary `rllmx`) is an LLM gateway in Go. One base URL routes each request to a configured provider, in the OpenAI, Anthropic, Gemini, Responses and Ollama shapes.
+**RLLMx** (binary `rllmx`) is an LLM gateway in Go. One base URL routes each request to a configured provider, in the OpenAI, Anthropic, Gemini, Responses and Ollama shapes.
 
 It is a Go rewrite of [9Router](https://github.com/decolua/9router) and its fork [9Router-Extended](https://github.com/thunderkex/9router-extended), written independently. It opens an existing 9router database as a drop-in replacement, and ships as one static binary with an embedded dashboard under the MIT License. The reference versions are pinned in [docs/PARITY.md](docs/PARITY.md).
 
@@ -10,7 +10,7 @@ It is a Go rewrite of [9Router](https://github.com/decolua/9router) and its fork
 
 ---
 
-## ✨ Why Router-LLM?
+## ✨ Why RLLMx?
 
 *   **🔌 Single Endpoint:** chat, messages, responses, Gemini, Ollama, embeddings, images, audio, video and search on one port.
 *   **🔁 Format Translation:** any client format to any provider, streaming included.
@@ -47,7 +47,7 @@ graph TD
     Client["Claude Code / Codex / OpenAI SDK / curl"] --> API["HTTP API :20128"]
     Browser["Dashboard"] --> API
 
-    subgraph "Router-LLM"
+    subgraph "RLLMx"
         API --> Auth["API key / session"]
         Auth --> Guard["Guardrails,<br/>tool-loop check"]
         Guard --> Cache["Response cache<br/>exact + semantic"]
@@ -80,7 +80,7 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the module map and desi
 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Pipeline, startup order and operator procedures |
 | [docs/DIVERGENCES.md](docs/DIVERGENCES.md) | Every deliberate difference from the reference |
 | [docs/PARITY.md](docs/PARITY.md) | The reference version and the status vocabulary |
-| [docs/MIGRATING.md](docs/MIGRATING.md) | Moving from 9Router to Router-LLM and back |
+| [docs/MIGRATING.md](docs/MIGRATING.md) | Moving from 9Router to RLLMx and back |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Every environment variable |
 | [docs/METRICS.md](docs/METRICS.md) | The `/metrics` export for Prometheus and Grafana |
 | [docs/TRACING.md](docs/TRACING.md) | Optional OpenTelemetry tracing |
@@ -294,7 +294,7 @@ Open an issue before a large pull request; small fixes are welcome directly. [`A
 
 ## 🧩 Compatibility
 
-Router-LLM opens an existing 9router database (schema version 2 and later) as a drop-in replacement, and unmodified rows stay byte-identical. Client APIs: OpenAI, Anthropic, Gemini, OpenAI Responses and Ollama. Linux, macOS and Windows on amd64 and arm64.
+RLLMx opens an existing 9router database (schema version 2 and later) as a drop-in replacement, and unmodified rows stay byte-identical. Client APIs: OpenAI, Anthropic, Gemini, OpenAI Responses and Ollama. Linux, macOS and Windows on amd64 and arm64.
 
 ---
 
@@ -303,4 +303,4 @@ Router-LLM opens an existing 9router database (schema version 2 and later) as a 
 **MIT License**. See [LICENSE](LICENSE).
 
 ---
-**Router-LLM**: *Single endpoint for every model.* 🔀
+**RLLMx**: *Single endpoint for every model.* 🔀

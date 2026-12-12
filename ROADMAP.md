@@ -1,8 +1,8 @@
-# Router-LLM - Roadmap
+# RLLMx - Roadmap
 
-What Router-LLM does today and what is planned. Design detail lives in [`docs/design/`](docs/design/).
+What RLLMx does today and what is planned. Design detail is in [`docs/design/`](docs/design/).
 
-Status: **built** (implemented and tested), **partial** (some behavior missing), **planned** (not started). These summarise each design document's `Status` line; [`docs/PARITY.md`](docs/PARITY.md) defines the vocabulary.
+Status: **built** (implemented and tested), **partial** (some behavior missing), **planned** (not started). Each row summarises a design document's `Status` line; [`docs/PARITY.md`](docs/PARITY.md) defines the vocabulary.
 
 ## Server and access
 
@@ -18,7 +18,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Stalled tool-loop detection: nudges by default, `off` or `block` | built |
 | Health checks, a per-model circuit breaker and model probes | built |
 | Post-quantum TLS: hybrid `X25519MLKEM768` wherever a peer supports it | built |
-| Browser handshake for web-session providers, and Claude Code's own for Claude's login (live Anthropic check still owed) | built |
+| Browser handshake for web-session providers, and Claude Code's own for Claude's login (live Anthropic check owed) | built |
 | Release builds for `GOAMD64=v1` with a profile-guided optimization profile | built |
 | Redis over TLS, with a private CA and client certificates | built |
 | Post-quantum release signing (ML-DSA), which needs an approved module | planned |
@@ -30,7 +30,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | SQLite and PostgreSQL storage, migration and credential sealing | built |
 | Import from an existing 9router database (config and usage history) | built |
 | Usage rows, pricing and cost, with stats, charts, history and logs | built |
-| Prometheus `GET /metrics` with a Grafana guide and starter dashboard | built |
+| Prometheus `GET /metrics`, with a Grafana dashboard and a Datadog setup and dashboard (`docs/metrics/`) | built |
 | OpenTelemetry tracing over OTLP/HTTP, off by default, never a key or body | built |
 
 ## Requests
@@ -42,10 +42,10 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Account selection (fill-first, round-robin, least-busy), per-model locks, cooldown and backoff | built |
 | Format translation and streaming, with strict mode refusing what a destination cannot carry | built |
 | Executors for the shipped providers | built |
-| Combos: fallback, round-robin, smart and fusion, with first-token timeouts and nested combos | built |
+| Combos: fallback, round-robin, smart and fusion, with first-token timeouts and nesting | built |
 | Vision and audio adapter for a model that cannot read the turn | built |
 | Response cache, exact or similar, with per-route rules | built |
-| Token savers: tool-output compaction (git, package managers, builds, test runners, compilers, containers, infrastructure runs), prompt styles, Headroom sidecar, watermark remover | built |
+| Token savers: tool-output compaction (git, package managers, builds, test runners, compilers, containers, infrastructure), prompt styles, Headroom sidecar, watermark remover | built |
 | Skills registry, Skills Studio and catalog sync | built |
 | Auto plan: a classifier, a planning combo and a code-combo switch | built |
 | Uptime heartbeat for a push monitor (`UPTIME_HEARTBEAT_URL`, off by default) | built |
@@ -59,7 +59,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Live model catalog per account and a models.dev catalog sync | built |
 | Quota readers with reset credits and auto-ping | built |
 | Provider and model catalog in sync with 9router 0.6.1 | built |
-| Google AI Ultra plan, OpenCode console sign-in and MiniMax live model lists (not yet tried against a live account) | built |
+| Google AI Ultra plan, OpenCode console sign-in and MiniMax live model lists (not tried against a live account) | built |
 | Model Auto-Switcher: moves a task to a second model after its request limit | built |
 
 ## Media
