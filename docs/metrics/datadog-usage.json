@@ -1,0 +1,421 @@
+{
+  "title": "RLLMx Usage",
+  "description": "Usage, spend, latency and load of an RLLMx gateway, from the OpenMetrics check (namespace rllmx, raw_metric_prefix rllmx_). See docs/METRICS.md.",
+  "layout_type": "ordered",
+  "reflow_type": "auto",
+  "template_variables": [
+    {
+      "name": "provider",
+      "prefix": "provider",
+      "default": "*",
+      "available_values": []
+    },
+    {
+      "name": "model",
+      "prefix": "model",
+      "default": "*",
+      "available_values": []
+    },
+    {
+      "name": "endpoint",
+      "prefix": "endpoint",
+      "default": "*",
+      "available_values": []
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Requests",
+        "title_size": "16",
+        "title_align": "left",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.requests.count{$provider,$model,$endpoint}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "aggregator": "sum"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Tokens",
+        "title_size": "16",
+        "title_align": "left",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.tokens.count{$provider,$model,$endpoint}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "aggregator": "sum"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Spend (USD)",
+        "title_size": "16",
+        "title_align": "left",
+        "autoscale": true,
+        "precision": 2,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.cost_usd.count{$provider,$model,$endpoint}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "aggregator": "sum"
+          }
+        ],
+        "custom_unit": "$"
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "In flight",
+        "title_size": "16",
+        "title_align": "left",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.inflight_requests{$provider,$model,$endpoint}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "aggregator": "last"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Trend",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q0",
+                "query": "sum:rllmx.tokens.count{$provider,$model,$endpoint}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "q1",
+                "query": "sum:rllmx.requests.count{$provider,$model,$endpoint}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "q2",
+                "query": "sum:rllmx.cost_usd.count{$provider,$model,$endpoint}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q0",
+                "alias": "Tokens"
+              },
+              {
+                "formula": "q1",
+                "alias": "Requests"
+              },
+              {
+                "formula": "q2",
+                "alias": "Spend (USD)"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Requests by status class",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q0",
+                "query": "sum:rllmx.requests.count{$provider,$model,$endpoint} by {code}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q0",
+                "alias": "Requests"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Average latency (s)",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "dsum",
+                "query": "sum:rllmx.request_duration_seconds.sum{$provider,$model,$endpoint}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "dcount",
+                "query": "sum:rllmx.request_duration_seconds.count{$provider,$model,$endpoint}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "fsum",
+                "query": "sum:rllmx.ttfb_seconds.sum{$provider,$model,$endpoint}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "fcount",
+                "query": "sum:rllmx.ttfb_seconds.count{$provider,$model,$endpoint}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "dsum / dcount",
+                "alias": "Request time"
+              },
+              {
+                "formula": "fsum / fcount",
+                "alias": "Time to first token"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_table",
+        "title": "By provider",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.requests.count{$provider,$model,$endpoint} by {provider}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "Requests",
+                "limit": {
+                  "count": 50,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_table",
+        "title": "By model",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.requests.count{$provider,$model,$endpoint} by {provider,model}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "Requests",
+                "limit": {
+                  "count": 50,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_table",
+        "title": "By account",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.cost_usd.count{$provider,$model,$endpoint} by {provider,model,connection_id}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "Spend (USD)",
+                "limit": {
+                  "count": 50,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_table",
+        "title": "By API key",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.cost_usd.count{$provider,$model,$endpoint} by {provider,model,api_key_id}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "Spend (USD)",
+                "limit": {
+                  "count": 50,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_table",
+        "title": "By endpoint",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:rllmx.requests.count{$provider,$model,$endpoint} by {endpoint}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "Requests",
+                "limit": {
+                  "count": 50,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "notify_list": []
+}

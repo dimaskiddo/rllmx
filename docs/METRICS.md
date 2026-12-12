@@ -74,6 +74,37 @@ A 15 to 60 second interval is enough: counters move when a request finishes.
 
 Add the Prometheus data source, then import [`grafana-usage.json`](./metrics/grafana-usage.json) (Dashboards, New, Import) and pick the data source. It rebuilds the Usage page panels from the queries below.
 
+## Connect Datadog
+
+The Datadog Agent reads `/metrics` with its OpenMetrics check. In `conf.d/openmetrics.d/conf.yaml`:
+
+```yaml
+instances:
+  - openmetrics_endpoint: https://gateway.example.com:20128/metrics
+    namespace: rllmx
+    raw_metric_prefix: rllmx_
+    headers:
+      Authorization: "Bearer <METRICS_TOKEN>"   # or username and password for HTTP Basic
+    metrics:
+      - requests
+      - tokens
+      - cost_usd
+      - cost_unknown_requests
+      - request_duration_seconds
+      - ttfb_seconds
+      - cache_lookups
+      - tool_loop_interventions
+      - guardrail_findings
+      - guardrail_refusals
+      - admission_rejections
+      - admission_queued
+      - inflight_requests
+```
+
+Datadog drops the `_total` suffix of a counter and adds `.count`, so `rllmx_requests_total` becomes `rllmx.requests.count`. A histogram gives `.sum`, `.count` and `.bucket`; a gauge keeps its name (`rllmx.inflight_requests`). Labels become tags. Import [`datadog-usage.json`](./metrics/datadog-usage.json) (Dashboards, New Dashboard, Import dashboard JSON). It has the same panels as the Grafana one, plus status class and average latency, and it filters by `provider`, `model` and `endpoint`.
+
+Datadog cannot join the two `_info` families, so the account and key tables group by `connection_id` and `api_key_id`. The `share_labels` option of the check can copy the names onto the usage series; that setup is not tested here.
+
 ## What is exported
 
 Usage counters share one dimension tuple, the one the usage rollups group by:
