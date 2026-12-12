@@ -55,6 +55,15 @@ type Guard struct {
 	auth          Authenticator
 	trustLoopback bool
 	routes        map[string]Class
+	shapes        []routeShape
+}
+
+// routeShape is a declared route with its pattern split once, so a miss is
+// matched without walking the engine's tree or splitting a pattern again.
+type routeShape struct {
+	method string
+	class  Class
+	segs   []string
 }
 
 // NewGuard builds a guard. A nil authenticator denies everything.
@@ -103,8 +112,10 @@ func (g *Guard) Handle(engine *gin.Engine, class Class, method, path string, han
 	default:
 		panic(fmt.Sprintf("http: route %s %s has an unsupported method", method, path))
 	}
+	segs := strings.Split(route, "/")
 	for _, m := range methods {
 		g.routes[m+" "+route] = class
+		g.shapes = append(g.shapes, routeShape{method: m, class: class, segs: segs})
 	}
 }
 
@@ -162,7 +173,7 @@ func (g *Guard) Protect(c *gin.Context) {
 	r := c.Request
 	class, routed := g.classOf(c)
 	if !routed {
-		class = unroutedClass(r.URL.Path)
+		class = g.unrouted(r.URL.Path)
 	}
 	local := isLocalRequest(r, g.trustLoopback)
 	who, signedIn := g.auth.SessionInfo(r)
@@ -238,12 +249,26 @@ func (g *Guard) Protect(c *gin.Context) {
 	}
 }
 
+// unrouted picks the class for a path that matched no route. A path some public
+// route owns stays public, so a wrong method on it is told apart from a missing
+// path; every other path is classed by its prefix.
+func (g *Guard) unrouted(path string) Class {
+	rs := strings.Split(path, "/")
+	for _, sh := range g.shapes {
+		if sh.class == ClassPublic && matchSegs(sh.segs, rs) {
+			return ClassPublic
+		}
+	}
+	return unroutedClass(path)
+}
+
 // Fallback answers a request no route matched. It is reached only by callers
 // the guard let through, so it may say a path exists under another method:
-// 405 with Allow, else 404. gin's own 405 is left off.
-func (g *Guard) Fallback(routes func() gin.RoutesInfo) gin.HandlerFunc {
+// 405 with Allow, else 404. gin's own 405 is left off because it sets Allow
+// before any middleware runs, so a caller the guard refuses would read it.
+func (g *Guard) Fallback() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if allowed := allowedMethods(routes(), c.Request.URL.Path); len(allowed) > 0 {
+		if allowed := g.allowedMethods(c.Request.URL.Path); len(allowed) > 0 {
 			c.Header("Allow", strings.Join(allowed, ", "))
 			deny(c, http.StatusMethodNotAllowed, "")
 			return
@@ -252,21 +277,21 @@ func (g *Guard) Fallback(routes func() gin.RoutesInfo) gin.HandlerFunc {
 	}
 }
 
-func allowedMethods(infos gin.RoutesInfo, path string) []string {
+func (g *Guard) allowedMethods(path string) []string {
+	rs := strings.Split(path, "/")
 	var out []string
-	for _, info := range infos {
-		if matchPath(info.Path, path) {
-			out = append(out, info.Method)
+	for _, sh := range g.shapes {
+		if matchSegs(sh.segs, rs) {
+			out = append(out, sh.method)
 		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
 }
 
-// matchPath reports whether a request path fits a route pattern: :name matches
-// one segment, *name matches the rest.
-func matchPath(pattern, path string) bool {
-	ps, rs := strings.Split(pattern, "/"), strings.Split(path, "/")
+// matchSegs reports whether a request path, split on "/", fits a route pattern
+// split the same way: :name matches one segment, *name matches the rest.
+func matchSegs(ps, rs []string) bool {
 	for i, seg := range ps {
 		if strings.HasPrefix(seg, "*") {
 			return i < len(rs)

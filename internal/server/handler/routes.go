@@ -80,7 +80,7 @@ func Register(router *gin.Engine, guard *server.Guard, base Base) {
 	webClient(router, guard, base)
 	webDashboard(router, guard, base)
 	webLogin(router, guard, base)
-	router.NoRoute(guard.Fallback(router.Routes))
+	router.NoRoute(guard.Fallback())
 }
 
 // webBase declares the routes every build has: health, version and setup.

@@ -142,7 +142,7 @@ func TestAccessLogSeesTheStatusAGuardDenialWrote(t *testing.T) {
 	log := &tests.Log{}
 	g := server.NewGuard(nil, true)
 	r := newRoute(t, RequestID(), AccessLog(log), Guard(g))
-	r.NoRoute(g.Fallback(r.Routes))
+	r.NoRoute(g.Fallback())
 	g.Handle(r, server.ClassProtected, "GET", "/api/log-denied", reached)
 	rec := get(r, "/api/log-denied", nil)
 	if rec.Code != 401 {

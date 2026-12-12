@@ -70,7 +70,7 @@ func newApp(t *testing.T, a Authenticator, trust bool) *app {
 	r := tests.NewEngine(t)
 	g := NewGuard(a, trust)
 	tests.Use(r, guardMiddleware{g})
-	r.NoRoute(g.Fallback(r.Routes))
+	r.NoRoute(g.Fallback())
 	return &app{guard: g, route: r, h: Rewrite(r)}
 }
 
@@ -388,6 +388,29 @@ func TestWrongMethodAnswers405WithAllowForACallerWhoIsLetIn(t *testing.T) {
 	}
 }
 
+func TestWrongMethodOnAPublicRouteAnswers405ToAnAnonymousCaller(t *testing.T) {
+	s := guardApp(t, fakeAuth{required: true}, true)
+	rec := s.call(remotePeer, "DELETE", "/api/pub", nil)
+	if rec.Code != 405 || rec.Header().Get("Allow") != "GET, HEAD" {
+		t.Fatalf("public wrong method: %d allow=%q", rec.Code, rec.Header().Get("Allow"))
+	}
+	if rec := s.call(remotePeer, "DELETE", "/api/prot", nil); rec.Code != 401 || rec.Header().Get("Allow") != "" {
+		t.Fatalf("protected wrong method: %d allow=%q", rec.Code, rec.Header().Get("Allow"))
+	}
+	if rec := s.call(remotePeer, "GET", "/api/pub/nope", nil); rec.Code != 401 {
+		t.Fatalf("an unknown path under a public route's prefix: %d", rec.Code)
+	}
+}
+
+func TestFallbackSeesARouteDeclaredAfterIt(t *testing.T) {
+	s := guardApp(t, fakeAuth{session: true, required: true}, true)
+	s.guard.Handle(s.route, ClassProtected, "PUT", "/api/late", reached)
+	rec := s.call(remotePeer, "GET", "/api/late", nil)
+	if rec.Code != 405 || rec.Header().Get("Allow") != "PUT" {
+		t.Fatalf("%d allow=%q", rec.Code, rec.Header().Get("Allow"))
+	}
+}
+
 func TestWrongMethodOnAWildcardRoute(t *testing.T) {
 	s := guardApp(t, fakeAuth{key: true}, true)
 	rec := s.call(remotePeer, "GET", "/v1beta/models/gemini:generateContent", nil)
@@ -597,7 +620,7 @@ func TestPathParametersAreClassifiedByTheirPattern(t *testing.T) {
 	}
 }
 
-func TestMatchPath(t *testing.T) {
+func TestMatchSegs(t *testing.T) {
 	cases := []struct {
 		pattern, path string
 		want          bool
@@ -616,8 +639,8 @@ func TestMatchPath(t *testing.T) {
 		{"/", "/x", false},
 	}
 	for _, c := range cases {
-		if got := matchPath(c.pattern, c.path); got != c.want {
-			t.Errorf("matchPath(%q, %q) = %v, want %v", c.pattern, c.path, got, c.want)
+		if got := matchSegs(strings.Split(c.pattern, "/"), strings.Split(c.path, "/")); got != c.want {
+			t.Errorf("matchSegs(%q, %q) = %v, want %v", c.pattern, c.path, got, c.want)
 		}
 	}
 }

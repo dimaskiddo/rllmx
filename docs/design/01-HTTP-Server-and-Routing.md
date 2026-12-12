@@ -18,7 +18,7 @@ One listener on `APP_HOST` (default `127.0.0.1`; the container sets `0.0.0.0`) a
 | Router | Gin v1.12.0 directly, pinned, built `-tags nomsgpack` (JSON goes through `internal/platform/codec`, which is `encoding/json`). One engine, built in `internal/providers/buildHTTP` in release mode, with the middleware stack installed there and every route declared through `Guard.Handle` |
 | Trusted proxies | `SERVER_TRUSTED_PROXIES`, empty meaning loopback only. `internal/server/trust.go` reads it: `ClientAddr` is the caller address for logs and the login limiter, `SecureRequest` decides HSTS and the dashboard cookie's `Secure` flag. `X-Forwarded-For` and `X-Forwarded-Proto` count only from a peer on that list. Gin's `Request.Ip` trusts any `X-Forwarded-For` and is never an access decision |
 | Server | A runner (`rllmx:http`) owns a stdlib `http.Server` whose handler wraps the gin engine with the URL rewrite: `ReadHeaderTimeout` (`HTTP_SERVER_READ_HEADER_TIMEOUT`, 10 s), `IdleTimeout` (`HTTP_SERVER_IDLE_TIMEOUT`, 120 s), headers capped at 64 KiB, **no** `ReadTimeout` or `WriteTimeout` (a stream runs for minutes), no timeout middleware (it would buffer and cut a stream). TLS when `SERVER_TLS_CERT_FILE` and `SERVER_TLS_KEY_FILE` are both set; no TLS version is enforced (TLS 1.3 negotiates the hybrid `X25519MLKEM768` group, TLS 1.2 still connects) |
-| Unmatched requests | `engine.NoRoute(guard.Fallback(engine.Routes))`: an unknown `/api` path is 401 anonymous, 404 authenticated; a known path under another method is 405 (no `Allow` anonymous); an unknown client path is a 404 in the client's format |
+| Unmatched requests | `engine.NoRoute(guard.Fallback())`: an unknown `/api` path is 401 anonymous, 404 authenticated; a known path under another method is 405 with `Allow` built from the guard's own route table, an anonymous caller seeing it only on a public path; an unknown client path is a 404 in the client's format |
 
 ### Middleware Order
 
@@ -199,7 +199,7 @@ Numbers are stable and cited from other docs.
 | Middleware structs with a `Signature` only a test read and a `Handle` method, installed through an interface. | Each is a constructor returning `gin.HandlerFunc`; a test counts the nine the stack installs. |
 | Imports in four or five blocks, in no fixed order. | Three groups (standard library, module, our own); a test fails a file that breaks the order or aliases an import that needs no alias. |
 | The framework log driver read and decoded every JSON body once per middleware and handler. | Bodies are left for their handler and the gin engine is built directly; the driver is gone. |
-| The driver's engine is private, so `HandleMethodNotAllowed` cannot be turned on. | The `Fallback` handler answers 405. |
+| gin's `HandleMethodNotAllowed` sets `Allow` before any middleware runs, so a caller the guard refuses would read it. | It stays off; `Fallback` answers 405 from the guard's route table, split once when each route is declared. |
 | The driver's `http.Server` sets no header or idle timeout. | A runner owns the server. |
 | `ctx.Response.Writer` is the driver's `*gin.BodyWriter`, which has no `Unwrap`. | `http.NewResponseController` silently sets nothing; every deadline goes through `stream.Writer`. |
 | Only `SERVER_MAX_BODY_MB` is configurable, and it describes the client API. | The `/api` body cap is a constant of 16 MiB. |
