@@ -2097,7 +2097,7 @@ func TestTheQuotaPagePagesItsAccountsAndLimits(t *testing.T) {
 // place in every card, and a block meter pushes its percent below it.
 func TestTheQuotaBarsLineUpWithTheirPercentBeside(t *testing.T) {
 	html := readWeb(t, "static/pages/quota.html")
-	for _, want := range []string{`class="table table-sm rl-quota-table"`, `<div class="rl-meter-cell">`} {
+	for _, want := range []string{`class="table table-sm rl-quota-table"`, `<div class="rl-meter-cell">`, `class="table table-sm rl-expiry-table"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("quota.html lacks %s", want)
 		}
@@ -2105,6 +2105,9 @@ func TestTheQuotaBarsLineUpWithTheirPercentBeside(t *testing.T) {
 	css := readWeb(t, "static/css/components.css")
 	if !strings.Contains(css, ".rl-quota-table {\n  table-layout: fixed;") {
 		t.Error("the quota table sizes its columns from content")
+	}
+	if !strings.Contains(css, ".rl-expiry-table td:not(:first-child),") {
+		t.Error("a count splits across two lines in the expiry dialog")
 	}
 }
 

@@ -210,6 +210,13 @@ dialog.rl-dialog .table td {
   overflow-wrap: anywhere;
 }
 
+/* A count, a date or a countdown reads on one line; only the grant's label
+   wraps, so the numbers keep their columns instead of splitting "1 / 1". */
+.rl-expiry-table td:not(:first-child),
+.rl-expiry-table th:not(:first-child) {
+  white-space: nowrap;
+}
+
 dialog.rl-dialog::backdrop {
   background: rgba(0, 0, 0, 0.5);
 }
@@ -1286,8 +1293,11 @@ h2 + .form-label {
   }
 }
 
+/* One axis only: a visible overflow on one side makes the other compute to
+   auto, which puts a scrollbar on a table that never overflows. */
 .rl-table-wrap {
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .rl-table-wrap table {
@@ -1432,7 +1442,8 @@ h2 + .form-label {
 /* "100%" is the widest reading; a fixed box keeps every bar one length. */
 .rl-meter-cell > span {
   flex: none;
-  width: 4ch;
+  width: 5ch;
+  white-space: nowrap;
   text-align: end;
 }
 

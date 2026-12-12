@@ -104,7 +104,7 @@
     <p class="rl-hint" x-show="!expiry.busy && expiry.error === '' && expiry.rows.length === 0" x-t="quota.noGrant"></p>
     <div x-show="!expiry.busy && expiry.error === '' && expiry.rows.length > 0">
       <div class="rl-table-wrap" x-show="expiry.provider === 'claude'">
-      <table class="table table-sm">
+      <table class="table table-sm rl-expiry-table">
         <caption class="visually-hidden" x-t="quota.expiryTitle"></caption>
         <thead>
           <tr>
@@ -129,7 +129,7 @@
       </table>
       </div>
       <div class="rl-table-wrap" x-show="expiry.provider === 'codex'">
-      <table class="table table-sm">
+      <table class="table table-sm rl-expiry-table">
         <caption class="visually-hidden" x-t="quota.expiryTitle"></caption>
         <thead>
           <tr>
