@@ -2093,6 +2093,21 @@ func TestTheQuotaPagePagesItsAccountsAndLimits(t *testing.T) {
 	}
 }
 
+// A card's table sizes its own columns, so the bars would start at a different
+// place in every card, and a block meter pushes its percent below it.
+func TestTheQuotaBarsLineUpWithTheirPercentBeside(t *testing.T) {
+	html := readWeb(t, "static/pages/quota.html")
+	for _, want := range []string{`class="table table-sm rl-quota-table"`, `<div class="rl-meter-cell">`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("quota.html lacks %s", want)
+		}
+	}
+	css := readWeb(t, "static/css/components.css")
+	if !strings.Contains(css, ".rl-quota-table {\n  table-layout: fixed;") {
+		t.Error("the quota table sizes its columns from content")
+	}
+}
+
 // A skill row's routing select carries the same two choices as the Token Saver
 // page, and reads them in the same words.
 func TestTheSkillsRoutingSelectReadsLikeTheTokenSaver(t *testing.T) {

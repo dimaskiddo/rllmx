@@ -1391,6 +1391,51 @@ h2 + .form-label {
   background: var(--tblr-yellow);
 }
 
+/* Every quota card is one width, so fixed column shares line the bars up from
+   card to card whatever each limit is called. */
+.rl-quota-table {
+  table-layout: fixed;
+  min-width: 32rem;
+}
+
+.rl-quota-table th:nth-child(1) {
+  width: 30%;
+}
+
+.rl-quota-table th:nth-child(2) {
+  width: 36%;
+}
+
+.rl-quota-table th:nth-child(3) {
+  width: 14%;
+}
+
+.rl-quota-table th:nth-child(4) {
+  width: 20%;
+}
+
+.rl-quota-table td:first-child {
+  overflow-wrap: anywhere;
+}
+
+.rl-meter-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rl-meter-cell .rl-meter {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* "100%" is the widest reading; a fixed box keeps every bar one length. */
+.rl-meter-cell > span {
+  flex: none;
+  width: 4ch;
+  text-align: end;
+}
+
 /* The console log is a terminal: always dark, monospace, no card chrome. */
 .rl-terminal {
   position: relative;

@@ -53,7 +53,7 @@
         <p class="text-secondary" x-show="readings[conn.id] && !readings[conn.id].loading && rows(conn).length === 0 && !readings[conn.id].error && !readings[conn.id].message" x-t="quota.noRows"></p>
 
         <div class="rl-table-wrap" x-show="rows(conn).length > 0">
-          <table class="table table-sm">
+          <table class="table table-sm rl-quota-table">
             <caption class="visually-hidden" x-text="connectionName(conn)"></caption>
             <thead>
               <tr>
@@ -68,8 +68,10 @@
                 <tr>
                   <td x-text="row.name"></td>
                   <td>
-                    <progress class="rl-meter" max="100" value="0" x-bind:value="row.percent" x-bind:data-level="level(row)" x-bind:aria-label="row.percent + '%'"></progress>
-                    <span class="text-secondary" x-text="row.percent + '%'"></span>
+                    <div class="rl-meter-cell">
+                      <progress class="rl-meter" max="100" value="0" x-bind:value="row.percent" x-bind:data-level="level(row)" x-bind:aria-label="row.percent + '%'"></progress>
+                      <span class="text-secondary rl-tabular" x-text="row.percent + '%'"></span>
+                    </div>
                   </td>
                   <td class="text-end" x-text="amount(row)"></td>
                   <td x-text="resetText(row)"></td>
