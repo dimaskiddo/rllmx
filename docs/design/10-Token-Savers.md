@@ -14,7 +14,7 @@ Every step fails open: a missing setting, a filter that cannot shorten the text,
 | Headroom | `headroomEnabled`, `headroomUrl`, `headroomCompressUserMessages`, `headroomTimeoutMs` | Sends tool output, and user text when allowed, to the operator's compression sidecar at `<url>/v1/compress` |
 | Caveman | `cavemanEnabled`, `cavemanLevel`, `cavemanRoutingMode` | Appends a terse-answer instruction to the system prompt; the card carries the reference's own name and description |
 | Ponytail | `ponytailEnabled`, `ponytailLevel`, `ponytailRoutingMode` | Appends a minimal-code instruction to the system prompt; the card carries the reference's own name and description |
-| Custom prompt | `customPromptEnabled`, `customPrompt` | Appends the operator's own text, independent of the two above |
+| Custom prompt | `customPromptEnabled`, `customPrompt`, `customPromptConfig` | Appends the operator's own text, independent of the two above. `customPromptConfig` is `{active, presets: [{name, system, pairs: [{user, assistant}]}]}`: the active preset's system text replaces `customPrompt` and its pairs are added as example turns |
 | PXPIPE | `pxpipe*` | Deferred |
 | Sliding-window trim | `tokenSaverEnabled`, `tokenSaverBudget` | Stored and imported, no behavior (D9) |
 
@@ -132,6 +132,7 @@ Deliberate differences from the references in this area. Numbers are stable and 
 | 495 | A block that carries a diff is not normalised | The reference strips trailing blanks and carriage returns from every line, so a change that only adds or removes them shows as `-foo` against `+foo` **(improvement)** |
 | 533 | A `find` or search listing names every path under its directory, with no cap on names or directories | The reference lists ten names per directory and twenty directories and says only `+N`, so a path the model asked for can be missing **(improvement)** |
 | 534 | The runner, build and infrastructure filters are recognised by the shape of the output text alone, and drop only progress rows, passing rows, banners and exact repeats; every failure, message and trace stays | RTK keys most of these on the command line this proxy never sees, and where it has a text filter it caps failures, cuts messages and keeps only a summary **(new feature)** |
+| 544 | A preset's example pairs are put in after the leading system turns as user and assistant turns, once: nothing is added when the conversation opens on a tool result or the pairs are already there. The pairs are part of the response-cache key, and `customPrompt` still works when no preset is configured | The reference (0.6.5) deletes the single text; keeping it means a stored setting keeps working |
 
 ---
 

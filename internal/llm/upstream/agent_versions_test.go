@@ -40,7 +40,7 @@ func TestEveryAgentAnswersItsFloorUntilTheRegistryClimbs(t *testing.T) {
 	}
 	// A caller with no store still gets the build's floor.
 	var nilStore *Agents
-	if got := nilStore.Version("codex"); got != "0.167.1" {
+	if got := nilStore.Version("codex"); got != "0.177.1" {
 		t.Fatalf("nil store = %q", got)
 	}
 	if got := nilStore.Version("nope"); got != "" {
@@ -71,12 +71,12 @@ func TestANpmReadCarriesTheEdgeUserAgent(t *testing.T) {
 func TestRefreshClimbsAndNeverFalls(t *testing.T) {
 	srv, _ := registry(t, map[string]string{
 		"@anthropic-ai/claude-code":  "2.1.400",
-		"@openai/codex":              "0.172.0",
+		"@openai/codex":              "0.180.0",
 		"@google/gemini-cli":         "0.71.1",
 		"opencode-ai":                "1.19.6",
 		"@qoder-ai/qodercli":         "1.1.101",
 		"@tencent-ai/codebuddy-code": "2.187.0",
-		"command-code":               "1.93.5",
+		"command-code":               "1.97.0",
 	})
 	a := NewAgents("")
 	a.base = srv.URL + "/"
@@ -89,7 +89,7 @@ func TestRefreshClimbsAndNeverFalls(t *testing.T) {
 			t.Errorf("%s: %+v", c.Name, c)
 		}
 	}
-	if got := a.Version("codex"); got != "0.172.0" {
+	if got := a.Version("codex"); got != "0.180.0" {
 		t.Fatalf("codex = %q", got)
 	}
 
@@ -97,7 +97,7 @@ func TestRefreshClimbsAndNeverFalls(t *testing.T) {
 	old, _ := registry(t, map[string]string{"@openai/codex": "0.100.0", "@anthropic-ai/claude-code": "2.0.1"})
 	a.base = old.URL + "/"
 	a.Refresh(context.Background(), old.Client())
-	if got := a.Version("codex"); got != "0.172.0" {
+	if got := a.Version("codex"); got != "0.180.0" {
 		t.Fatalf("codex was lowered to %q", got)
 	}
 }
@@ -148,7 +148,7 @@ func TestAnUnusableAnswerKeepsTheLastValue(t *testing.T) {
 					t.Fatalf("%s: %s moved to %q", name, c.Name, c.To)
 				}
 			}
-			if got := a.Version("codex"); got != "0.167.1" {
+			if got := a.Version("codex"); got != "0.177.1" {
 				t.Fatalf("%s: %q", name, got)
 			}
 		})
@@ -172,13 +172,13 @@ func TestRewriteMovesEveryAgentVersionInPlace(t *testing.T) {
 	a.Rewrite(headers)
 	for name, want := range map[string]string{
 		"User-Agent":             "claude-cli/" + ClaudeCLIFloor + " (external, sdk-cli)",
-		"originator":             "codex_cli_rs/0.167.1",
-		"version":                "0.167.1",
+		"originator":             "codex_cli_rs/0.177.1",
+		"version":                "0.177.1",
 		"X-Goog-Api-Client":      "GenAI/1.0 GeminiCLI/0.34.0/{model}",
 		"x-opencode-agent":       "opencode/1.18.31",
 		"Cosy-Version":           "1.0.0",
 		"User-Agent-Qoder":       "qodercli/1.0.0",
-		"x-command-code-version": "1.88.5",
+		"x-command-code-version": "1.96.1",
 		"X-Custom":               "MyTool/1.2.3 stays",
 		"X-Free-Lane":            "opencode/latest/2.0.26/cli",
 	} {
@@ -207,13 +207,13 @@ func TestCodeBuddyAndCodexAnchorsKeepGenericHeadersAlone(t *testing.T) {
 }
 
 func TestARefreshedVersionReachesTheWireHeaders(t *testing.T) {
-	srv, _ := registry(t, map[string]string{"@openai/codex": "0.172.0"})
+	srv, _ := registry(t, map[string]string{"@openai/codex": "0.180.0"})
 	a := NewAgents("")
 	a.base = srv.URL + "/"
 	a.Refresh(context.Background(), srv.Client())
 	headers := map[string]string{"User-Agent": "codex_cli_rs/0.159.0", "version": "0.159.0"}
 	a.Rewrite(headers)
-	if headers["User-Agent"] != "codex_cli_rs/0.172.0" || headers["version"] != "0.172.0" {
+	if headers["User-Agent"] != "codex_cli_rs/0.180.0" || headers["version"] != "0.180.0" {
 		t.Fatalf("headers = %v", headers)
 	}
 }
@@ -233,7 +233,7 @@ func TestAnOverLongVersionIsRefused(t *testing.T) {
 	a := NewAgents("")
 	a.base = srv.URL + "/"
 	a.Refresh(context.Background(), srv.Client())
-	if got := a.Version("codex"); got != "0.167.1" {
+	if got := a.Version("codex"); got != "0.177.1" {
 		t.Fatalf("an over-long version was taken: %q", got)
 	}
 }

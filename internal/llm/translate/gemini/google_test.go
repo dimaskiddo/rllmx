@@ -14,7 +14,6 @@ import (
 func googleCtx(provider string) *translate.Ctx {
 	c := translate.NewCtx(translate.FormatOpenAI, translate.FormatCloudCode)
 	c.Provider = provider
-	c.Signature = "PLACEHOLDER"
 	return c
 }
 
@@ -109,21 +108,6 @@ func TestAntigravityCapsOutputAndDropsAnotherVendorsThinkingFields(t *testing.T)
 	}
 }
 
-func TestThePlaceholderSignatureGoesOnTheFirstCallOnly(t *testing.T) {
-	r := &translate.Request{Model: "m", Messages: []translate.Message{
-		{Role: translate.RoleUser, Content: translate.TextPart("go")},
-		{Role: translate.RoleAssistant, ToolCalls: []translate.ToolCall{{ID: "a", Name: "f", Arguments: `{}`}, {ID: "b", Name: "g", Arguments: `{}`}, {ID: "c", Name: "h", Arguments: `{}`, Signature: "REAL"}}},
-		{Role: translate.RoleTool, ToolCallID: "a", Name: "f", Content: translate.TextPart("1")},
-		{Role: translate.RoleTool, ToolCallID: "b", Name: "g", Content: translate.TextPart("2")},
-		{Role: translate.RoleTool, ToolCallID: "c", Name: "h", Content: translate.TextPart("3")},
-	}}
-	out, _ := CloudCodeCodec{}.WriteRequest(r, googleCtx("antigravity"))
-	parts := gjson.GetBytes(out, "request.contents.1.parts").Array()
-	if len(parts) != 3 || parts[0].Get("thoughtSignature").String() != "PLACEHOLDER" || parts[1].Get("thoughtSignature").Exists() || parts[2].Get("thoughtSignature").String() != "REAL" {
-		t.Fatalf("%s", out)
-	}
-}
-
 func TestACloudCodeAnswerIsReadWrappedOrBare(t *testing.T) {
 	bare := `{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2}}`
 	for name, body := range map[string]string{"bare": bare, "wrapped": `{"response":` + bare + `,"traceId":"t"}`} {
@@ -146,9 +130,8 @@ func TestACloudCodeStreamFrameIsReadThroughItsWrapper(t *testing.T) {
 	}
 }
 
-func TestVertexTakesTheIdsOffAndUsesItsOwnSignature(t *testing.T) {
+func TestVertexTakesTheIdsOffAndKeepsTheSignature(t *testing.T) {
 	c := translate.NewCtx(translate.FormatOpenAI, translate.FormatVertex)
-	c.Signature = "VERTEX-SIG"
 	r := &translate.Request{Model: "m", Messages: []translate.Message{
 		{Role: translate.RoleUser, Content: translate.TextPart("go")},
 		{Role: translate.RoleAssistant, ToolCalls: []translate.ToolCall{{ID: "a", Name: "f", Arguments: `{}`, Signature: "CLIENT-SIG"}}},
@@ -162,11 +145,8 @@ func TestVertexTakesTheIdsOffAndUsesItsOwnSignature(t *testing.T) {
 	if g.Get("contents.1.parts.0.functionCall.id").Exists() || g.Get("contents.2.parts.0.functionResponse.id").Exists() {
 		t.Fatalf("an id was sent: %s", out)
 	}
-	if g.Get("contents.1.parts.0.thoughtSignature").String() != "VERTEX-SIG" || g.Get("safetySettings").Exists() {
+	if g.Get("contents.1.parts.0.thoughtSignature").String() != "CLIENT-SIG" || g.Get("safetySettings").Exists() {
 		t.Fatalf("%s", out)
-	}
-	if strings.Contains(string(out), "CLIENT-SIG") {
-		t.Fatalf("a foreign signature was kept: %s", out)
 	}
 }
 
@@ -320,5 +300,24 @@ func TestAClaudeToolResultTurnPutsTheResponsesFirstAndDropsTheTokenNotice(t *tes
 	same := antigravityBody(in, false, false)
 	if len(gjson.GetBytes(same, "contents.2.parts").Array()) != 4 {
 		t.Fatal("a model that is not Claude had its turn reordered")
+	}
+}
+
+// Antigravity serves Claude through Cloud Code, which takes a thinking level
+// there and not a token budget.
+func TestAntigravityAsksAnAdaptiveClaudeModelForALevel(t *testing.T) {
+	c := googleCtx("antigravity")
+	c.Caps.ThinkingFormat = "claude-adaptive"
+	c.BudgetOf = func(string) int { return 8192 }
+	r := toolTurn()
+	r.Model = "claude-opus-5-5-medium"
+	r.Thinking = translate.Thinking{Mode: "level", Level: "medium"}
+	out, err := CloudCodeCodec{}.WriteRequest(r, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := gjson.GetBytes(out, "request.generationConfig.thinkingConfig")
+	if cfg.Get("thinkingLevel").String() != "MEDIUM" || cfg.Get("thinkingBudget").Exists() {
+		t.Fatalf("thinking config %s", cfg.Raw)
 	}
 }

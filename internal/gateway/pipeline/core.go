@@ -253,7 +253,8 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 		Renamed: c.renamed(p), Timeout: c.dest.entry.Transport.Timeout(), Buffered: !c.clientStream,
 	}
 	req.Spec, _ = c.p.d.Registry.Model(c.dest.provider, c.dest.model)
-	req.LongDecode = c.p.d.Caps.For(c.dest.provider, c.dest.model).LongDecode
+	cp := c.p.d.Caps.For(c.dest.provider, c.dest.model)
+	req.LongDecode, req.NonStreamingHopTokens = cp.LongDecode, cp.NonStreamingHopTokens
 	switch c.dest.entry.Executor {
 	case upstream.ExecutorCodex:
 		req.Levels = c.p.d.Caps.Levels(c.dest.provider, c.dest.model, req.Spec.Levels)

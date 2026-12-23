@@ -15,6 +15,8 @@ var ErrInput = errors.New("oauth: the pasted text holds no authorization code")
 const (
 	MaxInput = 32 << 10
 	maxCode  = 16 << 10
+	// maxClientID bounds the client id a callback may carry.
+	maxClientID = 256
 )
 
 // Input is what a browser brings back from the provider.
@@ -24,6 +26,9 @@ type Input struct {
 	State string
 	// Failed is set when the provider reported an error. Its text is dropped.
 	Failed bool
+	// ClientID is the client id the callback carried, for a provider that issues
+	// one per sign-in. A dialect checks it; nothing else reads it.
+	ClientID string
 }
 
 // ParseInput reads what a user pasted from the address bar, or what the
@@ -61,7 +66,7 @@ func fromValues(v url.Values) Input {
 	if code == "" {
 		code = strings.ReplaceAll(v.Get("token"), " ", "+")
 	}
-	return Input{Code: code, State: v.Get("state"), Failed: v.Get("error") != ""}
+	return Input{Code: code, State: v.Get("state"), Failed: v.Get("error") != "", ClientID: v.Get("client_id")}
 }
 
 func check(in Input) (Input, error) {
@@ -69,7 +74,7 @@ func check(in Input) (Input, error) {
 		in.Code = ""
 		return in, nil
 	}
-	if in.Code == "" || len(in.Code) > maxCode || len(in.State) > maxCode || hasSpace(in.Code) || hasSpace(in.State) {
+	if in.Code == "" || len(in.Code) > maxCode || len(in.State) > maxCode || len(in.ClientID) > maxClientID || hasSpace(in.Code) || hasSpace(in.State) || hasSpace(in.ClientID) {
 		return Input{}, ErrInput
 	}
 	return in, nil

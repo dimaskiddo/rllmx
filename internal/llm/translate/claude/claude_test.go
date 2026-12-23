@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1364,5 +1365,139 @@ func TestNoAccountMeansTheStoreIsNeverAsked(t *testing.T) {
 	ClaudeCodec{}.WriteRequest(unsignedToolTurn(), c)
 	if len(f.asked) != 0 {
 		t.Fatalf("a store was asked with no account: %v", f.asked)
+	}
+}
+
+// A client replaying its own history must get every block back where it was: a
+// redacted one has no text, and two signed ones cannot share a signature.
+func TestAClientsRedactedAndRepeatedThinkingBlocksAreReplayed(t *testing.T) {
+	a, b := b64([]byte{0x12, 0x01}), b64([]byte{0x12, 0x02})
+	signed := func(text, sig string) string {
+		return `{"type":"thinking","thinking":"` + text + `","signature":"` + sig + `"}`
+	}
+	call := func(id string) string { return `{"type":"tool_use","id":"` + id + `","name":"run","input":{}}` }
+	done := func(id string) string { return `{"type":"tool_result","tool_use_id":"` + id + `","content":"ok"}` }
+	const redacted = `{"type":"redacted_thinking","data":"DATA"}`
+	for name, tc := range map[string]struct{ turn, next string }{
+		"redacted before a call":   {redacted + "," + call("t1"), done("t1")},
+		"two signed around a call": {signed("one", a) + "," + call("t1") + "," + signed("two", b) + "," + call("t2"), done("t1") + "," + done("t2")},
+		"redacted beside text":     {signed("one", a) + "," + redacted + `,{"type":"text","text":"hi"}`, `{"type":"text","text":"more"}`},
+	} {
+		body := `{"model":"claude-opus-5","max_tokens":4096,"thinking":{"type":"enabled","budget_tokens":2048},"messages":[{"role":"user","content":"q"},{"role":"assistant","content":[` + tc.turn + `]},{"role":"user","content":[` + tc.next + `]}]}`
+		req, err := ClaudeCodec{}.ReadRequest([]byte(body), cctx())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lost := translate.Losses(req, translate.FormatClaude, translate.FormatClaude, upstream.Capability{}); len(lost) != 0 {
+			t.Errorf("%s: reported as lost: %v", name, lost)
+		}
+		official := cctx()
+		official.Official = true
+		out, err := ClaudeCodec{}.WriteRequest(req, official)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shape := func(blocks gjson.Result) (got []string) {
+			for _, bl := range blocks.Array() {
+				got = append(got, strings.Join([]string{bl.Get("type").String(), bl.Get("thinking").String(), bl.Get("signature").String(), bl.Get("data").String(), bl.Get("id").String()}, "|"))
+			}
+			return got
+		}
+		if got, want := shape(gjson.GetBytes(out, "messages.1.content")), shape(gjson.Get(body, "messages.1.content")); !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, want)
+		}
+		if got := gjson.GetBytes(out, "thinking.type").String(); got != "enabled" {
+			t.Errorf("%s: thinking %q", name, got)
+		}
+	}
+}
+
+// A whole answer passes through the hub even between two Claude ends.
+func TestAWholeAnswerKeepsItsRedactedAndRepeatedThinkingBlocks(t *testing.T) {
+	a, b := b64([]byte{0x12, 0x01}), b64([]byte{0x12, 0x02})
+	body := `{"id":"m1","type":"message","role":"assistant","model":"claude-opus-5","stop_reason":"tool_use","content":[` +
+		`{"type":"thinking","thinking":"one","signature":"` + a + `"},{"type":"redacted_thinking","data":"DATA"},{"type":"tool_use","id":"t1","name":"run","input":{}},` +
+		`{"type":"thinking","thinking":"two","signature":"` + b + `"},{"type":"tool_use","id":"t2","name":"run","input":{}}]}`
+	c := translate.NewCtx(translate.FormatClaude, translate.FormatClaude)
+	ans, err := ClaudeCodec{}.ReadResponse([]byte(body), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := ClaudeCodec{}.WriteResponse(ans, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shape := func(blocks gjson.Result) (got []string) {
+		for _, bl := range blocks.Array() {
+			got = append(got, strings.Join([]string{bl.Get("type").String(), bl.Get("thinking").String(), bl.Get("signature").String(), bl.Get("data").String(), bl.Get("id").String()}, "|"))
+		}
+		return got
+	}
+	if got, want := shape(gjson.GetBytes(out, "content")), shape(gjson.Get(body, "content")); !slices.Equal(got, want) {
+		t.Fatalf("\n got %q\nwant %q", got, want)
+	}
+}
+
+// Opus 5.5 and Fable 5.x answer 400 to "disabled", so thinking off is asked for
+// as the lowest effort, and a history that lost its block keeps thinking on.
+func TestAModelThatCannotSwitchThinkingOffIsNeverSentDisabled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		thinking translate.Thinking
+		effort   string
+	}{
+		"asked off":               {translate.Thinking{Mode: "none"}, "low"},
+		"tool turn without block": {translate.Thinking{Mode: "level", Level: "high"}, "high"},
+	} {
+		c := cctx()
+		c.Official = true
+		c.Caps.ThinkingCanOff, c.Caps.ThinkingFormat = false, "claude-adaptive"
+		out, err := ClaudeCodec{}.WriteRequest(&translate.Request{Model: "claude-opus-5-5", Thinking: tc.thinking, Messages: []translate.Message{
+			{Role: translate.RoleUser, Content: translate.TextPart("q")},
+			{Role: translate.RoleAssistant, ToolCalls: []translate.ToolCall{{ID: "t1", Name: "run", Arguments: "{}"}}},
+			{Role: translate.RoleTool, ToolCallID: "t1", Content: translate.TextPart("ok")},
+		}}, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := gjson.GetBytes(out, "thinking.type").String(); got == "disabled" {
+			t.Errorf("%s: %s", name, out)
+		}
+		if got := gjson.GetBytes(out, "output_config.effort").String(); got != tc.effort || c.ThinkingOff {
+			t.Errorf("%s: effort %q, off %v", name, got, c.ThinkingOff)
+		}
+	}
+}
+
+// A model that thinks adaptively refuses a token budget, so a budget is asked
+// for as the effort it stands for.
+func TestABudgetReachesAnAdaptiveModelAsAnEffort(t *testing.T) {
+	for budget, want := range map[int]string{512: "low", 4096: "low", 8192: "medium", 24576: "high", 100000: "max"} {
+		for _, levels := range [][]string{nil, {"low", "medium", "high", "max"}} {
+			c := cctx()
+			c.Caps.ThinkingFormat, c.Levels = "claude-adaptive", levels
+			out, err := ClaudeCodec{}.WriteRequest(&translate.Request{Model: "m", Thinking: translate.Thinking{Mode: "budget", Budget: budget},
+				Messages: []translate.Message{{Role: translate.RoleUser, Content: translate.TextPart("q")}}}, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := gjson.ParseBytes(out)
+			if g.Get("thinking.type").String() != "adaptive" || g.Get("thinking.budget_tokens").Exists() || g.Get("output_config.effort").String() != want {
+				t.Errorf("budget %d, levels %v: %s %s", budget, levels, g.Get("thinking").Raw, g.Get("output_config").Raw)
+			}
+		}
+	}
+}
+
+// Sonnet 5.5 refuses "disabled", and its own off type takes no other field.
+func TestAModelsOwnOffTypeGoesOutBare(t *testing.T) {
+	c := cctx()
+	c.Caps.ThinkingOffType, c.Caps.ThinkingFormat = "between_tools", "claude-adaptive"
+	out, err := ClaudeCodec{}.WriteRequest(&translate.Request{Model: "claude-sonnet-5-5", Thinking: translate.Thinking{Mode: "none", Display: "summarized"},
+		Messages: []translate.Message{{Role: translate.RoleUser, Content: translate.TextPart("q")}}}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gjson.GetBytes(out, "thinking").Raw; got != `{"type":"between_tools"}` {
+		t.Errorf("thinking %s", got)
 	}
 }

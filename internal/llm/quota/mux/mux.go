@@ -19,6 +19,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/geminicli"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/github"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/glm"
+	"github.com/dimaskiddo/rllmx/internal/llm/quota/googleaiplan"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/grokcli"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/groq"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/kimi"
@@ -28,6 +29,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/ollama"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/opencode"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/opendesign"
+	"github.com/dimaskiddo/rllmx/internal/llm/quota/openrouter"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/qoder"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/synthetic"
 	"github.com/dimaskiddo/rllmx/internal/llm/quota/vercel"
@@ -42,6 +44,7 @@ var Table = sync.OnceValue(func() map[string]quota.Source {
 	return map[string]quota.Source{
 		"github":              {Auth: quota.AuthOAuth, Run: github.Read},
 		"gemini-cli":          {Auth: quota.AuthOAuth, Run: geminicli.Read},
+		"google-ai-plan":      {Auth: quota.AuthOAuth, Run: googleaiplan.Read},
 		"antigravity":         {Auth: quota.AuthOAuth, Run: antigravity.Read},
 		"claude":              {Auth: quota.AuthOAuth, Run: claude.Read},
 		"codex":               {Auth: quota.AuthOAuth | quota.AuthKey, Run: codex.Read},
@@ -75,6 +78,7 @@ var Table = sync.OnceValue(func() map[string]quota.Source {
 		"synthetic":           {Auth: quota.AuthKey, Run: synthetic.Read},
 		"deeprelay":           {Auth: quota.AuthKey, Run: deeprelay.Read},
 		"opendesign-go":       {Auth: quota.AuthKey, Run: opendesign.Read},
+		"openrouter":          {Auth: quota.AuthKey, Run: openrouter.Read},
 	}
 })
 

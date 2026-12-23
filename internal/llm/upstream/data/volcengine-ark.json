@@ -48,6 +48,26 @@
     {
       "id": "Kimi-K2.6",
       "name": "Kimi-K2.6"
+    },
+    {
+      "id": "doubao-seed-2.1-pro",
+      "name": "Doubao Seed 2.1 Pro"
+    },
+    {
+      "id": "doubao-seed-2.1-lite",
+      "name": "Doubao Seed 2.1 Lite"
+    },
+    {
+      "id": "glm-5.4",
+      "name": "GLM 5.4"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214"
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro"
     }
   ]
 }

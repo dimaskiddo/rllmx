@@ -57,7 +57,21 @@ func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Req
 		}
 		reasoning, encrypted = "", ""
 	}
-	var extraTools []gjson.Result
+	// Tools are read first: a call in the history may name one by another spelling.
+	decls := g.Get("tools").Array()
+	for _, it := range items {
+		if it.Get("type").String() == "additional_tools" {
+			decls = append(decls, it.Get("tools").Array()...)
+		}
+	}
+	if err := readTools(req, decls, c); err != nil {
+		return nil, err
+	}
+	choice, err := readToolChoice(g.Get("tool_choice"), c)
+	if err != nil {
+		return nil, err
+	}
+	req.ToolChoice = choice
 
 	for _, it := range items {
 		typ := it.Get("type").String()
@@ -87,6 +101,7 @@ func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Req
 				continue
 			}
 			custom := typ == "custom_tool_call"
+			name, declared := toolAlias(c, it.Get("namespace").String(), name, custom)
 			args := it.Get("arguments")
 			var text string
 			if custom {
@@ -103,7 +118,7 @@ func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Req
 					text = "{}"
 				}
 			}
-			pending.ToolCalls = append(pending.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: name, Arguments: text, Custom: custom})
+			pending.ToolCalls = append(pending.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: name, Declared: declared, Arguments: text, Custom: custom})
 		case "function_call_output", "custom_tool_call_output":
 			flush()
 			out := it.Get("output")
@@ -112,8 +127,6 @@ func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Req
 				text = out.Raw
 			}
 			req.Messages = append(req.Messages, translate.Message{Role: translate.RoleTool, ToolCallID: it.Get("call_id").String(), Content: translate.TextPart(text)})
-		case "additional_tools":
-			extraTools = append(extraTools, it.Get("tools").Array()...)
 		case "reasoning":
 			if txt := responsesReasoningText(it); txt != "" {
 				if reasoning != "" {
@@ -128,15 +141,6 @@ func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Req
 	}
 	flush()
 
-	for _, t := range append(g.Get("tools").Array(), extraTools...) {
-		if tool, ok := readResponsesTool(t, c); ok {
-			req.Tools = append(req.Tools, tool)
-		}
-	}
-	req.ToolChoice = translate.ReadOpenAIToolChoice(g.Get("tool_choice"))
-	if tc := g.Get("tool_choice"); tc.IsObject() && tc.Get("name").Exists() {
-		req.ToolChoice = &translate.ToolChoice{Mode: "tool", Name: tc.Get("name").String()}
-	}
 	req.Params.MaxTokens = translate.IntPtr(g.Get("max_output_tokens"))
 	req.Params.Temperature = translate.FloatPtr(g.Get("temperature"))
 	req.Params.TopP = translate.FloatPtr(g.Get("top_p"))
@@ -260,7 +264,7 @@ func responsesTextFormat(rf codec.RawMessage) any {
 
 // readResponsesTool reads a tool declaration. A hosted tool with no name cannot
 // be a function on any other upstream and is dropped.
-func readResponsesTool(t gjson.Result, c *translate.Ctx) (translate.Tool, bool) {
+func readResponsesTool(t gjson.Result) (translate.Tool, bool) {
 	if t.Get("function").Exists() {
 		return translate.ReadOpenAITool(t), true
 	}
@@ -269,13 +273,12 @@ func readResponsesTool(t gjson.Result, c *translate.Ctx) (translate.Tool, bool) 
 		return translate.Tool{}, false
 	}
 	if t.Get("type").String() == "custom" {
-		c.CustomTools[name] = true
 		hint := strings.TrimSpace(t.Get("format.syntax").String() + "\n" + t.Get("format.definition").String())
 		desc := t.Get("description").String()
 		if hint != "" {
 			desc = strings.TrimSpace(desc + "\n" + hint)
 		}
-		return translate.Tool{Name: name, Description: desc, Custom: true,
+		return translate.Tool{Name: name, Description: desc, Custom: true, Source: codec.RawMessage(t.Raw),
 			Parameters: codec.RawMessage(`{"type":"object","properties":{"input":{"type":"string"}},"required":["input"]}`)}, true
 	}
 	return translate.Tool{Name: name, Description: t.Get("description").String(), Parameters: codec.RawMessage(t.Get("parameters").Raw)}, true
@@ -295,11 +298,18 @@ func (ResponsesCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]by
 	}
 	o["input"] = items
 	if len(r.Tools) > 0 {
-		o["tools"] = responsesTools(r.Tools, c)
+		o["tools"] = responsesTools(r.Tools)
 	}
 	if tc := r.ToolChoice; tc != nil {
 		if tc.Mode == "tool" {
-			o["tool_choice"] = translate.Obj{"type": "function", "name": tc.Name}
+			choice := translate.Obj{"type": "function", "name": tc.Name}
+			if c.CustomTools[tc.Name] {
+				choice["type"] = "custom"
+			}
+			if t, ok := c.Namespaces[tc.Name]; ok {
+				choice["name"], choice["namespace"] = t.Name, t.Namespace
+			}
+			o["tool_choice"] = choice
 		} else {
 			o["tool_choice"] = tc.Mode
 		}
@@ -341,6 +351,7 @@ func (ResponsesCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]by
 // responsesInput turns the conversation into the system text and the input
 // items of a Responses body, in order.
 func responsesInput(messages []translate.Message, c *translate.Ctx) (system []string, items []any) {
+	customCalls := map[string]bool{}
 	for _, m := range messages {
 		switch {
 		case m.Role == translate.RoleSystem:
@@ -348,8 +359,18 @@ func responsesInput(messages []translate.Message, c *translate.Ctx) (system []st
 				system = append(system, t)
 			}
 		case m.Role == translate.RoleTool:
-			items = append(items, translate.Obj{"type": "function_call_output", "call_id": clampID(m.ToolCallID), "output": m.Text()})
+			kind := "function_call_output"
+			if customCalls[m.ToolCallID] {
+				kind = "custom_tool_call_output"
+			}
+			items = append(items, translate.Obj{"type": kind, "call_id": clampID(m.ToolCallID), "output": m.Text()})
 		case m.Role == translate.RoleAssistant:
+			// Only a Responses client is ever handed this backend's blob, so from any
+			// other client the signature is another wire's.
+			if c.ClientFormat != translate.FormatResponses {
+				m.ReasoningSignature = ""
+				m = c.WithReasoning(m)
+			}
 			if m.Reasoning != "" || m.ReasoningSignature != "" {
 				items = append(items, reasoningItem(m))
 			}
@@ -357,11 +378,9 @@ func responsesInput(messages []translate.Message, c *translate.Ctx) (system []st
 				items = append(items, translate.Obj{"type": "message", "role": "assistant", "content": []any{translate.Obj{"type": "output_text", "text": t}}})
 			}
 			for _, tc := range m.ToolCalls {
-				if tc.Custom || c.CustomTools[tc.Name] {
-					items = append(items, translate.Obj{"type": "custom_tool_call", "call_id": clampID(tc.ID), "name": tc.Name, "input": customInput(tc.Arguments)})
-				} else {
-					items = append(items, translate.Obj{"type": "function_call", "call_id": clampID(tc.ID), "name": tc.Name, "arguments": tc.Arguments})
-				}
+				item, custom := callItem(tc, clampID(tc.ID), c)
+				customCalls[tc.ID] = custom
+				items = append(items, item)
 			}
 		default:
 			if content := responsesContent(m.Content); len(content) > 0 {
@@ -433,22 +452,6 @@ func responsesContent(parts []translate.Part) []any {
 	return out
 }
 
-func responsesTools(tools []translate.Tool, c *translate.Ctx) []any {
-	out := make([]any, 0, len(tools))
-	for _, t := range tools {
-		if len(t.Raw) > 0 {
-			out = append(out, t.Raw)
-			continue
-		}
-		params := t.Parameters
-		if len(params) == 0 {
-			params = codec.RawMessage(`{"type":"object","properties":{}}`)
-		}
-		out = append(out, translate.Obj{"type": "function", "name": t.Name, "description": t.Description, "parameters": params})
-	}
-	return out
-}
-
 // ReadResponse reads a Responses answer.
 func (ResponsesCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Response, error) {
 	if !translate.ValidObject(body) {
@@ -476,13 +479,16 @@ func (ResponsesCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Re
 				msg.ReasoningSignature = e
 			}
 		case "function_call":
-			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: c.RestoreTool(it.Get("name").String()), Arguments: translate.ArgsText(it.Get("arguments"))})
+			name, _ := toolAlias(c, it.Get("namespace").String(), c.RestoreTool(it.Get("name").String()), false)
+			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: name, Arguments: translate.ArgsText(it.Get("arguments"))})
 		case "custom_tool_call":
-			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: c.RestoreTool(it.Get("name").String()), Custom: true,
+			name, _ := toolAlias(c, it.Get("namespace").String(), c.RestoreTool(it.Get("name").String()), true)
+			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: it.Get("call_id").String(), Name: name, Custom: true,
 				Arguments: translate.MustJSON(map[string]string{"input": it.Get("input").String()})})
 		}
 	}
 	resp.Message = msg
+	c.TapTurn(msg.Reasoning, msg.ReasoningSignature, msg.ToolCalls)
 	finish := translate.FinishStop
 	if g.Get("status").String() == "incomplete" {
 		finish = translate.FinishLength
@@ -507,11 +513,9 @@ func (ResponsesCodec) WriteResponse(r *translate.Response, c *translate.Ctx) ([]
 			"content": []any{translate.Obj{"type": "output_text", "text": t, "annotations": []any{}}}})
 	}
 	for _, tc := range r.Message.ToolCalls {
-		if tc.Custom || c.CustomTools[tc.Name] {
-			output = append(output, translate.Obj{"type": "custom_tool_call", "call_id": tc.ID, "name": tc.Name, "input": customInput(tc.Arguments), "status": "completed"})
-		} else {
-			output = append(output, translate.Obj{"type": "function_call", "call_id": tc.ID, "name": tc.Name, "arguments": tc.Arguments, "status": "completed"})
-		}
+		item, _ := callItem(tc, tc.ID, c)
+		item["status"] = "completed"
+		output = append(output, item)
 	}
 	status := "completed"
 	o := translate.Obj{"id": r.ID, "object": "response", "created_at": r.Created, "model": r.Model, "status": status, "output": output}

@@ -99,11 +99,11 @@ func TestTheBypassHeaderTurnsEverySaverOff(t *testing.T) {
 
 func TestNoSettingsMeansNoSaver(t *testing.T) {
 	c := saverCall("", nil)
-	if o := c.saverOptions(context.Background()); o != (saver.Options{}) {
+	if o := c.saverOptions(context.Background()); o.On() {
 		t.Fatalf("%+v", o)
 	}
 	c.p.d.Settings = settingsRow{raw: "not json"}
-	if o := c.saverOptions(context.Background()); o != (saver.Options{}) {
+	if o := c.saverOptions(context.Background()); o.On() {
 		t.Fatalf("%+v", o)
 	}
 }

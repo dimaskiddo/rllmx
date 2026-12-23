@@ -78,7 +78,10 @@
     { "id": "gemini-3.5-transcribe-live", "name": "Gemini 3.5 Transcribe Live", "kind": "stt", "transport": "gemini-live", "params": ["setup_timeout_ms", "turn_timeout_ms"] },
     { "id": "gemini-3.1-flash-tts-preview", "name": "Gemini 3.1 Flash TTS", "kind": "tts" },
     { "id": "gemini-2.5-flash-preview-tts", "name": "Gemini 2.5 Flash TTS", "kind": "tts" },
-    { "id": "gemini-2.5-pro-preview-tts", "name": "Gemini 2.5 Pro TTS", "kind": "tts" }
+    { "id": "gemini-2.5-pro-preview-tts", "name": "Gemini 2.5 Pro TTS", "kind": "tts" },
+    { "id": "gemini-helium", "name": "Gemini Helium" },
+    { "id": "gemini-4-carbon", "name": "Gemini 4 Carbon" },
+    { "id": "gemini-4-neon", "name": "Gemini 4 Neon" }
   ],
   "media": {
     "serviceKinds": ["llm", "embedding", "image", "imageToText", "webSearch", "tts", "stt"],

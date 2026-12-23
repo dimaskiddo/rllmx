@@ -108,18 +108,34 @@ func (t *turnRead) step() error {
 }
 
 // status reads the end-of-stream trailer. The reference drops it, so a refusal
-// arrives there as an empty turn; here it is the refusal it was.
+// arrives there as an empty turn; here it is the refusal it was. A refusal
+// buried in error.details[0].debug.error is read too.
 func (t *turnRead) status(payload []byte) error {
 	var body struct {
 		Error *struct {
-			Code string `json:"code"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Details []struct {
+				Debug struct {
+					Error string `json:"error"`
+				} `json:"debug"`
+			} `json:"details"`
 		} `json:"error"`
 	}
-	if codec.Unmarshal(payload, &body) != nil || body.Error == nil || body.Error.Code == "" {
+	if codec.Unmarshal(payload, &body) != nil || body.Error == nil {
+		return nil
+	}
+	code := body.Error.Code
+	if len(body.Error.Details) > 0 && body.Error.Details[0].Debug.Error != "" {
+		if code == "" || code == "Error" {
+			code = body.Error.Details[0].Debug.Error
+		}
+	}
+	if code == "" {
 		return nil
 	}
 	t.done = true
-	return &statusError{code: body.Error.Code}
+	return &statusError{code: code}
 }
 
 // server reads one AgentServerMessage.

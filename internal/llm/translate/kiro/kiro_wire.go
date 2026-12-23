@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 )
@@ -172,9 +174,9 @@ func appendFront(dst *string, text string) {
 
 // kiroEffort is the native thinking shape for a model that takes one, and nil
 // for a model that does not: those are asked with the prompt tag instead.
-func kiroEffort(r *translate.Request, model string) map[string]any {
+func kiroEffort(r *translate.Request, c *translate.Ctx, model string) map[string]any {
 	level := r.Thinking.Level
-	if level == "" || r.Thinking.Mode == "budget" {
+	if level == "" || r.Thinking.Mode == "budget" || r.Thinking.Mode == "none" {
 		return nil
 	}
 	if strings.Contains(model, "gpt") {
@@ -192,9 +194,22 @@ func kiroEffort(r *translate.Request, model string) map[string]any {
 	if level == "xhigh" && kiroIsLegacy(model) {
 		level = "high"
 	}
+	// A Kiro-native body that names its own effort keeps the adaptive shape;
+	// an effort from another client is translated into an enabled budget, which
+	// is what Kiro streams reasoning for.
+	if eff := gjson.GetBytes(r.Extra["output_config"], "effort"); eff.Type == gjson.String && eff.String() != "" {
+		return map[string]any{
+			"thinking":      map[string]any{"type": "adaptive", "display": "summarized"},
+			"output_config": map[string]any{"effort": level},
+		}
+	}
+	budget := kiroBudget(r, c)
+	if budget <= 0 {
+		budget = kiroThinkingDefault
+	}
+	budget = min(max(budget, 1), kiroThinkingMax)
 	return map[string]any{
-		"thinking":      map[string]any{"type": "adaptive", "display": "summarized"},
-		"output_config": map[string]any{"effort": level},
+		"thinking": map[string]any{"type": "enabled", "budget_tokens": budget},
 	}
 }
 

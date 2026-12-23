@@ -8,13 +8,11 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 )
 
 const (
-	// skipSignature is what Gemini takes in place of a thought signature it
-	// cannot check, for a call whose signed thought is gone.
-	skipSignature = "skip_thought_signature_validator"
 	// packedPrefix starts a call's replay signature, which carries the signed
 	// thoughts that came before the call as well as the call's own signature:
 	// "gaip1:<thought>,<thought>:<own>". A client that only keeps a signature per
@@ -242,7 +240,7 @@ func modelSteps(parts []gjson.Result, placeholders []string, calls *int, open ma
 			step["signature"] = it.own
 			signed = true
 		case !signed:
-			step["signature"] = skipSignature
+			step["signature"] = translate.SkipSignature
 		}
 		out = append(out, step)
 	}
@@ -324,14 +322,14 @@ func resultText(v gjson.Result) string {
 // realSignature reports a signature the model issued: not empty, not the skip
 // marker, not one of the router's stand-ins and not a packed one.
 func realSignature(sig string, placeholders []string) bool {
-	return sig != "" && sig != skipSignature && !strings.HasPrefix(sig, packedPrefix) && !slices.Contains(placeholders, sig)
+	return sig != "" && sig != translate.SkipSignature && !strings.HasPrefix(sig, packedPrefix) && !slices.Contains(placeholders, sig)
 }
 
 // pack makes a call's replay signature from the signed thoughts before it and
 // its own signature.
 func pack(thoughts []string, own string) string {
 	if len(thoughts) == 0 && own == "" {
-		return skipSignature
+		return translate.SkipSignature
 	}
 	return packedPrefix + strings.Join(thoughts, ",") + ":" + own
 }

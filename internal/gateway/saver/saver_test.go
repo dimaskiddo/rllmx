@@ -253,3 +253,15 @@ func TestTheStatsNameTheLevelEachPromptRanAtAndTheCustomLength(t *testing.T) {
 		t.Fatalf("custom length %d", st.CustomChars)
 	}
 }
+
+func TestANamespacedReadToolsOutputIsStillNeverRewritten(t *testing.T) {
+	out := toolDiff()
+	r := requestWith(
+		translate.Message{Role: translate.RoleAssistant, ToolCalls: []translate.ToolCall{{ID: "c1", Name: "ns_read_0a1b", Declared: "read"}}},
+		translate.Message{Role: translate.RoleTool, ToolCallID: "c1", Content: translate.TextPart(out)},
+	)
+	Apply(context.Background(), nil, r, Options{RTK: true})
+	if r.Messages[1].Content[0].Text != out {
+		t.Fatal("a namespaced read result was rewritten")
+	}
+}

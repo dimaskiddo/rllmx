@@ -119,7 +119,7 @@ func (Images) Parse(_ context.Context, _ media.Request, _ media.Client, status i
 		data = append(data, map[string]string{"b64_json": b})
 	}
 	raw, _ := codec.Marshal(map[string]any{"created": media.NowSec(), "data": data})
-	return media.Response{Status: http.StatusOK, Header: map[string]string{"Content-Type": "application/json"}, Body: raw}, nil
+	return media.Response{Status: http.StatusOK, Header: map[string]string{"Content-Type": "application/json"}, Body: raw, Usage: media.GeminiImageUsageOf(body)}, nil
 }
 
 // modelAndRatio splits an optional "-WxH" suffix off a model and picks the

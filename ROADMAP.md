@@ -41,11 +41,13 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Model resolution, aliases and provider prefixes | built |
 | Account selection (fill-first, round-robin, least-busy), per-model locks, cooldown and backoff | built |
 | Format translation and streaming, with strict mode refusing what a destination cannot carry | built |
+| Reasoning replay: signed thinking blocks and signatures survive a restart, sealed in the store | built |
 | Executors for the shipped providers | built |
 | Combos: fallback, round-robin, smart and fusion, with first-token timeouts and nesting | built |
 | Vision and audio adapter for a model that cannot read the turn | built |
 | Response cache, exact or similar, with per-route rules | built |
 | Token savers: tool-output compaction (git, package managers, builds, test runners, compilers, containers, infrastructure), prompt styles, Headroom sidecar, watermark remover | built |
+| Custom prompt presets with example pairs, and a model for Claude Code compaction requests (`x-rllmx-compact-model`) | built |
 | Skills registry, Skills Studio and catalog sync | built |
 | Auto plan: a classifier, a planning combo and a code-combo switch | built |
 | Uptime heartbeat for a push monitor (`UPTIME_HEARTBEAT_URL`, off by default) | built |
@@ -58,7 +60,9 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Provider checks, custom endpoints and models, aliases, header overrides | built |
 | Live model catalog per account and a models.dev catalog sync | built |
 | Quota readers with reset credits and auto-ping | built |
-| Provider and model catalog in sync with 9router 0.6.1 | built |
+| Provider and model catalog in sync with 9router 0.6.5 | built |
+| ChatGPT plan and OpenDesign Go sign-ins, and Cursor session renewal (not tried against a live account) | built |
+| Scheduled model-list sync per provider, merged with the built-in models | built |
 | Google AI Ultra plan, OpenCode console sign-in and MiniMax live model lists (not tried against a live account) | built |
 | Model Auto-Switcher: moves a task to a second model after its request limit | built |
 

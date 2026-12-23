@@ -10,19 +10,19 @@ Each row has a stable identifier, what we do differently, why, and the reference
 |---|---|---|---|
 | 1 | HTTP Server & Routing | 14 | [01-…](design/01-HTTP-Server-and-Routing.md) |
 | 2 | Authentication & Access | 40 | [02-…](design/02-Authentication-and-Access.md) |
-| 3 | Request Pipeline | 9 | [03-…](design/03-Request-Pipeline.md) |
-| 4 | Model Resolution & Combos | 39 | [04-…](design/04-Model-Resolution-and-Combos.md) |
+| 3 | Request Pipeline | 10 | [03-…](design/03-Request-Pipeline.md) |
+| 4 | Model Resolution & Combos | 40 | [04-…](design/04-Model-Resolution-and-Combos.md) |
 | 5 | Account Selection, Error Rules & Backoff | 10 | [05-…](design/05-Account-Selection-and-Backoff.md) |
-| 6 | OAuth & Token Refresh | 34 | [06-…](design/06-OAuth-and-Token-Refresh.md) |
-| 7 | Format Translation | 44 | [07-…](design/07-Format-Translation.md) |
+| 6 | OAuth & Token Refresh | 37 | [06-…](design/06-OAuth-and-Token-Refresh.md) |
+| 7 | Format Translation | 46 | [07-…](design/07-Format-Translation.md) |
 | 8 | Executors | 63 | [08-…](design/08-Executors.md) |
 | 9 | Streaming | 13 | [09-…](design/09-Streaming.md) |
-| 10 | Token Savers | 13 | [10-…](design/10-Token-Savers.md) |
+| 10 | Token Savers | 14 | [10-…](design/10-Token-Savers.md) |
 | 11 | Skills, Session & Auto Plan | 38 | [11-…](design/11-Skills-Session-and-Auto-Plan.md) |
 | 12 | Health, Circuit Breaker & Probe | 13 | [12-…](design/12-Health-Circuit-Breaker-and-Probe.md) |
-| 13 | Media Endpoints | 40 | [13-…](design/13-Media-Endpoints.md) |
+| 13 | Media Endpoints | 41 | [13-…](design/13-Media-Endpoints.md) |
 | 14 | Outbound Network | 18 | [14-…](design/14-Outbound-Network.md) |
-| 15 | Storage | 13 | [15-…](design/15-Storage.md) |
+| 15 | Storage | 14 | [15-…](design/15-Storage.md) |
 | 16 | Usage, Pricing & Quota | 45 | [16-…](design/16-Usage-Pricing-and-Quota.md) |
 | 17 | Configuration | 6 | [17-…](design/17-Configuration.md) |
 | 18 | Web Dashboard | 24 | [18-…](design/18-Web-Dashboard.md) |
@@ -32,7 +32,7 @@ Each row has a stable identifier, what we do differently, why, and the reference
 | 22 | Deferred & Out of Scope | 1 | [22-…](design/22-Deferred-and-Out-of-Scope.md) |
 | 23 | CLI | 2 | [23-…](design/23-CLI.md) |
 | 25 | Outbound Guardrails | 1 | [25-…](design/25-Outbound-Guardrails.md) |
-| **Total** | | **494** | |
+| **Total** | | **504** | |
 
 ## Kinds
 
@@ -40,7 +40,7 @@ Each row is counted once, by the marker in its Why column.
 
 | Kind | Meaning | Rows |
 |---|---|---|
-| Improvement | Differs from the reference for a stated reason | 422 |
+| Improvement | Differs from the reference for a stated reason | 432 |
 | New Feature | Something the reference does not have | 15 |
 | Trade-Off | A deliberate cost | 18 |
 | Scope Cut | A reference feature not adopted | 23 |
@@ -48,7 +48,7 @@ Each row is counted once, by the marker in its Why column.
 | Temporary | Stopgap until a named later change | 1 |
 | Retired | A framework choice or a rule that no longer applies, or a behavior now the reference's own; the identifier stays citable | 0 |
 | Built As Planned | Was only a schedule change and is now done | 0 |
-| **Total** | | **473** |
+| **Total** | | **483** |
 
 How a row is counted:
 - One row is one entry, even when its # cell lists several identifiers (a rule and its mechanical companion stay together).

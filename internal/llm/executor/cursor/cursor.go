@@ -13,6 +13,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 	"github.com/dimaskiddo/rllmx/internal/platform/cache"
 	"github.com/dimaskiddo/rllmx/internal/platform/network"
 	"github.com/dimaskiddo/rllmx/internal/store/dialect"
@@ -51,6 +52,9 @@ const (
 
 // Execute sends one turn.
 func (c *Cursor) Execute(ctx context.Context, req executor.Request) (executor.Response, error) {
+	if strings.HasPrefix(req.Key, upstream.CursorSafeStoragePrefix) {
+		return executor.Response{}, executor.ErrBadAccount
+	}
 	machine := account(req, "machineId")
 	if !validMachine(machine) {
 		return executor.Response{}, ErrMachine

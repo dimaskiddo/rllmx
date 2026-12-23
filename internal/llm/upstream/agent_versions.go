@@ -48,12 +48,12 @@ var (
 	// its data file instead of a row here.
 	agentSpecs = []agentSpec{
 		{name: "claude", pkg: "@anthropic-ai/claude-code", floor: ClaudeCLIFloor, pattern: `(claude-cli/)` + agentVersionRe},
-		{name: "codex", pkg: "@openai/codex", floor: "0.167.1", pattern: `(codex_cli_rs/)` + agentVersionRe, header: "version", anchor: "codex_cli_rs/"},
+		{name: "codex", pkg: "@openai/codex", floor: "0.177.1", pattern: `(codex_cli_rs/)` + agentVersionRe, header: "version", anchor: "codex_cli_rs/"},
 		{name: "gemini-cli", pkg: "@google/gemini-cli", floor: "0.34.0", pattern: `(GeminiCLI/)` + agentVersionRe},
 		{name: "opencode", pkg: "opencode-ai", floor: "1.18.31", pattern: `(opencode/)` + agentVersionRe},
 		{name: "qoder", pkg: "@qoder-ai/qodercli", floor: "1.0.0", pattern: `(qodercli/)` + agentVersionRe, header: "Cosy-Version"},
 		{name: "codebuddy", pkg: "@tencent-ai/codebuddy-code", floor: "2.108.1", pattern: `((?:CLI|IDE|CodeBuddy)/)` + agentVersionRe, anchor: "CodeBuddy/"},
-		{name: "command-code", pkg: "command-code", floor: "1.88.5", header: "x-command-code-version"},
+		{name: "command-code", pkg: "command-code", floor: "1.96.1", header: "x-command-code-version"},
 	}
 )
 

@@ -93,6 +93,8 @@ func replayable(b translate.ThinkingBlock) bool {
 		return b.Signature != ""
 	case "redacted_thinking":
 		return b.Data != ""
+	case "reasoning":
+		return b.Text != "" || b.Signature != ""
 	}
 	return false
 }

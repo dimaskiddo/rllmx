@@ -18,9 +18,10 @@ import (
 type openAIReader struct {
 	started bool
 	// seen is the tool-call indexes already opened and their ids.
-	seen  map[int]string
-	calls int
-	c     *translate.Ctx
+	seen      map[int]string
+	calls     int
+	c         *translate.Ctx
+	reasoning strings.Builder
 }
 
 // NewStreamReader returns the reader for Chat Completions streams.
@@ -53,6 +54,9 @@ func (r *openAIReader) Read(_ string, data []byte) []translate.Chunk {
 		if r := StreamReasoning(d); r != "" {
 			ch.Reasoning = r
 		}
+		if r.c.Taps() {
+			r.reasoning.WriteString(ch.Reasoning)
+		}
 		for _, tc := range d.Get("tool_calls").Array() {
 			ch.ToolCalls = append(ch.ToolCalls, r.toolCall(tc))
 		}
@@ -84,6 +88,13 @@ func (r *openAIReader) toolCall(tc gjson.Result) translate.ToolCallDelta {
 		}
 		r.seen[idx] = d.ID
 		r.calls++
+		if r.c.Taps() {
+			if r.reasoning.Len() > 0 {
+				r.c.TapThinking(translate.ThinkingBlock{Type: "reasoning", Text: r.reasoning.String()})
+				r.reasoning.Reset()
+			}
+			r.c.ToolUse(d.ID)
+		}
 	} else if d.ID == "" || d.ID == r.seen[idx] {
 		d.ID = ""
 	}

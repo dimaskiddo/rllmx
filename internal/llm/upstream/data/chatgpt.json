@@ -1,0 +1,55 @@
+{
+  "id": "chatgpt",
+  "alias": "cgt",
+  "aliases": ["chatgpt-plan", "siwc"],
+  "userAgent": "rllmx",
+  "category": "oauth",
+  "executor": "chatgpt",
+  "forceStream": true,
+  "passthroughModels": true,
+  "display": {
+    "name": "ChatGPT (plan)"
+  },
+  "transport": {
+    "baseUrl": "https://api.openai.com/v1/responses",
+    "format": "openai-responses"
+  },
+  "auth": {
+    "scheme": "bearer",
+    "header": "Authorization"
+  },
+  "oauth": {
+    "flow": "code-pkce",
+    "dialect": "chatgpt",
+    "authorizeUrl": "https://auth.openai.com/api/accounts/authorize",
+    "tokenUrl": "https://auth.openai.com/api/accounts/oauth/token",
+    "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+    "redirect": "fixed",
+    "fixedPort": 1456,
+    "callbackPath": "/auth/callback",
+    "exchange": "form",
+    "params": [
+      { "name": "agent_name_hint", "value": "ChatGPT" },
+      { "name": "resource", "value": "https://api.openai.com/v1" },
+      { "name": "nonce", "value": "{challengeNonce}" }
+    ],
+    "endpoints": {
+      "jwks": "https://auth.openai.com/.well-known/jwks.json",
+      "issuer": "https://auth.openai.com"
+    },
+    "refresh": { "encoding": "form", "leadSeconds": 300 }
+  },
+  "models": [
+    { "id": "gpt-6.3-astra", "name": "GPT 6.3 Astra" },
+    { "id": "gpt-6.2-sol", "name": "GPT 6.2 Sol" },
+    { "id": "gpt-6.2-astra", "name": "GPT 6.2 Astra" },
+    { "id": "gpt-6.1-sol", "name": "GPT 6.1 Sol" },
+    { "id": "gpt-6.1-terra", "name": "GPT 6.1 Terra" },
+    { "id": "gpt-6-sol", "name": "GPT 6.0 Sol" },
+    { "id": "gpt-6-astra", "name": "GPT 6.0 Astra" },
+    { "id": "gpt-6-luna", "name": "GPT 6.0 Luna" },
+    { "id": "gpt-5.6-sol", "name": "GPT 5.6 Sol" },
+    { "id": "gpt-5.6-terra", "name": "GPT 5.6 Terra" },
+    { "id": "gpt-5.6-luna", "name": "GPT 5.6 Luna" }
+  ]
+}

@@ -87,10 +87,10 @@ func TestAFrameEndSplitAcrossReadsOrWrittenWithCRLFStillCounts(t *testing.T) {
 			t.Errorf("%s: a refusal inside the bound was missed: %v", name, verdict)
 		}
 	}
-	if n := frameEnds([]byte("a\n\nb\n\nc"), 0); n != 2 {
+	if n := len(frameBounds([]byte("a\n\nb\n\nc"), 0)); n != 2 {
 		t.Errorf("two frames counted as %d", n)
 	}
-	if n := frameEnds([]byte("a\n\nb\n\nc"), 4); n != 1 {
+	if n := len(frameBounds([]byte("a\n\nb\n\nc"), 4)); n != 1 {
 		t.Errorf("a frame already counted was counted again: %d", n)
 	}
 }

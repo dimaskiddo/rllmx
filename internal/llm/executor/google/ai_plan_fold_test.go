@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 )
 
 func fold(events ...string) ([]gjson.Result, *folder) {
@@ -80,7 +82,7 @@ func TestACallWithNoSignatureAtAllCarriesTheSkipMarker(t *testing.T) {
 		`{"event_type":"step.stop","index":0}`,
 		completed)
 	call := parts(chunks)[0]
-	if call.Get("functionCall.args.a").Int() != 1 || call.Get("thoughtSignature").String() != skipSignature {
+	if call.Get("functionCall.args.a").Int() != 1 || call.Get("thoughtSignature").String() != translate.SkipSignature {
 		t.Fatalf("%s", call.Raw)
 	}
 }

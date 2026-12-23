@@ -98,7 +98,7 @@ func (c *call) comboOrder(ctx context.Context, name string) (policy combo.Policy
 	if extra, adapters, ok := c.adapterOrder(ctx, members, needs); ok {
 		members, c.adapters = extra, adapters
 	}
-	order, found := combo.Order(ctx, policy, members, c.comboCapFunc(ctx, members), open, needs, c.p.d.Rotation, smart)
+	order, found := combo.Order(ctx, policy, members, c.comboCapFunc(ctx, members, needs), open, needs, c.p.d.Rotation, smart)
 	if !found {
 		return policy, nil, c.fail(http.StatusBadRequest, "invalid_request", "The combo names no model"), false
 	}
@@ -111,8 +111,38 @@ func (c *call) comboOrder(ctx context.Context, name string) (policy combo.Policy
 // the last failure.
 func (c *call) walkCombo(ctx context.Context, policy combo.Policy, order []routing.Member, chosen stickyChoice) (Output, *accountFail) {
 	var firstSkipped, last *comboFailure
+	needs := translate.DetectNeeds(c.req)
+	// A nested combo's members that cannot read this turn run after the outer
+	// combo's capable ones: one model answers, so a member unable to serve the
+	// turn is a last resort.
+	if c.deferRest != nil && needs.Any() {
+		split := len(order)
+		caps := c.comboCapFunc(ctx, order, needs)
+		for i, m := range order {
+			if !needs.Met(caps(m)) {
+				split = i
+				break
+			}
+		}
+		if split < len(order) {
+			c.deferRest(order[split:])
+			order = order[:split]
+		}
+	}
+	var deferred []routing.Member
+	var i int
+	// drain queues what the nested combos set aside once the declared members
+	// are spent.
+	drain := func() {
+		if i == len(order)-1 && len(deferred) > 0 {
+			order = append(order, deferred...)
+			deferred = nil
+		}
+	}
 walk:
-	for i, m := range order {
+	for i = 0; i < len(order); i++ {
+		m := order[i]
+		more := i < len(order)-1 || len(deferred) > 0
 		if i > 0 && last != nil {
 			c.logComboSkip(order[i-1], last.fail, m)
 		}
@@ -121,7 +151,7 @@ walk:
 		c.attempt = 0
 		// A later member can still answer, so the client's stream stays closed
 		// until this one writes.
-		c.mayFailover = i < len(order)-1 || c.outerFailover
+		c.mayFailover = more || c.outerFailover
 		// The row names the member being tried, so a failure before an answer
 		// still says which model the request reached.
 		c.row.Provider, c.row.Model = m.Provider, m.Model
@@ -131,8 +161,17 @@ walk:
 			c.row.Provider, c.row.Model = "", m.Combo
 		}
 		mctx, msp := c.span(ctx, "combo.member", Attr{attrProvider, m.Provider}, Attr{attrModel, memberName(m)})
-		mctx, disarm := c.armFirstToken(mctx, policy, m, i < len(order)-1)
-		out, fail := c.member(mctx, m, c.memberShape(m))
+		mctx, disarm := c.armFirstToken(mctx, policy, m, more)
+		var out Output
+		var fail *accountFail
+		if m.Combo != "" && needs.Any() {
+			prev := c.deferRest
+			c.deferRest = func(rest []routing.Member) { deferred = append(deferred, rest...) }
+			out, fail = c.member(mctx, m, c.memberShape(m))
+			c.deferRest = prev
+		} else {
+			out, fail = c.member(mctx, m, c.memberShape(m))
+		}
 		if disarm(ctx, out, fail) {
 			out, fail = c.firstTokenTimedOut()
 			if policy.GraceMS > 0 {
@@ -158,11 +197,13 @@ walk:
 		}
 		last = &comboFailure{out: out, class: c.errClass, connect: c.row.ConnectionID, member: m, fail: fail}
 		if fail.expired || fail.gated || fail.firstToken {
+			drain()
 			continue
 		}
-		if fail.empty && i < len(order)-1 {
+		if fail.empty && more {
 			// No content on a member that is not the last: move on. The last
 			// member's empty answer is returned, below, as it stands.
+			drain()
 			continue
 		}
 		switch classifyMember(fail) {
@@ -176,8 +217,9 @@ walk:
 				firstSkipped = last
 			}
 		case memberRetry:
-			end, stop := c.settleRetry(ctx, fail, out, i == len(order)-1)
+			end, stop := c.settleRetry(ctx, fail, out, !more)
 			if !stop {
+				drain()
 				continue
 			}
 			if ctx.Err() != nil {
@@ -187,6 +229,7 @@ walk:
 			// still the better answer, as it is at the end of the walk.
 			break walk
 		}
+		drain()
 	}
 	if firstSkipped != nil {
 		return c.settle(firstSkipped), firstSkipped.fail
@@ -365,11 +408,11 @@ func (c *call) comboContext(ctx context.Context, dest destination, t routing.Tar
 	c.tctx.BudgetOf = c.p.d.Caps.Budget
 	c.tctx.Levels = c.servedLevels(dest)
 	c.tctx.Placeholders = c.p.d.Caps.Placeholders()
-	if store := newSignatureStore(c.p.d.Signatures, c.in.Caller.ID, dest.model); store != nil {
+	if store := newSignatureStore(c.replays(ctx), c.in.Caller.ID, dest.model); store != nil {
 		c.tctx.Calls = store
 	}
 	c.tctx.Thinking = c.resolveThinking(ctx, dest, t.Thinking, caps, c.tctx.Levels)
-	c.bindThinking(dest)
+	c.bindThinking(ctx, dest)
 	c.upStream = c.clientStream || dest.entry.ForceStream
 }
 
@@ -409,9 +452,9 @@ func (c *call) comboCaps(m routing.Member) (cap upstream.Capability) {
 	return c.p.d.Caps.For(m.Provider, m.Model)
 }
 
-// comboCapFunc answers the capability order for every member, following a combo
-// named as a member to the union of what its own members can read.
-func (c *call) comboCapFunc(ctx context.Context, members []routing.Member) combo.Caps {
+// comboCapFunc answers the capability order for every member. A combo named as a
+// member counts by what one of its own models can read.
+func (c *call) comboCapFunc(ctx context.Context, members []routing.Member, needs translate.Needs) combo.Caps {
 	if !slices.ContainsFunc(members, func(m routing.Member) bool { return m.Combo != "" }) {
 		return c.comboCaps
 	}
@@ -420,40 +463,34 @@ func (c *call) comboCapFunc(ctx context.Context, members []routing.Member) combo
 		if m.Combo == "" {
 			return c.comboCaps(m)
 		}
-		if cap, ok := inner[m.Combo]; ok {
-			return cap
+		if row, ok := inner[m.Combo]; ok {
+			return row
 		}
-		cap := c.nestedCaps(ctx, m.Combo)
-		inner[m.Combo] = cap
-		return cap
+		row := c.nestedCaps(ctx, m.Combo, needs)
+		inner[m.Combo] = row
+		return row
 	}
 }
 
-// nestedCaps is what a combo named as a member can read: the union of its own
-// members, so the outer order does not push behind it a turn it can answer.
-func (c *call) nestedCaps(ctx context.Context, name string) (cap upstream.Capability) {
+// nestedCaps is the row of the first model under a combo that meets every need,
+// else a row that reads nothing. One model serves a request, so what two members
+// read between them does not count.
+func (c *call) nestedCaps(ctx context.Context, name string, needs translate.Needs) upstream.Capability {
 	inner, err := c.expand(ctx, name)
-	if err != nil {
-		return cap
-	}
-	for _, m := range inner {
-		if m.Combo != "" {
-			cap = mergeCaps(cap, c.nestedCaps(ctx, m.Combo))
-			continue
+	if err == nil {
+		for _, m := range inner {
+			var row upstream.Capability
+			if m.Combo != "" {
+				row = c.nestedCaps(ctx, m.Combo, needs)
+			} else {
+				row = c.comboCaps(m)
+			}
+			if needs.Met(row) {
+				return row
+			}
 		}
-		cap = mergeCaps(cap, c.p.d.Caps.For(m.Provider, m.Model))
 	}
-	cap.VisionSet = true
-	return cap
-}
-
-// mergeCaps adds what b can read to a.
-func mergeCaps(a, b upstream.Capability) upstream.Capability {
-	a.Vision = a.Vision || b.ReadsImages()
-	a.PDF = a.PDF || b.PDF
-	a.AudioInput = a.AudioInput || b.AudioInput
-	a.VideoInput = a.VideoInput || b.VideoInput
-	return a
+	return upstream.Capability{VisionSet: true}
 }
 
 // modelOpen reports a model whose breaker is open, so the member order can try
@@ -500,7 +537,7 @@ func (c *call) adapterOrder(ctx context.Context, declared []routing.Member, need
 		return nil, nil, false
 	}
 	capable := 0
-	caps := c.comboCapFunc(ctx, declared)
+	caps := c.comboCapFunc(ctx, declared, needs)
 	for _, m := range declared {
 		if needs.Met(caps(m)) {
 			capable++

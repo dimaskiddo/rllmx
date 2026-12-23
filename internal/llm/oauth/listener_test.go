@@ -221,3 +221,27 @@ func TestAFailedLoginIsLoggedByItsCodeAndNothingElse(t *testing.T) {
 		t.Fatalf("a failed login was not logged: %v", lg.Lines())
 	}
 }
+
+func TestTheListenerDropsAClientIDThatBreaksTheInputBounds(t *testing.T) {
+	sessions := oauth.NewSessions()
+	var mu sync.Mutex
+	var got []string
+	l := &oauth.Listeners{Host: "127.0.0.1", Sessions: sessions, Handle: func(_ context.Context, _ int, _ string, in oauth.Input) error {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, in.ClientID)
+		return nil
+	}}
+	t.Cleanup(l.Close)
+	port := freePort(t)
+	l.Acquire(port, "/cb")
+	for _, id := range []string{"oaiapp_ok", strings.Repeat("a", 300), "has%20space"} {
+		state, _ := sessions.Put(oauth.Session{Port: port, Bind: "b"})
+		get(t, port, "localhost", "/cb?code=c&state="+state+"&client_id="+id)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 3 || got[0] != "oaiapp_ok" || got[1] != "" || got[2] != "" {
+		t.Fatalf("client ids handed on: %q", got)
+	}
+}

@@ -182,7 +182,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 	agy := `{"id":"antigravity","category":"oauth","display":{"name":"AG"},"executor":"antigravity",` +
 		`"transport":{"baseUrl":"` + up.URL + `/v1internal","format":"gemini-cli"},` +
 		`"oauth":{"flow":"code-pkce","noPkce":true,"authorizeUrl":"https://a.example/a","tokenUrl":"https://a.example/t","scope":"s","redirect":"local","exchange":"form","refresh":{"encoding":"form","leadSeconds":300}},` +
-		`"models":[{"id":"claude-opus-5-5-high"}]}`
+		`"models":[{"id":"claude-opus-5-5-high"},{"id":"gemini-4-neon","upstreamId":"gemini-4-neon-high(high)"}]}`
 	cdx := `{"id":"cdx","category":"apikey","display":{"name":"C"},"executor":"codex","forceStream":true,` +
 		`"transport":{"baseUrl":"` + up.URL + `/codex/responses","format":"openai-responses","quirks":{"inlineImages":true}},` +
 		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"cm","levels":["low","medium","high","xhigh"]},{"id":"cm-vision","levels":["low","medium"]},{"id":"cl","lite":true,"levels":["low","medium","high"]}]}`
@@ -200,6 +200,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 			`"oauth":{"flow":"device","deviceUrl":"https://a.example/device","tokenUrl":"https://a.example/token","scope":"s"` + extra + `},"models":[{"id":"m1"}]}`
 	}
 	kim := dev("kim", `,"headers":{"X-Msh-Platform":"rllmx"},"callHeaders":{"X-Msh-Device-Id":"{deviceId}"},"refresh":{"encoding":"form","leadSeconds":300},"account":{"name":"X-Msh-Device-Id","from":["deviceId"]}`)
+	kim = strings.Replace(kim, `"transport":{"baseUrl":"`+up.URL+`/chat/completions","format":"openai"}`, `"transport":{"baseUrl":"`+up.URL+`/chat/completions","format":"openai","platformChatUrl":"`+up.URL+`/v1/chat/completions","platformAnthropicUrl":"`+up.URL+`/anthropic/v1/messages","platformResponsesUrl":"`+up.URL+`/v1/responses","platformKeyPrefix":"sk-kimi-"}`, 1)
 	mus := dev("mus", `,"headers":{"x-api-version":"1.0.0"}`)
 	kc := dev("kc", `,"account":{"name":"X-Kilocode-OrganizationID","from":["orgId"]}`)
 	qwn := `{"id":"qwn","category":"apikey","display":{"name":"Q"},"transport":{"baseUrl":"` + up.URL + `/v1/chat/completions","format":"openai","thinkingFormat":"qwen",` +

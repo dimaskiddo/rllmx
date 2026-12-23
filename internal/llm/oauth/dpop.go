@@ -1,4 +1,4 @@
-package google
+package oauth
 
 import (
 	"crypto/ecdsa"
@@ -40,7 +40,7 @@ func NewDPoPKey() (DPoPKey, error) {
 	}
 	pub, err := priv.PublicKey.Bytes()
 	if err != nil || len(pub) != 1+2*coordLen {
-		return DPoPKey{}, errors.New("google: the device key did not encode")
+		return DPoPKey{}, errors.New("oauth: the device key did not encode")
 	}
 	d, err := priv.Bytes()
 	if err != nil {
@@ -53,6 +53,12 @@ func NewDPoPKey() (DPoPKey, error) {
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+
+// JSON is the key as the object an account stores.
+func (k DPoPKey) JSON() string {
+	raw, _ := codec.Marshal(k)
+	return string(raw)
+}
 
 // Valid reports a private P-256 key with all its members.
 func (k DPoPKey) Valid() bool {
@@ -83,7 +89,7 @@ func CodeJTI(code string) string {
 func (k DPoPKey) Proof(target, jti string, iat int64, nonce string) (string, error) {
 	u, err := url.Parse(target)
 	if err != nil || u.Host == "" {
-		return "", errors.New("google: the proof target is not an address")
+		return "", errors.New("oauth: the proof target is not an address")
 	}
 	priv, err := k.private()
 	if err != nil {
@@ -120,21 +126,21 @@ func (k DPoPKey) Proof(target, jti string, iat int64, nonce string) (string, err
 // private rebuilds the signing key from its members.
 func (k DPoPKey) private() (*ecdsa.PrivateKey, error) {
 	if !k.Valid() {
-		return nil, errors.New("google: the device key is not a private P-256 key")
+		return nil, errors.New("oauth: the device key is not a private P-256 key")
 	}
 	d, err := base64.RawURLEncoding.DecodeString(k.D)
 	if err != nil {
-		return nil, errors.New("google: the device key is not base64url")
+		return nil, errors.New("oauth: the device key is not base64url")
 	}
 	priv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), d)
 	if err != nil {
-		return nil, errors.New("google: the device key is not a P-256 scalar")
+		return nil, errors.New("oauth: the device key is not a P-256 scalar")
 	}
 	return priv, nil
 }
 
 // randomJTI is a fresh proof identifier.
-func randomJTI() (string, error) {
+func RandomJTI() (string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return "", err

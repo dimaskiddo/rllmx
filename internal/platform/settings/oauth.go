@@ -18,10 +18,12 @@ const (
 var oauthClients = map[string]string{
 	"claude": "OAUTH_CLIENT_ID_CLAUDE",
 	"codex":  "OAUTH_CLIENT_ID_CODEX",
-	"github": "OAUTH_CLIENT_ID_GITHUB",
-	"kimi":   "OAUTH_CLIENT_ID_KIMI",
-	"muse":   "OAUTH_CLIENT_ID_MUSE",
-	"nous":   "OAUTH_CLIENT_ID_NOUS",
+	// The ChatGPT plan login registers its own client; this is the placeholder it starts from.
+	"chatgpt": "OAUTH_CLIENT_ID_CHATGPT",
+	"github":  "OAUTH_CLIENT_ID_GITHUB",
+	"kimi":    "OAUTH_CLIENT_ID_KIMI",
+	"muse":    "OAUTH_CLIENT_ID_MUSE",
+	"nous":    "OAUTH_CLIENT_ID_NOUS",
 	// OpenCode Go and Zen share the console's sign-in.
 	"opencode-go": "OAUTH_CLIENT_ID_OPENCODE",
 	"xai":         "OAUTH_CLIENT_ID_XAI",

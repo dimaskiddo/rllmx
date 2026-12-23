@@ -19,6 +19,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/gateway/guardrail"
 	"github.com/dimaskiddo/rllmx/internal/gateway/pipeline"
 	"github.com/dimaskiddo/rllmx/internal/gateway/plan"
+	"github.com/dimaskiddo/rllmx/internal/gateway/saver"
 	"github.com/dimaskiddo/rllmx/internal/gateway/saver/headroom"
 	"github.com/dimaskiddo/rllmx/internal/gateway/skill"
 	"github.com/dimaskiddo/rllmx/internal/gateway/switcher"
@@ -98,24 +99,25 @@ type settingsView struct {
 	ClaudeAutoPing codec.RawMessage `json:"claudeAutoPing"`
 	CodexAutoPing  codec.RawMessage `json:"codexAutoPing"`
 
-	RTKEnabled                  bool   `json:"rtkEnabled"`
-	HeadroomEnabled             bool   `json:"headroomEnabled"`
-	HeadroomURL                 string `json:"headroomUrl"`
-	HeadroomCompressUserMessage bool   `json:"headroomCompressUserMessages"`
-	HeadroomTimeoutMS           int    `json:"headroomTimeoutMs"`
-	CavemanEnabled              bool   `json:"cavemanEnabled"`
-	CavemanLevel                string `json:"cavemanLevel"`
-	CavemanRoutingMode          string `json:"cavemanRoutingMode"`
-	PonytailEnabled             bool   `json:"ponytailEnabled"`
-	PonytailLevel               string `json:"ponytailLevel"`
-	PonytailRoutingMode         string `json:"ponytailRoutingMode"`
-	CustomPromptEnabled         bool   `json:"customPromptEnabled"`
-	CustomPrompt                string `json:"customPrompt"`
-	WatermarkStripEnabled       bool   `json:"watermarkStripEnabled"`
-	GlobalSkillsEnabled         bool   `json:"globalSkillsEnabled"`
-	BuiltinSkillsEnabled        bool   `json:"builtinSkillsEnabled"`
-	CustomSkillsEnabled         bool   `json:"customSkillsEnabled"`
-	EccSkillsEnabled            bool   `json:"eccSkillsEnabled"`
+	RTKEnabled                  bool             `json:"rtkEnabled"`
+	HeadroomEnabled             bool             `json:"headroomEnabled"`
+	HeadroomURL                 string           `json:"headroomUrl"`
+	HeadroomCompressUserMessage bool             `json:"headroomCompressUserMessages"`
+	HeadroomTimeoutMS           int              `json:"headroomTimeoutMs"`
+	CavemanEnabled              bool             `json:"cavemanEnabled"`
+	CavemanLevel                string           `json:"cavemanLevel"`
+	CavemanRoutingMode          string           `json:"cavemanRoutingMode"`
+	PonytailEnabled             bool             `json:"ponytailEnabled"`
+	PonytailLevel               string           `json:"ponytailLevel"`
+	PonytailRoutingMode         string           `json:"ponytailRoutingMode"`
+	CustomPromptEnabled         bool             `json:"customPromptEnabled"`
+	CustomPrompt                string           `json:"customPrompt"`
+	CustomPromptConfig          codec.RawMessage `json:"customPromptConfig,omitempty"`
+	WatermarkStripEnabled       bool             `json:"watermarkStripEnabled"`
+	GlobalSkillsEnabled         bool             `json:"globalSkillsEnabled"`
+	BuiltinSkillsEnabled        bool             `json:"builtinSkillsEnabled"`
+	CustomSkillsEnabled         bool             `json:"customSkillsEnabled"`
+	EccSkillsEnabled            bool             `json:"eccSkillsEnabled"`
 
 	StrictTranslationEnabled bool   `json:"strictTranslationEnabled"`
 	ToolLoopMode             string `json:"toolLoopMode"`
@@ -286,6 +288,7 @@ func (h *Settings) view(d document.Doc) settingsView {
 		PonytailRoutingMode:          d.Str("ponytailRoutingMode", "smart"),
 		CustomPromptEnabled:          d.Bool("customPromptEnabled", false),
 		CustomPrompt:                 d.Str("customPrompt", ""),
+		CustomPromptConfig:           rawObject(d, "customPromptConfig", ""),
 		WatermarkStripEnabled:        d.Bool("watermarkStripEnabled", false),
 		GlobalSkillsEnabled:          d.Bool("globalSkillsEnabled", true),
 		BuiltinSkillsEnabled:         d.Bool("builtinSkillsEnabled", true),
@@ -384,6 +387,7 @@ var settingsRules = map[string]settingRule{
 	"ponytailRoutingMode":             enumRule("smart", "always"),
 	"customPromptEnabled":             boolRule,
 	"customPrompt":                    multilineRule(4000),
+	"customPromptConfig":              promptConfigRule,
 	"watermarkStripEnabled":           boolRule,
 	"strictTranslationEnabled":        boolRule,
 	"toolLoopMode":                    enumRule("off", "nudge", "block"),
@@ -707,6 +711,66 @@ func textRule(max int) settingRule {
 		out, _ := codec.Marshal(s)
 		return string(out), ""
 	}
+}
+
+// Bounds on the prompt presets: the active preset's pairs go into every request.
+const (
+	maxPromptConfig  = 1 << 20
+	maxPromptPresets = 50
+	maxPromptPairs   = 20
+	maxPromptText    = 4000
+)
+
+// promptConfigRule validates the named prompt presets: unique trimmed names,
+// a system text and complete user/assistant pairs, the active name among them,
+// and every size bounded.
+func promptConfigRule(raw codec.RawMessage) (string, string) {
+	if len(raw) > maxPromptConfig {
+		return "", "is too large"
+	}
+	var cfg saver.PromptConfig
+	if err := codec.Unmarshal(raw, &cfg); err != nil {
+		return "", "must be an object"
+	}
+	if len(cfg.Presets) > maxPromptPresets {
+		return "", "has too many presets"
+	}
+	prose := multilineRule(maxPromptText)
+	names := map[string]bool{}
+	for i, p := range cfg.Presets {
+		if strings.TrimSpace(p.Name) == "" || p.Name != strings.TrimSpace(p.Name) || len(p.Name) > 100 || text.HasControl(p.Name) {
+			return "", "has an invalid preset name"
+		}
+		key := strings.ToLower(p.Name)
+		if names[key] {
+			return "", "has repeated preset names"
+		}
+		names[key] = true
+		if len(p.Pairs) > maxPromptPairs {
+			return "", "has too many example pairs"
+		}
+		texts := []string{p.System}
+		for _, pair := range p.Pairs {
+			if strings.TrimSpace(pair.User) == "" || strings.TrimSpace(pair.Assistant) == "" {
+				return "", "has an incomplete example pair"
+			}
+			texts = append(texts, pair.User, pair.Assistant)
+		}
+		for _, t := range texts {
+			enc, _ := codec.Marshal(t)
+			if _, why := prose(enc); why != "" {
+				return "", "has a preset text that " + why
+			}
+		}
+		cfg.Presets[i] = p
+	}
+	if cfg.Active != "" || len(cfg.Presets) > 0 {
+		if !slices.ContainsFunc(cfg.Presets, func(p saver.Preset) bool { return p.Name == cfg.Active }) {
+			return "", "names an active preset that does not exist"
+		}
+	}
+	b, _ := codec.Marshal(cfg)
+	return string(b), ""
 }
 
 // multilineRule is textRule for a block of prose: it keeps line breaks and tabs

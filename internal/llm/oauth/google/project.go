@@ -19,8 +19,11 @@ const (
 	projectResult = time.Hour
 	// lookupTries and lookupPause bound the onboarding a lookup falls back to; a
 	// request is waiting, so it is shorter than the login's.
-	lookupTries = 2
-	lookupPause = 12 * time.Second
+	lookupTries = 5
+	lookupPause = 2 * time.Second
+	// failedLookup keeps a negative answer for a while: an account Google will
+	// not provision would otherwise pay the poll on every request.
+	failedLookup = 5 * time.Minute
 )
 
 // ProjectStore is the part of the connection store the resolver writes to.
@@ -59,13 +62,25 @@ func (p *ProjectResolver) Project(ctx context.Context, conn repository.Connectio
 	}
 	f := oauth.Flow{Provider: e.ID, OAuth: *e.OAuth}
 	key := dialect.HashKey(conn.ID, access)
+	failKey := dialect.HashKey("project-failed", conn.ID)
+	if p.Cache != nil {
+		if v, ok := p.Cache.Get(cache.Connections, failKey); ok && len(v) > 0 && string(v) == "1" {
+			return "", &oauth.Error{Class: oauth.ClassRejected}
+		}
+	}
 	load := func(ctx context.Context) ([]byte, error) {
 		project, tier := loadCodeAssist(ctx, p.Tokens, f, access, oauth.CallHeaders(f, ""), e.ID == "gemini-cli")
 		if project == "" {
 			project = p.onboard(ctx, f, access, tier)
 		}
 		if project == "" {
+			if p.Cache != nil && ctx.Err() == nil {
+				p.Cache.Set(cache.Connections, failKey, []byte("1"), failedLookup)
+			}
 			return nil, &oauth.Error{Class: oauth.ClassRejected}
+		}
+		if p.Cache != nil {
+			p.Cache.Delete(cache.Connections, failKey)
 		}
 		p.keep(ctx, conn.ID, project)
 		return []byte(project), nil
@@ -89,7 +104,7 @@ func (p *ProjectResolver) onboard(ctx context.Context, f oauth.Flow, access, tie
 	if u == "" {
 		return ""
 	}
-	body := `{"tierId":` + document.Encode(tier) + `,"metadata":` + googleMetadata + `}`
+	body := `{"tier_id":` + document.Encode(tier) + `,"metadata":` + googleMetadata + `}`
 	headers := oauth.WithEntry(oauth.CallHeaders(f, ""), "Authorization", "Bearer "+access)
 	for try := range lookupTries {
 		if try > 0 && p.Tokens.Wait(ctx, lookupPause) != nil {

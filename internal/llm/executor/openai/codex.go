@@ -69,9 +69,23 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 		req.Auth = &a
 	}
 	rule := c.busyRule(req)
+	recovered := false
 	for attempt := 0; ; attempt++ {
 		resp, err := c.Default.Execute(ctx, req)
-		if err != nil || resp.Status < 200 || resp.Status > 299 || !executor.IsEventStream(resp.Header) {
+		if err != nil {
+			return resp, err
+		}
+		if resp.Status == http.StatusBadRequest && !req.Compact && !recovered && hasEncryptedReasoning(req.Body) {
+			raw := executor.FailedBody(resp)
+			if rejectedReasoning(resp.Status, raw) {
+				recovered = true
+				req.Body = withoutEncryptedReasoning(req.Body)
+				attempt--
+				continue
+			}
+			return executor.ReplyWith(resp, resp.Status, raw, "application/json"), nil
+		}
+		if resp.Status < 200 || resp.Status > 299 || !executor.IsEventStream(resp.Header) {
 			return resp, err
 		}
 		// The handshake is held for any number of accounts: releasing it would
@@ -84,6 +98,15 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 			return resp, nil
 		case peekFull:
 			return failureResponse(capacityMessage), nil
+		case peekRejected:
+			// peekStreamMode closed the body and returned none.
+			if !req.Compact && !recovered && ctx.Err() == nil && hasEncryptedReasoning(req.Body) {
+				recovered = true
+				req.Body = withoutEncryptedReasoning(req.Body)
+				attempt--
+				continue
+			}
+			return rejectedResponse(), nil
 		}
 		// A refusal before any output says nothing about this account's data: a
 		// rate limit or an overload is another account's to serve, so it leaves as
@@ -142,6 +165,7 @@ func shapeCodex(req executor.Request) (body []byte, lite bool) {
 		b = executor.SetValue(b, "instructions", executor.Instruction("codex"))
 	}
 	b = cacheKey(b, req.Session)
+	b = dropForeignReasoning(b)
 
 	b = codexReasoning(b, req.Levels, lite)
 	b = codexServiceTier(b)
@@ -151,6 +175,96 @@ func shapeCodex(req executor.Request) (body []byte, lite bool) {
 		b = executor.Remove(b, "parallel_tool_calls")
 	}
 	return keepOnly(b, codexFields), lite
+}
+
+// rejectedReasoning reports an answer that refused an encrypted reasoning item.
+func rejectedReasoning(status int, raw []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	low := bytes.ToLower(raw)
+	if bytes.Contains(low, []byte("invalid_encrypted_content")) {
+		return true
+	}
+	if !bytes.Contains(low, []byte("encrypted")) {
+		return false
+	}
+	return bytes.Contains(low, []byte("could not be verified")) ||
+		bytes.Contains(low, []byte("could not be decrypted")) ||
+		bytes.Contains(low, []byte("was not issued to this caller"))
+}
+
+// withoutEncryptedReasoning removes reasoning items carrying encrypted_content.
+func withoutEncryptedReasoning(body []byte) []byte {
+	input := gjson.GetBytes(body, "input")
+	if !input.IsArray() {
+		return body
+	}
+	var out []string
+	removed := false
+	for _, it := range input.Array() {
+		if it.Get("type").String() == "reasoning" && it.Get("encrypted_content").Exists() {
+			removed = true
+			continue
+		}
+		out = append(out, it.Raw)
+	}
+	if !removed {
+		return body
+	}
+	return executor.SetRaw(body, "input", "["+strings.Join(out, ",")+"]")
+}
+
+// hasEncryptedReasoning reports a body that carries a reasoning item with a blob.
+func hasEncryptedReasoning(body []byte) bool {
+	for _, it := range gjson.GetBytes(body, "input").Array() {
+		if it.Get("type").String() == "reasoning" && it.Get("encrypted_content").Type == gjson.String && it.Get("encrypted_content").String() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// rejectedResponse is the 400 the pipeline sees when the reasoning retry was
+// already used or not possible.
+func rejectedResponse() executor.Response {
+	body := `{"error":{"message":"reasoning could not be replayed","type":"invalid_request_error","code":"invalid_encrypted_content"}}`
+	return executor.Response{
+		Status: http.StatusBadRequest,
+		Header: http.Header{"Content-Type": {"application/json"}},
+		Body:   io.NopCloser(strings.NewReader(body)),
+	}
+}
+
+// codexSealed starts every reasoning blob Codex issues.
+const codexSealed = "gAAAA"
+
+// dropForeignReasoning removes the reasoning blobs another backend sealed, which
+// Codex refuses the whole request over. A summary stays without its blob.
+func dropForeignReasoning(b []byte) []byte {
+	input := gjson.GetBytes(b, "input")
+	if !input.IsArray() {
+		return b
+	}
+	items := input.Array()
+	out := make([]string, 0, len(items))
+	changed := false
+	for _, it := range items {
+		blob := it.Get("encrypted_content")
+		if it.Get("type").String() != "reasoning" || blob.Type != gjson.String || strings.HasPrefix(blob.String(), codexSealed) {
+			out = append(out, it.Raw)
+			continue
+		}
+		changed = true
+		if len(it.Get("summary").Array()) > 0 {
+			bare, _ := sjson.Delete(it.Raw, "encrypted_content")
+			out = append(out, bare)
+		}
+	}
+	if !changed {
+		return b
+	}
+	return executor.SetRaw(b, "input", "["+strings.Join(out, ",")+"]")
 }
 
 // cacheKey makes the keyed session the backend's cache key. A key the client
@@ -192,13 +306,43 @@ func codexReasoning(b []byte, levels []string, lite bool) []byte {
 		b = executor.SetValue(b, "reasoning.summary", "auto")
 	}
 	if effort != "none" {
-		return executor.SetRaw(b, "include", `["reasoning.encrypted_content"]`)
+		return withInclude(b, "reasoning.encrypted_content")
 	}
 	return executor.Remove(b, "include")
 }
 
+// withInclude adds value to the include list without dropping what the client
+// asked for.
+func withInclude(b []byte, value string) []byte {
+	cur := gjson.GetBytes(b, "include")
+	if !cur.IsArray() {
+		return executor.SetRaw(b, "include", `["`+value+`"]`)
+	}
+	for _, v := range cur.Array() {
+		if v.String() == value {
+			return b
+		}
+	}
+	items := make([]string, 0, len(cur.Array())+1)
+	for _, v := range cur.Array() {
+		items = append(items, v.Raw)
+	}
+	items = append(items, `"`+value+`"`)
+	return executor.SetRaw(b, "include", "["+strings.Join(items, ",")+"]")
+}
+
 func normalizeEffort(v string, levels []string, lite bool) string {
 	switch {
+	case v == "persistent":
+		// Codex manages long-running turns itself; the wire only takes the word
+		// on models that list it.
+		if slices.Contains(levels, "persistent") {
+			return "disabled"
+		}
+		if lite {
+			return "medium"
+		}
+		return "low"
 	case slices.Contains(levels, v):
 		return v
 	case lite && (v == "none" || v == "minimal"):

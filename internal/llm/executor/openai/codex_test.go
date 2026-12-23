@@ -532,3 +532,66 @@ func TestAQuietCodexStartIsReleasedAtTheJSONIdleForABufferedCall(t *testing.T) {
 		t.Fatalf("took %v: the minute-long peek bound ran", took)
 	}
 }
+
+func TestCodexDropsAReasoningBlobItDidNotSeal(t *testing.T) {
+	in := `{"model":"m","input":[` +
+		`{"type":"reasoning","summary":[{"type":"summary_text","text":"a"}],"encrypted_content":"EuYBforeign"},` +
+		`{"type":"reasoning","summary":[],"encrypted_content":"EuYBforeign"},` +
+		`{"type":"reasoning","summary":[],"encrypted_content":"gAAAAAown"},` +
+		`{"type":"compaction","encrypted_content":"opaque"}]}`
+	out, _ := shapeCodex(codexReq(in, nil))
+	items := gjson.GetBytes(out, "input").Array()
+	if len(items) != 3 || items[0].Get("encrypted_content").Exists() || items[0].Get("summary.0.text").String() != "a" ||
+		items[1].Get("encrypted_content").String() != "gAAAAAown" || items[2].Get("encrypted_content").String() != "opaque" {
+		t.Fatalf("%s", gjson.GetBytes(out, "input").Raw)
+	}
+}
+
+const (
+	rejectedBody = "event: error\ndata: {\"error\":{\"code\":\"invalid_encrypted_content\",\"message\":\"x\"}}\n\n"
+	withBlob     = `{"model":"m","input":[{"type":"reasoning","summary":[],"encrypted_content":"gAAAAAown"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`
+)
+
+func TestARejectedReasoningBlobIsResentOnceWithoutIt(t *testing.T) {
+	up := tests.NewUpstream(t, sse(rejectedBody), sse(okStream))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/r", func(r *executor.Request) { r.Body = []byte(withBlob) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	calls := up.Calls()
+	if resp.Status != 200 || string(got) != okStream || len(calls) != 2 {
+		t.Fatalf("status %d after %d calls: %q", resp.Status, len(calls), got)
+	}
+	if !gjson.GetBytes(calls[0].Body, "input.0.encrypted_content").Exists() || gjson.GetBytes(calls[1].Body, "input.#(type==\"reasoning\")").Exists() {
+		t.Fatalf("the resend kept the blob or the first call lacked it:\n%s\n%s", calls[0].Body, calls[1].Body)
+	}
+}
+
+func TestARejectionAfterTheResendEndsAs400(t *testing.T) {
+	up := tests.NewUpstream(t, sse(rejectedBody))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/r", func(r *executor.Request) { r.Body = []byte(withBlob) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Status != http.StatusBadRequest || len(up.Calls()) != 2 {
+		t.Fatalf("status %d after %d calls", resp.Status, len(up.Calls()))
+	}
+}
+
+func TestARejectionWithNoBlobToDropEndsAs400AtOnce(t *testing.T) {
+	up := tests.NewUpstream(t, sse(rejectedBody), sse(okStream))
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/r", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Status != http.StatusBadRequest || len(up.Calls()) != 1 {
+		t.Fatalf("status %d after %d calls", resp.Status, len(up.Calls()))
+	}
+}

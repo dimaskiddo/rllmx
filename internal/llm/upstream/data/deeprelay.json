@@ -105,6 +105,14 @@
     {
       "id": "gpt-oss-120b",
       "name": "GPT-OSS 120B"
+    },
+    {
+      "id": "glm-5.4",
+      "name": "GLM 5.4"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214"
     }
   ]
 }

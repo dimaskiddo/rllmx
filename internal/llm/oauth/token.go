@@ -134,9 +134,15 @@ func NewTokenClient(allow *network.Allow) *TokenClient {
 // own way; the rest send the standard call, with the client's secret when the
 // application has one.
 func (c *TokenClient) Exchange(ctx context.Context, f Flow, code, redirect, verifier, state string) (Tokens, error) {
+	return c.ExchangeFrom(ctx, f, CodeExchange{Code: code, Verifier: verifier, Redirect: redirect}, state)
+}
+
+// ExchangeFrom is Exchange for a login that also read what the callback carried.
+func (c *TokenClient) ExchangeFrom(ctx context.Context, f Flow, in CodeExchange, state string) (Tokens, error) {
 	if d, ok := c.dials().Code[f.Dialect]; ok {
-		return d.Exchange(ctx, c, f, CodeExchange{Code: code, Verifier: verifier, Redirect: redirect})
+		return d.Exchange(ctx, c, f, in)
 	}
+	code, redirect, verifier := in.Code, in.Redirect, in.Verifier
 	fields := map[string]string{
 		"grant_type": "authorization_code", "client_id": f.ClientID, "code": code,
 		"redirect_uri": redirect,
@@ -275,10 +281,19 @@ func (c *TokenClient) PostJSON(ctx context.Context, target, body string, headers
 	return c.do(ctx, http.MethodPost, target, "application/json", []byte(body), headers)
 }
 
+// RefusalClass is the class of a token answer that was not a success: a server
+// fault is a transport problem to retry, any other refusal is read by its code.
+func RefusalClass(status int, raw []byte) Class {
+	if status >= 500 {
+		return ClassTransport
+	}
+	return Classify(raw)
+}
+
 // Classify reduces an error body to a class by the codes both providers use.
 func Classify(body []byte) Class {
 	lower := strings.ToLower(string(body))
-	for _, code := range []string{"invalid_grant", "refresh_token_reused", "refresh_token_expired", "refresh_token_invalidated"} {
+	for _, code := range []string{"invalid_grant", "invalid_refresh_token", "token_expired", "invalid_client", "refresh_token_reused", "refresh_token_expired", "refresh_token_invalidated"} {
 		if strings.Contains(lower, code) {
 			return ClassInvalidGrant
 		}

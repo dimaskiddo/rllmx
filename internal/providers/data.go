@@ -42,10 +42,16 @@ func newData(app *App, version string) *Data {
 	sqlite := s.Engine == settings.EngineSQLite
 	jobList := append(
 		data.MainJobs(func() *repository.Store { return d.Runner.Store() }, crons, sqlite),
+		data.ReplayJobs(func() *repository.Store { return d.Runner.Store() }, crons)...,
+	)
+	jobList = append(jobList,
 		data.AnalyticsJobs(func() *analytics.Store { return d.Runner.Analytics() }, func() int { return s.RetentionDays }, crons, app.Log, sqlite)...,
 	)
 	if sched.AgentVersions {
 		jobList = append(jobList, agentVersionJob(app, app.Log, sched.AgentVersion))
+	}
+	if sched.ProviderModelsOn {
+		jobList = append(jobList, providerModelsJob(app, app.Log, sched.ProviderModels))
 	}
 	jobs := data.NewJobSet(jobList, sched.Enabled, app.Context(), app.Log, time.Now)
 	d.Jobs = jobs
@@ -106,18 +112,20 @@ func openMain(app *App, s *settings.Store, version string) func(context.Context)
 			return nil, err
 		}
 		writer := usage.NewWriter(analytics.WriterOptions{})
+		replay := store.Replay().NewWriter()
 		return &data.Opened{
-			Store: store, Analytics: usage, Writer: writer, Warnings: warnings,
-			// The writer goes first: it is still draining rows into the usage
-			// store, so neither store may close under it. The drain is bounded,
-			// because shutdown waits on this call.
+			Store: store, Analytics: usage, Writer: writer, Replay: replay, Warnings: warnings,
+			// The writers go first: they are still draining rows into their
+			// stores, so neither store may close under them. The drain is
+			// bounded, because shutdown waits on this call.
 			Close: func() error {
 				ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 				defer cancel()
 				werr := writer.Close(ctx)
+				rerr := replay.Close(ctx)
 				aerr := usage.Close(ctx)
 				cerr := store.Checkpoint(ctx)
-				return errors.Join(werr, aerr, cerr)
+				return errors.Join(werr, rerr, aerr, cerr)
 			},
 		}, nil
 	}

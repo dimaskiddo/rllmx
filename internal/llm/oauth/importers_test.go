@@ -109,3 +109,43 @@ func TestAKiroRefreshPasteNeverReachesAHostItNamed(t *testing.T) {
 		}
 	}
 }
+
+func TestACursorImportStoresTheDeviceKeyAsAnObjectAndNeedsBothHalves(t *testing.T) {
+	key, err := oauth.NewDPoPKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := "TOKEN-" + strings.Repeat("c", 60)
+	refresh := upstream.CursorRefreshPrefix + "abc"
+	svc, accounts := importerService(t, "cur", "cursor")
+	if _, err := svc.ImportToken(context.Background(), "cur", map[string]string{
+		"accessToken": token, "machineId": "m1", "refreshToken": refresh, "dpopJwk": key.JSON(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	psd := gjson.Parse(accounts.made[0].PSD)
+	if !psd.Get("dpopJwk").IsObject() || psd.Get("dpopJwk.d").String() != key.D {
+		t.Fatalf("the key must be stored as an object so its scalar is sealed: %s", accounts.made[0].PSD)
+	}
+	bad := map[string]map[string]string{
+		"token only":    {"refreshToken": refresh},
+		"key only":      {"dpopJwk": key.JSON()},
+		"foreign rt":    {"refreshToken": "rt_abc", "dpopJwk": key.JSON()},
+		"public key":    {"refreshToken": refresh, "dpopJwk": `{"kty":"EC","crv":"P-256","x":"a","y":"b"}`},
+		"not an object": {"refreshToken": refresh, "dpopJwk": `"x"`},
+	}
+	for name, extra := range bad {
+		svc, accounts := importerService(t, "cur", "cursor")
+		values := map[string]string{"accessToken": token, "machineId": "m1"}
+		for k, v := range extra {
+			values[k] = v
+		}
+		if _, err := svc.ImportToken(context.Background(), "cur", values); !errors.Is(err, oauth.ErrImportField) || len(accounts.made) != 0 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	svc, _ = importerService(t, "cur", "cursor")
+	if _, err := svc.ImportToken(context.Background(), "cur", map[string]string{"accessToken": upstream.CursorSafeStoragePrefix + token, "machineId": "m1"}); !errors.Is(err, oauth.ErrImport) {
+		t.Fatalf("a desktop-encrypted login: %v", err)
+	}
+}

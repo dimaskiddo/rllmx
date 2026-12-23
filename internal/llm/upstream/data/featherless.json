@@ -41,6 +41,22 @@
     {
       "id": "moonshotai/Kimi-K2.5",
       "name": "Kimi K2.5"
+    },
+    {
+      "id": "Amazon-FMR/Ergo",
+      "name": "Amazon Ergo"
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214"
+    },
+    {
+      "id": "moonshotai/Kimi-K3.1-Pro",
+      "name": "Kimi K3.1 Pro"
+    },
+    {
+      "id": "Qwen/Qwen4-35B-A3B",
+      "name": "Qwen4 35B A3B"
     }
   ]
 }

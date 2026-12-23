@@ -71,11 +71,12 @@ type Job struct {
 	// on each passed-through OpenAI delta that carries none of its own.
 	ReasoningAliasFields bool
 	// OnThinking receives each signed thinking block of a passed-through Claude
-	// stream once it closes. It only reads: the client's stream is not changed.
-	// A translated stream reports through Ctx.OnThinking instead.
+	// stream once it closes, and the reasoning that came before each call of a
+	// passed-through Chat Completions stream. It only reads: the client's stream
+	// is not changed. A translated stream reports through Ctx.OnThinking instead.
 	OnThinking func(translate.ThinkingBlock)
-	// OnToolUse receives the id of each tool call of a passed-through Claude
-	// stream, in order, after the thinking blocks that preceded it.
+	// OnToolUse receives the id of each tool call of a passed-through stream, in
+	// order, after the thinking that preceded it.
 	OnToolUse func(id string)
 }
 

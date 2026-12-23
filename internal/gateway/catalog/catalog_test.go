@@ -663,3 +663,29 @@ func TestAzurePoolDeploymentsArePublishedBesideTheStaticModels(t *testing.T) {
 		t.Fatalf("a pooled name repeated or a fixed deployment was published: %v", got)
 	}
 }
+
+// A model row that lists its thinking levels publishes those, since a request is
+// clamped to them.
+func TestTheModelListPublishesTheRowsOwnThinkingLevels(t *testing.T) {
+	r := newRig(t)
+	row := `{"id":"lv","category":"apikey","display":{"name":"L"},"transport":{"baseUrl":"https://l.example/v1/chat/completions","format":"openai"},"models":[{"id":"m1","levels":["low","high"]}]}`
+	reg, err := upstream.Load(fstest.MapFS{"data/lv.json": {Data: []byte(row)}}, "data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := upstream.LoadCapabilities(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	caps.Declare("lv", "m1", upstream.Declared{Reasoning: &yes})
+	r.wire(reg, caps)
+	r.conns.list = []repository.Connection{conn("c1", "lv", `{"apiKey":"k"}`)}
+	e, found, err := r.c.Get(context.Background(), anyone, "lv/m1")
+	if err != nil || !found {
+		t.Fatalf("found %v, %v", found, err)
+	}
+	if got := strings.Join(e.Levels, ","); got != "low,high" {
+		t.Fatalf("levels %q", got)
+	}
+}

@@ -116,6 +116,7 @@ func TestEachProviderReadsItsOwnAnswer(t *testing.T) {
 		provider string
 		auth     string
 		data     string
+		token    string
 		host     string
 		path     string
 		body     string
@@ -145,7 +146,7 @@ func TestEachProviderReadsItsOwnAnswer(t *testing.T) {
 		},
 		{
 			name: "kimi", provider: "kimi", auth: "apikey",
-			host: "api.kimi.com", path: "/coding/v1/usages",
+			host: "api.kimi.com", path: "/coding/v1/usages", token: "sk-kimi-secret",
 			body:     `{"usage":{"limit":100,"used":25,"resetTime":"2026-11-20T00:00:00Z"},"limits":[{"name":"minute","detail":{"limit":10,"remaining":4}}]}`,
 			wantPlan: "Kimi Coding", wantKey: "Weekly", wantUsed: 25, wantTot: 100, wantLeft: 75,
 		},
@@ -225,7 +226,11 @@ func TestEachProviderReadsItsOwnAnswer(t *testing.T) {
 			if tt.provider == "ollama" {
 				s.on("ollama.com", "/api/me", `{"Plan":"cloud"}`)
 			}
-			r := testReader(s, connOf(tt.provider, tt.auth, tt.data), "secret")
+			token := tt.token
+			if token == "" {
+				token = "secret"
+			}
+			r := testReader(s, connOf(tt.provider, tt.auth, tt.data), token)
 			out, err := r.Read(context.Background(), connOf(tt.provider, tt.auth, tt.data), true)
 			if err != nil {
 				t.Fatalf("%v", err)
@@ -271,11 +276,11 @@ func TestAReadingCarriesTheCredentialTheProviderExpects(t *testing.T) {
 	}
 
 	key := newStub().on("api.kimi.com", "/coding/v1/usages", `{"usage":{"limit":10,"used":1}}`)
-	kr = testReader(key, connOf("kimi", "apikey", ""), "sk-kimi")
+	kr = testReader(key, connOf("kimi", "apikey", ""), "sk-kimi-plan")
 	if _, err := kr.Read(context.Background(), connOf("kimi", "apikey", ""), true); err != nil {
 		t.Fatal(err)
 	}
-	if got := key.header("api.kimi.com/coding/v1/usages", "x-api-key"); got != "sk-kimi" {
+	if got := key.header("api.kimi.com/coding/v1/usages", "x-api-key"); got != "sk-kimi-plan" {
 		t.Fatalf("kimi key header %q", got)
 	}
 }

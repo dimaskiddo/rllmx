@@ -61,10 +61,10 @@ func ApplyParams(body []byte, rules []upstream.ParamRule) []byte {
 	return body
 }
 
-// defaultField sets a dotted path to a string when the client left it absent,
-// null or blank. A parent on the way that is not an object is replaced by one,
-// because the upstream reads the field there or not at all.
-func defaultField(body []byte, path, value string) []byte {
+// defaultField sets a dotted path to value (a JSON value) when the client left
+// it absent, null or blank. A parent on the way that is not an object is
+// replaced by one, because the upstream reads the field there or not at all.
+func defaultField(body []byte, path string, value codec.RawMessage) []byte {
 	if v := gjson.GetBytes(body, path); v.Exists() && v.Type != gjson.Null && (v.Type != gjson.String || strings.TrimSpace(v.String()) != "") {
 		return body
 	}
@@ -75,7 +75,19 @@ func defaultField(body []byte, path, value string) []byte {
 			}
 		}
 	}
-	if next, err := sjson.SetBytes(body, path, value); err == nil {
+	raw := strings.TrimSpace(string(value))
+	if !strings.HasPrefix(raw, "\"") {
+		// already a JSON value (number, bool, object)
+		if next, err := sjson.SetRawBytes(body, path, []byte(raw)); err == nil {
+			return next
+		}
+		return body
+	}
+	var s string
+	if codec.Unmarshal([]byte(raw), &s) != nil {
+		return body
+	}
+	if next, err := sjson.SetBytes(body, path, s); err == nil {
 		return next
 	}
 	return body

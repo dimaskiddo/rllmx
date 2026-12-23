@@ -84,6 +84,13 @@
     },
     {
       "provider": "github",
+      "pattern": "gpt-6*",
+      "rename": {
+        "max_tokens": "max_completion_tokens"
+      }
+    },
+    {
+      "provider": "github",
       "pattern": "o[134]-*",
       "rename": {
         "max_tokens": "max_completion_tokens"
@@ -157,6 +164,13 @@
       "provider": "volcengine-ark",
       "pattern": "*kimi*",
       "capOutput": 32768
+    },
+    {
+      "provider": "nvidia",
+      "pattern": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "defaults": {
+        "chat_template_kwargs.force_nonempty_content": true
+      }
     }
   ]
 }

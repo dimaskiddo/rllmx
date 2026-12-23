@@ -213,3 +213,21 @@ func TestTheOpenDesignControlKeyIsSealedWithTheConnection(t *testing.T) {
 		t.Fatalf("a workspace id is not a secret and must stay readable: %s", sealed)
 	}
 }
+
+func TestTheDeviceKeyScalarIsSealedWithTheConnection(t *testing.T) {
+	box := tests.Box(t, tests.DBSecret)
+	doc := `{"providerSpecificData":{"dpopJwk":{"kty":"EC","crv":"P-256","x":"PUB-X","y":"PUB-Y","d":"PRIVATE-SCALAR"}}}`
+	sealed, err := sealFields(box, doc, "", connSecretPaths, connAAD("c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(sealed, "PRIVATE-SCALAR") {
+		t.Fatalf("the device private key was stored in the clear: %s", sealed)
+	}
+	if !strings.Contains(sealed, "PUB-X") {
+		t.Fatalf("the public half is not a secret and must stay readable: %s", sealed)
+	}
+	if opened, ok := openFields(box, sealed, connSecretPaths, connAAD("c")); !ok || opened != doc {
+		t.Fatalf("opened %q, ok %v", opened, ok)
+	}
+}

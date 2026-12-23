@@ -270,3 +270,19 @@ func TestAResponsesAnswerGivesTheClientsToolNameBack(t *testing.T) {
 		t.Fatalf("stream name = %+v", chunks)
 	}
 }
+
+func TestAnotherWiresSignatureIsNotSentAsEncryptedContent(t *testing.T) {
+	for client, want := range map[string]bool{translate.FormatClaude: false, translate.FormatOpenAI: false, translate.FormatResponses: true} {
+		c := translate.NewCtx(client, translate.FormatResponses)
+		out, err := ResponsesCodec{}.WriteRequest(&translate.Request{Messages: []translate.Message{
+			{Role: translate.RoleAssistant, ReasoningSignature: "SIG", Content: translate.TextPart("a")},
+		}}, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// With no summary and no usable blob there is no reasoning item to send.
+		if got := gjson.GetBytes(out, "input.0.encrypted_content").Exists(); got != want || (gjson.GetBytes(out, "input.#").Int() == 2) != want {
+			t.Errorf("%s client: %s", client, out)
+		}
+	}
+}

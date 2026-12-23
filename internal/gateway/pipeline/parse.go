@@ -46,6 +46,9 @@ func (c *call) parse() (Output, bool) {
 	if c.in.AcceptJSON && format != translate.FormatGemini && !gjson.GetBytes(c.in.Body, "stream").Exists() {
 		req.Stream = false
 	}
+	if format == translate.FormatClaude {
+		c.compactModel = compactModelFor(c.in.Header, c.client, c.in.Path)
+	}
 	c.req = req
 	c.requested, c.asked = req.Model, req.Model
 	c.clientStream = req.Stream

@@ -89,7 +89,12 @@ func (r *responsesReader) Read(event string, data []byte) []translate.Chunk {
 		}
 		r.last = idx
 		callID := translate.FirstRaw(it.Get("call_id").String(), id, fmt.Sprintf("call_stream_%d", idx))
-		ch := translate.Chunk{ToolCalls: []translate.ToolCallDelta{{Index: idx, ID: callID, Name: r.c.RestoreTool(it.Get("name").String()), Custom: kind == "custom_tool_call"}}}
+		custom := kind == "custom_tool_call"
+		name, _ := toolAlias(r.c, it.Get("namespace").String(), r.c.RestoreTool(it.Get("name").String()), custom)
+		if !seen || id == "" {
+			r.c.ToolUse(callID)
+		}
+		ch := translate.Chunk{ToolCalls: []translate.ToolCallDelta{{Index: idx, ID: callID, Name: name, Custom: custom}}}
 		r.role(&ch)
 		return []translate.Chunk{ch}
 	case "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
@@ -105,6 +110,10 @@ func (r *responsesReader) Read(event string, data []byte) []translate.Chunk {
 	case "response.output_item.done":
 		it := g.Get("item")
 		kind := it.Get("type").String()
+		if kind == "reasoning" {
+			r.c.TapThinking(translate.ThinkingBlock{Type: "reasoning", Text: responsesReasoningText(it), Signature: it.Get("encrypted_content").String()})
+			return nil
+		}
 		if kind != "function_call" && kind != "custom_tool_call" {
 			return nil
 		}
@@ -156,7 +165,7 @@ func (r *responsesReader) Read(event string, data []byte) []translate.Chunk {
 // responsesWriter writes Responses API events.
 type responsesWriter struct {
 	g        translate.Gate
-	custom   map[string]bool
+	c        *translate.Ctx
 	seq      int
 	started  bool
 	id       string
@@ -174,6 +183,7 @@ type responsesWriter struct {
 
 type rItem struct {
 	id, callID, name string
+	namespace        string
 	index            int
 	buf              strings.Builder
 	custom, closed   bool
@@ -181,7 +191,7 @@ type rItem struct {
 
 // NewStreamWriter returns the writer for Responses streams.
 func (ResponsesCodec) NewStreamWriter(c *translate.Ctx) translate.StreamWriter {
-	return &responsesWriter{custom: c.CustomTools, tools: map[int]*rItem{}, finished: map[int]translate.Obj{}}
+	return &responsesWriter{c: c, tools: map[int]*rItem{}, finished: map[int]translate.Obj{}}
 }
 
 func (w *responsesWriter) Held() bool { return w.g.Held() }
@@ -323,7 +333,10 @@ func (w *responsesWriter) toolDelta(tc translate.ToolCallDelta, out []translate.
 		}
 		out = w.closeReasoning(out)
 		out = w.closeMessage(out)
-		it = &rItem{index: w.next, callID: tc.ID, name: tc.Name, custom: tc.Custom || w.custom[tc.Name]}
+		it = &rItem{index: w.next, callID: tc.ID, name: tc.Name, custom: tc.Custom || w.c.CustomTools[tc.Name]}
+		if t, ok := w.c.Namespaces[tc.Name]; ok {
+			it.name, it.namespace, it.custom = t.Name, t.Namespace, it.custom || t.Custom
+		}
 		w.next++
 		prefix := "fc_"
 		kind := "function_call"
@@ -338,6 +351,9 @@ func (w *responsesWriter) toolDelta(tc translate.ToolCallDelta, out []translate.
 			added["input"] = ""
 		} else {
 			added["arguments"] = ""
+		}
+		if it.namespace != "" {
+			added["namespace"] = it.namespace
 		}
 		out = append(out, w.ev("response.output_item.added", translate.Obj{"output_index": it.index, "item": added}))
 	}
@@ -371,6 +387,9 @@ func (w *responsesWriter) closeTools(out []translate.Frame) []translate.Frame {
 		} else {
 			out = append(out, w.ev("response.function_call_arguments.done", translate.Obj{"item_id": it.id, "output_index": it.index, "arguments": args}))
 			item = translate.Obj{"id": it.id, "type": "function_call", "call_id": it.callID, "name": it.name, "arguments": args, "status": "completed"}
+		}
+		if it.namespace != "" {
+			item["namespace"] = it.namespace
 		}
 		w.finished[it.index] = item
 		out = append(out, w.ev("response.output_item.done", translate.Obj{"output_index": it.index, "item": item}))

@@ -56,7 +56,7 @@ func TestABudgetStandsForTheReferencesLevels(t *testing.T) {
 		-1: "", 0: "", 1: "minimal", 768: "minimal", 769: "low", 4096: "low", 4097: "medium",
 		16384: "medium", 16385: "high", 28672: "high", 28673: "xhigh", 80384: "xhigh", 80385: "max", 1 << 20: "max",
 	} {
-		if got := budgetLevel(budget); got != want {
+		if got := translate.BudgetLevel(budget); got != want {
 			t.Errorf("%d: %q, want %q", budget, got, want)
 		}
 	}

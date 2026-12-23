@@ -128,6 +128,7 @@ var oauthEnv = map[string]string{
 	"refresh_google_delay":         "OAUTH_REFRESH_GOOGLE_DELAY",
 	"claude_client_id":             "OAUTH_CLIENT_ID_CLAUDE",
 	"codex_client_id":              "OAUTH_CLIENT_ID_CODEX",
+	"chatgpt_client_id":            "OAUTH_CLIENT_ID_CHATGPT",
 	"github_client_id":             "OAUTH_CLIENT_ID_GITHUB",
 	"kimi_client_id":               "OAUTH_CLIENT_ID_KIMI",
 	"muse_client_id":               "OAUTH_CLIENT_ID_MUSE",

@@ -22,11 +22,16 @@
         "baseUrl": "https://api.kimi.com/coding/v1/responses",
         "auth": { "scheme": "bearer", "header": "Authorization" }
       }
-    }
+    },
+    "platformAnthropicUrl": "https://api.moonshot.ai/anthropic/v1/messages",
+    "platformResponsesUrl": "https://api.moonshot.ai/v1/responses",
+    "platformChatUrl": "https://api.moonshot.ai/v1/chat/completions",
+    "platformKeyPrefix": "sk-kimi-"
   },
   "auth": {
     "scheme": "raw",
-    "header": "x-api-key"
+    "header": "x-api-key",
+    "validateUrl": "https://api.moonshot.ai/v1/models"
   },
   "oauth": {
     "flow": "device",

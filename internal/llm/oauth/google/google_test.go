@@ -118,13 +118,13 @@ func TestAGoogleLoginStillConnectsWhenItsCallsFail(t *testing.T) {
 func TestAntigravityOnboardsInsideTheLoginAndTakesTheProjectItNames(t *testing.T) {
 	r, f := googleRig(t, "antigravity")
 	r.F.On("/userinfo", login.OK(`{"email":"a@x.test"}`))
-	r.F.On("/load", login.OK(`{"cloudaicompanionProject":"first-proj-1","allowedTiers":[{"id":"free-tier"},{"id":" standard-tier ","isDefault":true}]}`))
+	r.F.On("/load", login.OK(`{"allowedTiers":[{"id":"free-tier"},{"id":" standard-tier ","isDefault":true}]}`))
 	r.F.On("/onboard", login.OK(`{"done":false}`), login.OK(`{"done":true,"response":{"cloudaicompanionProject":{"id":"final-proj-2"}}}`))
 	acc, err := AntigravityAccount(context.Background(), r.Service.Tokens, f, oauth.Tokens{Access: "AT"}, nil)
 	if err != nil || acc.ProjectID != "final-proj-2" || acc.Email != "a@x.test" {
 		t.Fatalf("%+v %v", acc, err)
 	}
-	if got := gjson.Get(r.F.Last("/onboard").Body, "tierId").String(); got != "standard-tier" {
+	if got := gjson.Get(r.F.Last("/onboard").Body, "tier_id").String(); got != "standard-tier" {
 		t.Fatalf("tier %q", got)
 	}
 	if gjson.Get(r.F.Last("/load").Body, "mode").Exists() {
@@ -135,34 +135,38 @@ func TestAntigravityOnboardsInsideTheLoginAndTakesTheProjectItNames(t *testing.T
 	}
 }
 
-func TestOnboardingIsBoundedAndNeverBlocksTheLogin(t *testing.T) {
+func TestAntigravityKeepsAProjectThatAlreadyExistsAndSkipsOnboarding(t *testing.T) {
 	r, f := googleRig(t, "antigravity")
 	r.F.On("/load", login.OK(`{"cloudaicompanionProject":"first-proj-1"}`))
+	acc, err := AntigravityAccount(context.Background(), r.Service.Tokens, f, oauth.Tokens{Access: "AT"}, nil)
+	if err != nil || acc.ProjectID != "first-proj-1" || r.F.Count("/onboard") != 0 {
+		t.Fatalf("%+v %v, %d onboard calls", acc, err, r.F.Count("/onboard"))
+	}
+}
+
+func TestOnboardingIsBoundedAndNeverBlocksTheLogin(t *testing.T) {
+	r, f := googleRig(t, "antigravity")
+	r.F.On("/load", login.OK(`{"allowedTiers":[{"id":"free-tier"},{"id":" standard-tier ","isDefault":true}]}`))
 	r.F.On("/onboard", login.OK(`{"done":false}`))
 	acc, err := AntigravityAccount(context.Background(), r.Service.Tokens, f, oauth.Tokens{Access: "AT"}, nil)
-	if err != nil || acc.ProjectID != "first-proj-1" {
-		t.Fatalf("the first project was lost: %+v %v", acc, err)
+	if err != nil || acc.ProjectID != "" {
+		t.Fatalf("no project expected: %+v %v", acc, err)
 	}
 	if r.F.Count("/onboard") != onboardTries || len(r.Waits) != onboardTries-1 {
 		t.Fatalf("%d calls, %d waits", r.F.Count("/onboard"), len(r.Waits))
 	}
-	if tier := gjson.Get(r.F.Last("/onboard").Body, "tierId").String(); tier != defaultTier {
+	if tier := gjson.Get(r.F.Last("/onboard").Body, "tier_id").String(); tier != "standard-tier" {
 		t.Fatalf("tier %q", tier)
 	}
 }
 
-func TestOnboardingIsSkippedWithoutAProjectAndStopsWithTheRequest(t *testing.T) {
+func TestOnboardingStopsWhenTheRequestIsCancelled(t *testing.T) {
 	r, f := googleRig(t, "antigravity")
 	r.F.On("/load", login.OK(`{}`))
-	acc, _ := AntigravityAccount(context.Background(), r.Service.Tokens, f, oauth.Tokens{Access: "AT"}, nil)
-	if acc.ProjectID != "" || r.F.Count("/onboard") != 0 {
-		t.Fatalf("%+v, %d onboard calls", acc, r.F.Count("/onboard"))
-	}
-	r.F.On("/load", login.OK(`{"cloudaicompanionProject":"first-proj-1"}`))
 	r.F.On("/onboard", login.OK(`{"done":false}`))
 	r.Service.Tokens.Sleep = func(context.Context, time.Duration) error { return context.Canceled }
-	acc, _ = AntigravityAccount(context.Background(), r.Service.Tokens, f, oauth.Tokens{Access: "AT"}, nil)
-	if acc.ProjectID != "first-proj-1" || r.F.Count("/onboard") != 1 {
+	acc, _ := AntigravityAccount(context.Background(), r.Service.Tokens, f, oauth.Tokens{Access: "AT"}, nil)
+	if acc.ProjectID != "" || r.F.Count("/onboard") != 1 {
 		t.Fatalf("%+v, %d onboard calls after cancel", acc, r.F.Count("/onboard"))
 	}
 }
@@ -293,7 +297,7 @@ func TestALookupTakesTheProjectOnboardingNames(t *testing.T) {
 	if err != nil || got != "onb-proj-1" || spy.saved["c1"] != "onb-proj-1" {
 		t.Fatalf("%q %v %v", got, err, spy.saved)
 	}
-	if gjson.Get(r.F.Last("/onboard").Body, "tierId").String() != "t1" {
+	if gjson.Get(r.F.Last("/onboard").Body, "tier_id").String() != "t1" {
 		t.Fatalf("%s", r.F.Last("/onboard").Body)
 	}
 }

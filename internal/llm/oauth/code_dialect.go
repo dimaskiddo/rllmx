@@ -37,6 +37,8 @@ type CodeExchange struct {
 	Code     string
 	Verifier string
 	Redirect string
+	// ClientID is what the callback named, "" when it named none.
+	ClientID string
 }
 
 // NewNonce is 16 random bytes in hex, for a provider that wants a nonce.

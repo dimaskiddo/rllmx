@@ -32,7 +32,8 @@
     },
     { "id": "whisper-large-v3", "name": "Whisper Large v3", "kind": "stt", "params": ["language", "response_format", "temperature", "prompt"] },
     { "id": "whisper-large-v3-turbo", "name": "Whisper Large v3 Turbo", "kind": "stt", "params": ["language", "response_format", "temperature", "prompt"] },
-    { "id": "distil-whisper-large-v3-en", "name": "Distil Whisper Large v3 EN", "kind": "stt", "params": ["language", "response_format", "temperature", "prompt"] }
+    { "id": "distil-whisper-large-v3-en", "name": "Distil Whisper Large v3 EN", "kind": "stt", "params": ["language", "response_format", "temperature", "prompt"] },
+    { "id": "qwen/qwen3.8-27b", "name": "Qwen 3.8 27B" }
   ],
     "media": {
     "serviceKinds": ["llm", "imageToText", "stt"],

@@ -12,6 +12,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 	"github.com/dimaskiddo/rllmx/internal/platform/file"
 	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
@@ -37,12 +38,31 @@ func WantsLongDecode(req Request) bool {
 	if !req.LongDecode || !gjson.ValidBytes(req.Body) {
 		return false
 	}
+	limit := int64(HopLimit(req))
 	for _, path := range []string{"generationConfig.maxOutputTokens", "request.generationConfig.maxOutputTokens"} {
-		if n := gjson.GetBytes(req.Body, path); n.Exists() && n.Int() > hopOutput {
+		if n := gjson.GetBytes(req.Body, path); n.Exists() && n.Int() > limit {
 			return true
 		}
 	}
 	return false
+}
+
+// HopLimit is the most one call returns for req: the non-streaming limit when
+// the model sets a lower one and the client reads one JSON answer.
+func HopLimit(req Request) int {
+	if !req.Stream && req.NonStreamingHopTokens > 0 {
+		return req.NonStreamingHopTokens
+	}
+	return hopOutput
+}
+
+// MaxHopsFor is the longest run a call with this hop limit may take.
+func MaxHopsFor(hop int) int {
+	if hop <= 0 {
+		return MaxHops
+	}
+	n := int((upstream.LongDecodeCeiling + int64(hop) - 1) / int64(hop))
+	return max(MaxHops, n)
 }
 
 // Continue sends a request through next and, when the model continues, sends the

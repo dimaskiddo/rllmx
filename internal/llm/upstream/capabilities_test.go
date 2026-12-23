@@ -370,8 +370,10 @@ func TestTheNewCatalogRowsCarryTheirLimits(t *testing.T) {
 			t.Errorf("%s: %+v", model, cp)
 		}
 	}
-	if cp := c.For("anthropic", "claude-opus-5-5"); cp.MaxOutput != 64000 {
-		t.Errorf("the base Opus 5.5 limit moved: %+v", cp)
+	for _, model := range []string{"claude-opus-5.5", "claude-opus-5-5", "claude-opus-5-5-high"} {
+		if cp := c.For("anthropic", model); cp.MaxOutput != 128000 || cp.ThinkingCanOff || !cp.RelaxToolChoice {
+			t.Errorf("%s: %+v", model, cp)
+		}
 	}
 }
 
@@ -620,7 +622,7 @@ func TestTheDataSwitchesOnWhatTheTranslatorsOnlyActOnWhenAskedTo(t *testing.T) {
 			t.Errorf("%s keeps a forced tool choice that it refuses", model)
 		}
 	}
-	if c.For("anthropic", "claude-opus-5").RelaxToolChoice || c.For("anthropic", "claude-sonnet-5-5").RelaxToolChoice {
+	if c.For("anthropic", "claude-opus-5").RelaxToolChoice || c.For("anthropic", "claude-sonnet-5").RelaxToolChoice {
 		t.Error("a model that takes a forced tool choice has it relaxed")
 	}
 }
@@ -645,7 +647,7 @@ func TestMistralFillsTheVibeCallSource(t *testing.T) {
 	c := caps(t)
 	var found bool
 	for _, r := range c.ParamRules("mistral", "mistral-large-latest") {
-		found = found || r.Defaults["metadata.call_source"] == "vibe_code"
+		found = found || string(r.Defaults["metadata.call_source"]) == `"vibe_code"`
 	}
 	if !found {
 		t.Error("a Mistral request does not carry the Vibe call source")
@@ -714,5 +716,26 @@ func TestTheGoogleAIPlanModelsThinkInLevelsAndNeverRunALongDecode(t *testing.T) 
 	}
 	if !c.For("antigravity", "gemini-4-hydrogen-high").LongDecode {
 		t.Error("the row for the plan reached Antigravity's Hydrogen")
+	}
+}
+
+func TestModelsThatRefuseAForcedToolChoiceRelaxIt(t *testing.T) {
+	c := caps(t)
+	for _, model := range []string{"claude-fable-5-1", "claude-fable-5-2", "claude-sonnet-5-5", "claude-sonnet-5.5", "claude-sonnet-5-5-max"} {
+		if !c.For("anthropic", model).RelaxToolChoice {
+			t.Errorf("%s keeps a forced tool choice", model)
+		}
+	}
+}
+
+func TestSonnet55NamesItsOwnOffType(t *testing.T) {
+	c := caps(t)
+	for _, model := range []string{"claude-sonnet-5.5", "claude-sonnet-5-5", "claude-sonnet-5-5-high"} {
+		if cp := c.For("anthropic", model); cp.ThinkingOffType != "between_tools" || cp.MaxOutput != 128000 {
+			t.Errorf("%s: %+v", model, cp)
+		}
+	}
+	if cp := c.For("anthropic", "claude-sonnet-5"); cp.ThinkingOffType != "" {
+		t.Errorf("Sonnet 5 takes disabled: %+v", cp)
 	}
 }

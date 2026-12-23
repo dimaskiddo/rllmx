@@ -9,6 +9,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 )
 
 func sameJSON(t *testing.T, name string, got, want []byte) {
@@ -207,7 +208,7 @@ func TestANumericConstraintThatArrivedAsAStringIsCoerced(t *testing.T) {
 }
 
 func TestADefaultFillsOnlyWhatTheClientLeftEmpty(t *testing.T) {
-	rules := []upstream.ParamRule{{Defaults: map[string]string{"metadata.call_source": "vibe_code"}}}
+	rules := []upstream.ParamRule{{Defaults: map[string]codec.RawMessage{"metadata.call_source": codec.RawMessage(`"vibe_code"`)}}}
 	for name, tc := range map[string]struct{ in, want string }{
 		"absent":                   {`{"model":"m"}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},
 		"empty object":             {`{"model":"m","metadata":{}}`, `{"model":"m","metadata":{"call_source":"vibe_code"}}`},

@@ -1,33 +1,60 @@
 package pipeline
 
 import (
+	"cmp"
+	"context"
 	"net/http"
 	"regexp"
+	"strings"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
-// thinkingTracked reports a destination whose signed thinking is remembered: the
-// provider's own API, because only Anthropic's own signatures are worth keeping.
-// A gateway that merely speaks the format signs nothing the router can vouch for.
+// thinkingTracked reports a destination whose reasoning is remembered. A Claude
+// one is tracked on the provider's own API only, because only Anthropic's own
+// signatures are worth keeping; a gateway that merely speaks the format signs
+// nothing the router can vouch for. A Chat Completions upstream is tracked when it
+// wants its reasoning text back with the tool calls (DeepSeek, Kimi), and Codex
+// because it wants the encrypted item it issued.
 func (c *call) thinkingTracked(d destination) bool {
-	return d.format == translate.FormatClaude && d.node == nil && d.entry.ID != "" && c.officialBase(d)
+	if d.node != nil || d.entry.ID == "" {
+		return false
+	}
+	switch d.format {
+	case translate.FormatClaude:
+		return c.officialBase(d)
+	case translate.FormatOpenAI:
+		return cmp.Or(d.entry.Transport.ReasoningInject, upstream.ModelReasoningScope(d.model)) != ""
+	case translate.FormatResponses:
+		return d.entry.Executor == upstream.ExecutorCodex && !c.serverHoldsHistory()
+	}
+	return false
+}
+
+// serverHoldsHistory reports a Responses call whose conversation lives upstream
+// or is being compacted: its turns are not the ones a later request replays.
+func (c *call) serverHoldsHistory() bool {
+	return strings.HasSuffix(c.in.Path, "/compact") ||
+		gjson.GetBytes(c.in.Body, "previous_response_id").Exists() || gjson.GetBytes(c.in.Body, "conversation").Exists()
 }
 
 // bindThinking gives the translation context the store of signed thinking for
 // this destination and the tap that fills it. Nothing is installed without a
 // cache or for a destination that is not tracked, so every other route reads and
 // writes exactly what it did before.
-func (c *call) bindThinking(d destination) {
+func (c *call) bindThinking(ctx context.Context, d destination) {
 	c.thinking = nil
 	c.forgetHeard()
 	if !c.thinkingTracked(d) {
 		return
 	}
 	b := c.p.d.Thinking
-	store := newThinkingStore(c.p.d.Signatures, c.in.Caller.ID, d.provider, d.model, b.Turns, b.Issued)
+	store := newThinkingStore(c.replays(ctx), c.in.Caller.ID, d.provider, d.model, b.Turns, b.Issued)
 	if store == nil {
 		return
 	}
@@ -73,7 +100,7 @@ func (c *call) forgetHeard() { c.heard, c.segments = nil, nil }
 func (c *call) hearThinking(b translate.ThinkingBlock) {
 	// A client that speaks the Claude format replays its own blocks, so only the
 	// signature is kept for it.
-	if c.format == translate.FormatClaude {
+	if c.format == translate.FormatClaude && b.Type != "reasoning" {
 		b.Text = ""
 	}
 	c.heard = append(c.heard, b)
@@ -119,10 +146,10 @@ func (c *call) rememberThinking() {
 			c.thinking.Issued(b.Signature)
 		}
 	}
-	if c.format == translate.FormatClaude || len(tail) > 0 {
+	if (c.format == translate.FormatClaude && c.dest.format == translate.FormatClaude) || len(tail) > 0 {
 		return
 	}
-	// Anthropic binds a block to the account it was issued to.
+	// Anthropic and Codex bind a block to the account it was issued to.
 	c.thinking.conn = c.row.ConnectionID
 	c.thinking.RememberSegments(segs)
 }
@@ -157,7 +184,7 @@ func (c *call) restoreThinking(conn repository.Connection) error {
 // account: the only turn a stored block can be put in.
 func (c *call) storeHoldsATurn(connID string) bool {
 	for _, m := range c.req.Messages {
-		if m.Role != translate.RoleAssistant || len(m.ToolCalls) == 0 || m.Reasoning != "" || m.ReasoningSignature != "" {
+		if m.Role != translate.RoleAssistant || len(m.ToolCalls) == 0 || m.Reasoning != "" || m.ReasoningSignature != "" || len(m.Thinking) > 0 {
 			continue
 		}
 		ids := make([]string, len(m.ToolCalls))

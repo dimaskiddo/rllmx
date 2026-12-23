@@ -56,6 +56,13 @@ const (
 	EndpointVerify = "verify"
 	// EndpointOrgs lists the workspaces a login belongs to.
 	EndpointOrgs = "orgs"
+	// EndpointJWKS and EndpointIssuer let a login check the ID token it gets.
+	EndpointJWKS   = "jwks"
+	EndpointIssuer = "issuer"
+	// EndpointWorkspaces and EndpointCurrentWorkspace are the reads that name the
+	// workspace a control key belongs to.
+	EndpointWorkspaces       = "workspaces"
+	EndpointCurrentWorkspace = "current"
 
 	// DeviceIDToken is the one placeholder a call header may hold: the id made for
 	// the account when its device login starts.
@@ -90,8 +97,11 @@ var (
 	// refreshHooks run after a token renewal; dialects replace the start and the
 	// poll of a device login that does not follow RFC 8628.
 	refreshHooks   = map[string]bool{"": true, "nous": true}
-	deviceDialects = map[string]bool{"kilocode": true, "codebuddy": true, "minimax": true, "zcode": true, "kiro": true, "freebuff": true, "qoder": true, "opencode": true}
-	codeDialects   = map[string]bool{"cline": true, "kiro-social": true, "zed": true, "kimchi": true, "google-ai-plan": true}
+	deviceDialects = map[string]bool{"kilocode": true, "codebuddy": true, "minimax": true, "zcode": true, "kiro": true, "freebuff": true, "qoder": true, "opencode": true, "opendesign": true}
+	codeDialects   = map[string]bool{"cline": true, "kiro-social": true, "zed": true, "kimchi": true, "google-ai-plan": true, "cursor": true, "chatgpt": true}
+	// importDialects are the dialect steps an import login may name: a renewal
+	// only, for a login whose pasted session carries a refresh token.
+	importDialects = map[string]bool{"cursor": true}
 
 	paramName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	// ownParams are set by the login itself, so a data file cannot name them.
@@ -427,8 +437,11 @@ func (o *OAuth) validateCode() error {
 // renewal, and it may hold the extra values a request needs.
 func (o *OAuth) validateImport() error {
 	if o.AuthorizeURL != "" || o.DeviceURL != "" || o.Redirect != "" || o.FixedPort != 0 || o.CallbackPath != "" ||
-		o.Exchange != "" || o.EchoState || o.Dialect != "" || o.Hook != "" || o.Mint != "" || o.NoClient || o.NoPKCE {
+		o.Exchange != "" || o.EchoState || o.Hook != "" || o.Mint != "" || o.NoClient || o.NoPKCE {
 		return errors.New("an import login has no authorize, device, redirect or exchange block")
+	}
+	if o.Dialect != "" && !importDialects[o.Dialect] {
+		return errors.New("an import login has no dialect")
 	}
 	if o.TokenURL == "" || httpsURL(o.TokenURL) != nil {
 		return errors.New("an import login needs a plain https token address")
@@ -436,7 +449,7 @@ func (o *OAuth) validateImport() error {
 	if strings.TrimSpace(o.Scope) != "" {
 		return errors.New("an import login has no scope")
 	}
-	if !o.Refresh.empty() {
+	if !o.Refresh.empty() && o.Dialect == "" {
 		return errors.New("an import login is never renewed")
 	}
 	if len(o.Fields) > maxImportFields {
@@ -500,7 +513,8 @@ func (o *OAuth) validateDialect() error {
 	switch {
 	case o.Dialect == "":
 	case o.Flow == FlowDevice && deviceDialects[o.Dialect]:
-	case codeDialects[o.Dialect] && (o.Flow == FlowCode || o.Flow == FlowCodePKCE):
+	case o.Flow == FlowImport && importDialects[o.Dialect]:
+	case codeDialects[o.Dialect] && !importDialects[o.Dialect] && (o.Flow == FlowCode || o.Flow == FlowCodePKCE):
 	default:
 		return errors.New("oauth.dialect is unknown for this flow")
 	}

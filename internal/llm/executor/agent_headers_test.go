@@ -17,7 +17,7 @@ func TestAnAgentVersionFromADataFileLeavesAtTheLiveOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if got := up.Calls()[0].Header.Get("User-Agent"); got != "codex_cli_rs/0.167.1" {
+	if got := up.Calls()[0].Header.Get("User-Agent"); got != "codex_cli_rs/0.177.1" {
 		t.Fatalf("User-Agent = %q", got)
 	}
 }
@@ -75,7 +75,7 @@ func TestABoundedExecutorStillRewritesAgentVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if got := up.Calls()[0].Header.Get("User-Agent"); got != "codex_cli_rs/0.167.1" {
+	if got := up.Calls()[0].Header.Get("User-Agent"); got != "codex_cli_rs/0.177.1" {
 		t.Fatalf("User-Agent = %q", got)
 	}
 }

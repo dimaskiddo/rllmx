@@ -100,6 +100,9 @@ const (
 	// ExecutorKimchi strips a body down to what its gateway accepts behind an
 	// Anthropic-shaped model.
 	ExecutorKimchi = "kimchi"
+	// ExecutorChatGPT shapes a Responses body for the public API a ChatGPT plan's
+	// sign-in is billed on.
+	ExecutorChatGPT = "chatgpt"
 	// ExecutorDeepseekWeb trades a pasted user token for an access token and
 	// guards the completion with a proof of work.
 	ExecutorDeepseekWeb = "deepseek-web"
@@ -115,7 +118,7 @@ var (
 		ExecutorBedrock: true, ExecutorBedrockXAI: true, ExecutorKiro: true,
 		ExecutorOllamaLocal: true, ExecutorXiaomiTokenPlan: true, ExecutorXiaomiMimo: true, ExecutorCommandCode: true,
 		ExecutorOpenCode: true, ExecutorOpenCodeGo: true, ExecutorOpenCodeZen: true, ExecutorZed: true, ExecutorFreebuff: true, ExecutorQoder: true,
-		ExecutorCursor: true, ExecutorKimchi: true, ExecutorDeepseekWeb: true,
+		ExecutorCursor: true, ExecutorKimchi: true, ExecutorDeepseekWeb: true, ExecutorChatGPT: true,
 	}
 )
 
@@ -239,7 +242,15 @@ type Transport struct {
 	// them. Both stay on the base address's host.
 	ResponsesURL string `json:"responsesUrl,omitempty"`
 	MessagesURL  string `json:"messagesUrl,omitempty"`
-	Format       string `json:"format,omitempty"`
+	// PlatformAnthropicURL, PlatformResponsesURL and PlatformChatURL are a second
+	// host some keys of the provider go to, per wire format. PlatformKeyPrefix is
+	// the prefix of a key that stays on the first host; any other key goes to the
+	// platform host, without the CLI's query suffix or login headers.
+	PlatformAnthropicURL string `json:"platformAnthropicUrl,omitempty"`
+	PlatformResponsesURL string `json:"platformResponsesUrl,omitempty"`
+	PlatformChatURL      string `json:"platformChatUrl,omitempty"`
+	PlatformKeyPrefix    string `json:"platformKeyPrefix,omitempty"`
+	Format               string `json:"format,omitempty"`
 	// Headers are static headers on every request. None is a credential or
 	// framing header.
 	Headers map[string]string `json:"headers,omitempty"`
@@ -411,7 +422,7 @@ type Model struct {
 }
 
 // effortLevels are the names a model's levels may use.
-var effortLevels = map[string]bool{"none": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true}
+var effortLevels = map[string]bool{"none": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true, "persistent": true}
 
 // IsEffortLevel reports a level name a request may ask for. none is not one:
 // switching thinking off has its own words ("none", "off") in a model suffix.

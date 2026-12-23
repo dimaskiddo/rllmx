@@ -76,6 +76,7 @@ var tierAlias = map[string][]string{
 	"gemini-4-argon":    {"gemini-4-argon-high"},
 	"gemini-4-neon":     {"gemini-4-neon-high"},
 	"gemini-4-hydrogen": {"gemini-4-hydrogen-high"},
+	"gemini-helium":     {"gemini-helium-high"},
 	"gemini-3.8-flash":  {"gemini-3.8-flash-medium"},
 	"gemini-3.7-flash":  {"gemini-3.7-flash-medium"},
 	"gemini-3.6-flash":  {"gemini-3.6-flash-medium"},

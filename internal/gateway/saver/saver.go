@@ -1,7 +1,9 @@
 package saver
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +20,11 @@ type Compressor = headroom.Compressor
 
 // Headroom is the sidecar's setting, owned by its own package.
 type Headroom = headroom.Options
+
+// On reports whether any saver is enabled.
+func (o Options) On() bool {
+	return o.RTK || o.Headroom.Enabled || o.Caveman.Enabled || o.Ponytail.Enabled || o.Custom.Enabled
+}
 
 // Options is one request's saver configuration, read from the settings row.
 type Options struct {
@@ -40,6 +47,29 @@ type Prompt struct {
 type Custom struct {
 	Enabled bool
 	Text    string
+	// Pairs are user/assistant examples the active preset prepends after the
+	// leading system turns. They are skipped when the conversation opens on a
+	// tool result or uses a server-side conversation id.
+	Pairs []Pair
+}
+
+// Pair is one example exchange a custom prompt preset carries.
+type Pair struct {
+	User      string `json:"user"`
+	Assistant string `json:"assistant"`
+}
+
+// Preset is one named custom prompt: a system text and its example pairs.
+type Preset struct {
+	Name   string `json:"name"`
+	System string `json:"system"`
+	Pairs  []Pair `json:"pairs"`
+}
+
+// PromptConfig is the stored set of presets and the name of the active one.
+type PromptConfig struct {
+	Active  string   `json:"active"`
+	Presets []Preset `json:"presets"`
 }
 
 // Stats is what one request's savers did, for the redacting log line.
@@ -131,6 +161,9 @@ func Apply(ctx context.Context, comp *Compressor, r *translate.Request, o Option
 			st.Prompts = append(st.Prompts, "custom")
 			st.CustomChars = len(text)
 		}
+		if injectPairs(r, o.Custom.Pairs) > 0 && !slices.Contains(st.Prompts, "custom") {
+			st.Prompts = append(st.Prompts, "custom")
+		}
 	}
 	return st
 }
@@ -175,11 +208,53 @@ func toolNames(msgs []translate.Message) map[string]string {
 	for _, m := range msgs {
 		for _, c := range m.ToolCalls {
 			if c.ID != "" && c.Name != "" {
-				names[c.ID] = c.Name
+				names[c.ID] = cmp.Or(c.Declared, c.Name)
 			}
 		}
 	}
 	return names
+}
+
+// injectPairs prepends the preset's example exchanges after the leading
+// system turns, unless the conversation opens on a tool result or is a
+// server-side conversation. It returns how many pairs were added.
+func injectPairs(r *translate.Request, pairs []Pair) int {
+	if len(pairs) == 0 {
+		return 0
+	}
+	start := 0
+	for start < len(r.Messages) && r.Messages[start].Role == translate.RoleSystem {
+		start++
+	}
+	if start < len(r.Messages) {
+		first := r.Messages[start]
+		if first.Role == translate.RoleTool {
+			return 0
+		}
+	}
+	if alreadyHasPairs(r.Messages, start, pairs) {
+		return 0
+	}
+	add := make([]translate.Message, 0, len(pairs)*2)
+	for _, p := range pairs {
+		add = append(add, translate.Message{Role: translate.RoleUser, Content: translate.TextPart(p.User)},
+			translate.Message{Role: translate.RoleAssistant, Content: translate.TextPart(p.Assistant)})
+	}
+	r.Messages = append(append(slices.Clone(r.Messages[:start]), add...), r.Messages[start:]...)
+	return len(pairs)
+}
+
+func alreadyHasPairs(msgs []translate.Message, start int, pairs []Pair) bool {
+	if start+len(pairs)*2 > len(msgs) {
+		return false
+	}
+	for i, p := range pairs {
+		if msgs[start+2*i].Role != translate.RoleUser || msgs[start+2*i].Text() != p.User ||
+			msgs[start+2*i+1].Role != translate.RoleAssistant || msgs[start+2*i+1].Text() != p.Assistant {
+			return false
+		}
+	}
+	return true
 }
 
 // applyPrompt injects one configured prompt, honouring its activation mode. The

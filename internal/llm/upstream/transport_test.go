@@ -173,7 +173,7 @@ func TestLiteAndLevelsAreCheckedOnAModel(t *testing.T) {
 	}
 	for name, levels := range map[string]string{
 		"unknown":  `["low","turbo"]`,
-		"too many": `["none","minimal","low","medium","high","xhigh","max","ultra","low"]`,
+		"too many": `["none","minimal","low","medium","high","xhigh","max","ultra","persistent","low"]`,
 	} {
 		bad := strings.Replace(good, `["low","medium","max"]`, levels, 1)
 		if _, err := Load(fstest.MapFS{"data/a.json": mapFile(bad)}, "data"); err == nil || !strings.Contains(err.Error(), "level") {

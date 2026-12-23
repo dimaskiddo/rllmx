@@ -18,6 +18,8 @@ type Opened struct {
 	Analytics *analytics.Store
 	// Writer batches usage rows into Analytics.
 	Writer *analytics.Writer
+	// Replay saves the signed and reasoned turns; Close drains it.
+	Replay *repository.ReplayWriter
 	// Warnings are logged, never fatal.
 	Warnings []string
 	// Close releases the stores in the order they must go.
@@ -85,6 +87,16 @@ func (r *Runner) Writer() *analytics.Writer {
 		return nil
 	}
 	return r.opened.Writer
+}
+
+// Replay returns the replay writer, or nil before the start is done.
+func (r *Runner) Replay() *repository.ReplayWriter {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.opened == nil {
+		return nil
+	}
+	return r.opened.Replay
 }
 
 // Run takes the data directory lock, opens the stores and opens the gate. It

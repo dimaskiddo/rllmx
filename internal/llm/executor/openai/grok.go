@@ -258,7 +258,7 @@ func grokReasoning(b []byte, levels []string) []byte {
 	if effort == "none" {
 		return b
 	}
-	return executor.SetRaw(b, "include", `["reasoning.encrypted_content"]`)
+	return withInclude(b, "reasoning.encrypted_content")
 }
 
 // grokInput normalizes the conversation items: freeform tool calls become

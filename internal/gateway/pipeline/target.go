@@ -53,6 +53,23 @@ func (c *call) resolve(ctx context.Context) (Output, bool) {
 	if out, ok := c.checkKey(ctx, t); !ok {
 		return out, false
 	}
+	if c.compactModel != "" {
+		// A Claude Code compaction request runs on the model its header names,
+		// and the key must be allowed on that model too.
+		ct, cerr := c.p.d.Resolver.Resolve(ctx, c.compactModel)
+		switch {
+		case errors.Is(cerr, routing.ErrEmpty), errors.Is(cerr, routing.ErrTooLong), errors.Is(cerr, routing.ErrBadInput):
+			return c.fail(http.StatusBadRequest, "invalid_request", "Invalid compaction model"), false
+		case cerr != nil:
+			return c.internal(ctx, cerr), false
+		}
+		if out, ok := c.checkKey(ctx, ct); !ok {
+			return out, false
+		}
+		t = ct
+		c.req.Model = c.compactModel
+		c.row.Provider, c.row.Model = t.Provider, t.Model
+	}
 	if out, ok := c.budget(ctx); !ok {
 		c.nameIntendedAccount(ctx, t)
 		return out, false
@@ -128,11 +145,11 @@ func (c *call) shapeTranslation(ctx context.Context, dest destination, t routing
 	tc.BudgetOf = c.p.d.Caps.Budget
 	tc.Levels = c.servedLevels(dest)
 	tc.Placeholders = c.p.d.Caps.Placeholders()
-	if store := newSignatureStore(c.p.d.Signatures, c.in.Caller.ID, dest.model); store != nil {
+	if store := newSignatureStore(c.replays(ctx), c.in.Caller.ID, dest.model); store != nil {
 		tc.Calls = store
 	}
 	tc.Thinking = c.resolveThinking(ctx, dest, t.Thinking, caps, tc.Levels)
-	c.bindThinking(dest)
+	c.bindThinking(ctx, dest)
 }
 
 func (c *call) destinationOf(ctx context.Context, t routing.Target) (destination, Output, bool) {
@@ -231,6 +248,16 @@ func (c *call) servedLevels(dest destination) []string {
 	return c.p.d.Caps.Levels(dest.provider, dest.model, spec.Levels)
 }
 
+// wireModel is the id the provider knows the destination model by, and the
+// thinking level a preset row names after it, as in "model-high(high)".
+func (c *call) wireModel(d destination) (id, preset string) {
+	id = c.p.d.Registry.WireModel(d.provider, d.model)
+	if i := strings.LastIndexByte(id, '('); i > 0 && strings.HasSuffix(id, ")") {
+		return id[:i], id[i+1 : len(id)-1]
+	}
+	return id, ""
+}
+
 // build translates the request once; every account gets the same body.
 func (c *call) build(ctx context.Context, d destination) (Output, bool) {
 	_, sp := c.span(ctx, "translate", Attr{attrClientFormat, c.format}, Attr{attrUpstreamFmt, d.format})
@@ -252,7 +279,8 @@ func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 	if out, ok := c.checkLosses(ctx, d); !ok {
 		return out, false
 	}
-	c.req.Model, c.req.Stream = c.p.d.Registry.WireModel(d.provider, d.model), c.upStream
+	wire, _ := c.wireModel(d)
+	c.req.Model, c.req.Stream = wire, c.upStream
 	translate.Prepare(c.req, c.tctx)
 	if out, ok := c.applyGuardrail(d); !ok {
 		return out, false

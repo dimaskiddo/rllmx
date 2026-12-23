@@ -186,6 +186,13 @@ type call struct {
 	// spent is what an attempt reported before it failed, added to the one row
 	// the request writes.
 	spent attemptSpend
+	// compactModel is the model a Claude Code compaction request runs on, named
+	// by its header; the request is key-checked on both models.
+	compactModel string
+	// deferRest is set by the enclosing combo's walk while it runs a nested
+	// combo, so the nested members unable to read this turn are tried after the
+	// outer combo's capable members.
+	deferRest func([]routing.Member)
 	// comboPath is the combos this request is inside, so a nested combo cannot
 	// name itself.
 	comboPath []string

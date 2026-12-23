@@ -143,7 +143,7 @@ func reasoningLost(m Message, client, dest string) bool {
 		return false
 	}
 	if dest == FormatClaude {
-		return client != FormatClaude || m.ReasoningSignature == ""
+		return client != FormatClaude || m.ReasoningSignature == "" && len(m.Thinking) == 0
 	}
 	return true
 }

@@ -244,7 +244,8 @@ func (OpenAICodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte,
 	o := translate.Obj{"model": r.Model}
 	msgs := make([]any, 0, len(r.Messages))
 	for _, m := range r.Messages {
-		if w, ok := WriteOpenAIMessage(m, c.Entry.Transport.Quirks.PreserveCacheControl); ok {
+		m = c.WithReasoning(m)
+		if w, ok := WriteOpenAIMessage(m, c.Entry.Transport.Quirks.PreserveCacheControl, isGeminiModel(r.Model)); ok {
 			translate.InjectReasoning(w, m, translate.ReasoningScope(c))
 			msgs = append(msgs, w)
 		}
@@ -352,7 +353,7 @@ func WriteOpenAIThinking(o translate.Obj, th translate.Thinking, c *translate.Ct
 	}
 	switch th.Mode {
 	case "budget":
-		level = budgetLevel(th.Budget)
+		level = translate.BudgetLevel(th.Budget)
 		if level == "" {
 			level = "medium"
 		}
@@ -495,26 +496,18 @@ func kimiLevel(l string) string {
 	return ""
 }
 
-// budgetLevel is the level a token budget stands for, or "" for none.
-func budgetLevel(b int) string {
-	switch {
-	case b <= 0:
-		return ""
-	case b <= 768:
-		return "minimal"
-	case b <= 4096:
-		return "low"
-	case b <= 16384:
-		return "medium"
-	case b <= 28672:
-		return "high"
-	case b <= 80384:
-		return "xhigh"
+// isGeminiModel reports a model that reads a call's thought signature.
+func isGeminiModel(model string) bool {
+	m := strings.ToLower(model)
+	if i := strings.LastIndexByte(m, '/'); i >= 0 {
+		m = m[i+1:]
 	}
-	return "max"
+	return strings.HasPrefix(m, "gemini")
 }
 
-func WriteOpenAIMessage(m translate.Message, keepCache bool) (translate.Obj, bool) {
+// WriteOpenAIMessage writes one hub message. signed keeps a call's Gemini thought
+// signature; an upstream that is not Gemini has no use for it.
+func WriteOpenAIMessage(m translate.Message, keepCache, signed bool) (translate.Obj, bool) {
 	// A message with no content, no tool call and no tool result carries nothing.
 	text := m.Text()
 	if m.Role != translate.RoleTool && len(m.ToolCalls) == 0 && strings.TrimSpace(text) == "" && !hasNonText(m.Content) {
@@ -537,7 +530,7 @@ func WriteOpenAIMessage(m translate.Message, keepCache bool) (translate.Obj, boo
 		calls := make([]any, 0, len(m.ToolCalls))
 		for _, tc := range m.ToolCalls {
 			call := translate.Obj{"id": tc.ID, "type": "function", "function": translate.Obj{"name": tc.Name, "arguments": tc.Arguments}}
-			if tc.Signature != "" {
+			if signed && tc.Signature != "" {
 				call["extra_content"] = translate.Obj{"google": translate.Obj{"thought_signature": tc.Signature}}
 			}
 			calls = append(calls, call)
@@ -627,6 +620,7 @@ func (OpenAICodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 	if resp.Message.Role == "" {
 		resp.Message.Role = translate.RoleAssistant
 	}
+	c.TapTurn(resp.Message.Reasoning, resp.Message.ReasoningSignature, resp.Message.ToolCalls)
 	resp.FinishReason = ch.Get("finish_reason").String()
 	resp.Usage = translate.ReadOpenAIUsage(g.Get("usage"))
 	resp.Extra = translate.ExtraOf(body, translate.Set("id", "object", "created", "model", "choices", "usage"))
@@ -657,7 +651,7 @@ func firstPositive(vals ...int64) int64 {
 
 // WriteResponse writes the hub answer as a Chat Completions body.
 func (OpenAICodec) WriteResponse(r *translate.Response, c *translate.Ctx) ([]byte, error) {
-	msg, _ := WriteOpenAIMessage(r.Message, false)
+	msg, _ := WriteOpenAIMessage(r.Message, false, true)
 	if msg == nil {
 		msg = translate.Obj{"role": "assistant", "content": ""}
 	}

@@ -57,6 +57,9 @@ type Request struct {
 	// LongDecode marks a model that continues one answer over several calls on
 	// a token. The caller sets it from the model's capabilities.
 	LongDecode bool
+	// NonStreamingHopTokens lowers the per-call output limit for a non-streaming
+	// long decode call; zero keeps the streaming hop.
+	NonStreamingHopTokens int
 	// Account reads a text field of the account's provider specific data; nil
 	// reads nothing.
 	Account func(name string) string

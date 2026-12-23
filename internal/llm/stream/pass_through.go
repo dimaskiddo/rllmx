@@ -20,6 +20,7 @@ func (r *runner) passthrough(ctx context.Context) {
 	reader := newTextReader(r.j.UpstreamFormat)
 	n := &normalizer{seen: map[int64]bool{}}
 	var blocks thinkingTap
+	var chat reasoningTap
 	for {
 		ev, err := r.pull.next(ctx, nil, r.keepC(), r.peekC())
 		if errors.Is(err, errPeek) {
@@ -74,8 +75,13 @@ func (r *runner) passthrough(ctx context.Context) {
 		}
 		r.track.Feed(data)
 		r.streamed += reader.count(r.track, data)
-		if (r.j.OnThinking != nil || r.j.OnToolUse != nil) && r.j.UpstreamFormat == translate.FormatClaude {
-			blocks.see(data, r.j.OnThinking, r.j.OnToolUse)
+		if r.j.OnThinking != nil || r.j.OnToolUse != nil {
+			switch r.j.UpstreamFormat {
+			case translate.FormatClaude:
+				blocks.see(data, r.j.OnThinking, r.j.OnToolUse)
+			case translate.FormatOpenAI:
+				chat.see(data, r.j.OnThinking, r.j.OnToolUse)
+			}
 		}
 		if f := reader.finish(data); f != "" {
 			r.finish = f

@@ -29,6 +29,8 @@ func (s *Service) importByImporter(ctx context.Context, f Flow, values map[strin
 		return s.importKiroRefresh(ctx, f, values)
 	case "kiro-external-idp":
 		return s.importKiroExternalIDP(ctx, f, values)
+	case "cursor":
+		return s.importCursor(ctx, f, values)
 	case "kiro-apikey", "mimo-key":
 		// A Kiro API key is an AWS-signed key, and a MiMo session has no OAuth
 		// block to reach this route through; both wait on their own connection
@@ -183,4 +185,36 @@ func (s *Service) importKiroExternalIDP(ctx context.Context, f Flow, values map[
 		acc.PSD = WithPSD(acc.PSD, "scopes", scopes)
 	}
 	return s.Save(ctx, f, Tokens{Access: access, Refresh: refresh, ExpiresIn: 3600}, acc)
+}
+
+// importCursor stores a Cursor session: a required machine id and access token,
+// and optionally a session refresh token with its P-256 DPoP key, which lets
+// the account renew itself. A login still encrypted by the desktop app is
+// refused: it is not a token.
+func (s *Service) importCursor(ctx context.Context, f Flow, values map[string]string) (string, error) {
+	token := strings.TrimSpace(values["accessToken"])
+	machine := strings.TrimSpace(values["machineId"])
+	if strings.HasPrefix(token, upstream.CursorSafeStoragePrefix) {
+		return "", ErrImport
+	}
+	if !CredentialText(token) || len(token) < minImportToken || machine == "" || len(machine) > MaxProfileField {
+		return "", ErrToken
+	}
+	refresh := strings.TrimSpace(values["refreshToken"])
+	key := strings.TrimSpace(values["dpopJwk"])
+	acc := Account{NoRefresh: true}
+	acc.PSD = WithPSD(acc.PSD, "authMethod", "imported")
+	acc.PSD = WithPSD(acc.PSD, "machineId", machine)
+	t := Tokens{Access: token}
+	if refresh != "" || key != "" {
+		// A renewal needs both halves; one alone could never be used.
+		dk, ok := ParseDPoPKey(key)
+		if !ok || !strings.HasPrefix(refresh, upstream.CursorRefreshPrefix) || !CredentialText(refresh) {
+			return "", ErrImportField
+		}
+		acc.NoRefresh = false
+		acc.PSD = WithPSDRaw(acc.PSD, "dpopJwk", dk.JSON())
+		t.Refresh = refresh
+	}
+	return s.Save(ctx, f, t, acc)
 }

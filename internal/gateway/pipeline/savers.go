@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimaskiddo/rllmx/internal/gateway/saver"
 	"github.com/dimaskiddo/rllmx/internal/gateway/saver/headroom"
+	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 	"github.com/dimaskiddo/rllmx/internal/platform/text"
 	"github.com/dimaskiddo/rllmx/internal/store/document"
 )
@@ -29,7 +30,7 @@ func (c *call) saverOptions(ctx context.Context) saver.Options {
 		return saver.Options{}
 	}
 	o := readSaverOptions(doc, c.p.d.SaverURL)
-	if !o.RTK && !o.Headroom.Enabled && !o.Caveman.Enabled && !o.Ponytail.Enabled && !o.Custom.Enabled {
+	if !o.On() {
 		return saver.Options{}
 	}
 	return o
@@ -55,8 +56,29 @@ func readSaverOptions(doc document.Doc, configURL string) saver.Options {
 			Enabled: doc.Bool("ponytailEnabled", false), Level: doc.Str("ponytailLevel", "full"),
 			Mode: rawMode(doc, "ponytailRoutingMode", "smart"),
 		},
-		Custom: saver.Custom{Enabled: doc.Bool("customPromptEnabled", false), Text: doc.Str("customPrompt", "")},
+		Custom: customPromptOf(doc),
 	}
+}
+
+// customPromptOf reads the active prompt preset: its system text and example
+// pairs, falling back to the legacy single prompt when no preset is configured.
+func customPromptOf(doc document.Doc) saver.Custom {
+	out := saver.Custom{Enabled: doc.Bool("customPromptEnabled", false), Text: doc.Str("customPrompt", "")}
+	raw, ok := doc.GetRaw("customPromptConfig")
+	if !ok {
+		return out
+	}
+	var cfg saver.PromptConfig
+	if codec.Unmarshal([]byte(raw), &cfg) != nil {
+		return out
+	}
+	for _, p := range cfg.Presets {
+		if p.Name == cfg.Active {
+			out.Text, out.Pairs = p.System, p.Pairs
+			break
+		}
+	}
+	return out
 }
 
 // saverKey is the part of the response-cache key that names what the savers
@@ -64,10 +86,17 @@ func readSaverOptions(doc document.Doc, configURL string) saver.Options {
 // another. The custom text and the address enter as a hash.
 func (c *call) saverKey(ctx context.Context) string {
 	o := c.saverOptions(ctx)
-	if !o.RTK && !o.Headroom.Enabled && !o.Caveman.Enabled && !o.Ponytail.Enabled && !o.Custom.Enabled {
+	if !o.On() {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(o.Headroom.URL + "\x00" + o.Custom.Text))
+	var pairs strings.Builder
+	for _, p := range o.Custom.Pairs {
+		pairs.WriteString(p.User)
+		pairs.WriteByte(0)
+		pairs.WriteString(p.Assistant)
+		pairs.WriteByte(0)
+	}
+	sum := sha256.Sum256([]byte(o.Headroom.URL + "\x00" + o.Custom.Text + "\x00" + pairs.String()))
 	return strings.Join([]string{
 		"rtk=" + strconv.FormatBool(o.RTK),
 		"ho=" + strconv.FormatBool(o.Headroom.Enabled),
@@ -92,7 +121,7 @@ func promptKey(name string, p saver.Prompt) string {
 // written, and logs one line of counts when something changed.
 func (c *call) applySavers(ctx context.Context) {
 	opts := c.saverOptions(ctx)
-	if opts == (saver.Options{}) {
+	if !opts.On() {
 		return
 	}
 	st := saver.Apply(ctx, c.p.d.Saver, c.req, opts)

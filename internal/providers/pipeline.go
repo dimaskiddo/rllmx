@@ -106,6 +106,7 @@ func buildPipeline(ctx context.Context, app *App) (*pipeline.Pipeline, error) {
 		Skills:         h.Skills,
 		SkillSessions:  conversation.NewSkillSessions(nil),
 		Signatures:     signatureCache(app),
+		ReplayTable:    replayTable(runner.Replay()),
 		Replay:         signatureCache(app),
 		Thinking:       thinkingBudgets(),
 		Refresher:      h.Refresher,
@@ -300,6 +301,15 @@ func signatureCache(app *App) pipeline.Loader {
 		return c
 	}
 	return nil
+}
+
+// replayTable is the saved copy of the replay turns. A nil writer gives a nil
+// interface, so the pipeline keeps them in memory only.
+func replayTable(w *repository.ReplayWriter) pipeline.ReplayTable {
+	if w == nil {
+		return nil
+	}
+	return w
 }
 
 // thinkingBudgets bound the signed thinking blocks kept in memory: the turns

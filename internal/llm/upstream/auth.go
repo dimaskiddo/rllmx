@@ -45,6 +45,9 @@ type Auth struct {
 	// Probe replaces the GET /models check with a provider's own call, for a
 	// provider whose models address is not a key check.
 	Probe *Probe `json:"probe,omitempty"`
+	// validateHosts are extra hosts a data file declares for a validate URL,
+	// such as a provider's platform address beside its CLI address.
+	validateHosts []string
 }
 
 // Probe is one key check: a method, a path beside the provider's address, an
@@ -174,7 +177,7 @@ func (a *Auth) validate(transportURL string) error {
 	if a.ValidateURL == "" {
 		return nil
 	}
-	return sameHost(a.ValidateURL, transportURL)
+	return sameHost(a.ValidateURL, transportURL, a.validateHosts...)
 }
 
 // validate holds a probe to a method, a plain path and two status lists. The
@@ -207,13 +210,18 @@ func (p *Probe) validate() error {
 
 // sameHost holds a probe address to the transport's own host, so a data file
 // cannot send a typed key to a third party.
-func sameHost(probe, transport string) error {
+func sameHost(probe, transport string, extra ...string) error {
 	p, err := url.Parse(probe)
 	if err != nil || p.Host == "" || p.User != nil || p.RawQuery != "" || p.Fragment != "" || (p.Scheme != "https" && p.Scheme != "http") {
 		return errors.New("auth.validateUrl is not a plain http or https address")
 	}
 	t, err := url.Parse(transport)
 	if err != nil || !strings.EqualFold(p.Host, t.Host) {
+		for _, e := range extra {
+			if u, uerr := url.Parse(e); uerr == nil && u.Host != "" && strings.EqualFold(p.Host, u.Host) {
+				return nil
+			}
+		}
 		return errors.New("auth.validateUrl names another host than the transport")
 	}
 	return nil
@@ -233,12 +241,32 @@ func (e Entry) ProbeTarget() string {
 	return u.String()
 }
 
+// PlatformKey reports a key that belongs on the provider's platform host: the
+// provider names a key prefix, and this key does not carry it.
+func (e Entry) PlatformKey(key string) bool {
+	p := e.Transport.PlatformKeyPrefix
+	return p != "" && key != "" && !strings.HasPrefix(key, p)
+}
+
+// ProbeURLFor is the address a key check asks for this key. A platform key goes
+// to the data file's validate address; a prefixed key checks the transport host.
+func (e Entry) ProbeURLFor(key string) string {
+	if e.Transport.PlatformKeyPrefix != "" && !e.PlatformKey(key) {
+		return e.probeBeside()
+	}
+	return e.ProbeURL()
+}
+
 // ProbeURL is the address a key check asks: the data file's own, else /models
 // beside the transport address.
 func (e Entry) ProbeURL() string {
 	if e.Auth != nil && e.Auth.ValidateURL != "" {
 		return e.Auth.ValidateURL
 	}
+	return e.probeBeside()
+}
+
+func (e Entry) probeBeside() string {
 	u, err := url.Parse(e.Transport.BaseURL)
 	if err != nil {
 		return ""

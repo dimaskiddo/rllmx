@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"cmp"
 	"maps"
 	"regexp"
 	"strings"
@@ -320,7 +321,8 @@ func mergeOutputConfig(o translate.Obj, extra map[string]codec.RawMessage) {
 // the model's own off type, instead of with a block the router invented.
 func thinkingOff(o translate.Obj, c *translate.Ctx) {
 	t, ok := o["thinking"].(translate.Obj)
-	if !ok || t["type"] == "disabled" || t["type"] == c.Caps.ThinkingOffType {
+	// A model with no way to switch thinking off keeps it: "disabled" is refused.
+	if !ok || t["type"] == "disabled" || t["type"] == c.Caps.ThinkingOffType || alwaysThinks(c) {
 		return
 	}
 	typ := "disabled"
@@ -332,6 +334,11 @@ func thinkingOff(o translate.Obj, c *translate.Ctx) {
 	c.ThinkingOff = true
 }
 
+// alwaysThinks reports a model that takes no request to stop thinking.
+func alwaysThinks(c *translate.Ctx) bool {
+	return !c.Caps.ThinkingCanOff && c.Caps.ThinkingOffType == ""
+}
+
 func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx) {
 	th := r.Thinking
 	if !th.Set() {
@@ -339,6 +346,10 @@ func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx
 	}
 	switch th.Mode {
 	case "none":
+		if alwaysThinks(c) && c.Caps.ThinkingFormat == "claude-adaptive" {
+			o["output_config"] = translate.Obj{"effort": "low"}
+			return
+		}
 		// A rejected "disabled" type is replaced by the model's own off type.
 		typ := "disabled"
 		if c.Caps.ThinkingOffType != "" {
@@ -346,7 +357,17 @@ func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx
 		}
 		o["thinking"] = translate.Obj{"type": typ}
 	case "budget":
-		o["thinking"] = translate.Obj{"type": "enabled", "budget_tokens": th.Budget}
+		if c.Caps.ThinkingFormat != "claude-adaptive" {
+			o["thinking"] = translate.Obj{"type": "enabled", "budget_tokens": th.Budget}
+			break
+		}
+		// An adaptive model refuses a token budget, and Claude has no "minimal".
+		effort := cmp.Or(translate.BudgetLevel(th.Budget), "medium")
+		if effort == "minimal" {
+			effort = "low"
+		}
+		o["thinking"] = translate.Obj{"type": "adaptive"}
+		o["output_config"] = translate.Obj{"effort": translate.ClampLevel(effort, c.Levels)}
 	case "level":
 		if c.Caps.ThinkingFormat == "claude-adaptive" {
 			o["thinking"] = translate.Obj{"type": "adaptive"}
@@ -357,7 +378,7 @@ func applyClaudeThinking(o translate.Obj, r *translate.Request, c *translate.Ctx
 	case "auto":
 		o["thinking"] = translate.Obj{"type": "adaptive"}
 	}
-	if t, ok := o["thinking"].(translate.Obj); ok && th.Display != "" && t["type"] != "disabled" {
+	if t, ok := o["thinking"].(translate.Obj); ok && th.Display != "" && t["type"] != "disabled" && t["type"] != c.Caps.ThinkingOffType {
 		t["display"] = th.Display
 	}
 }
@@ -408,7 +429,7 @@ func claudeMessages(msgs []translate.Message, c *translate.Ctx, keepMid bool, th
 
 // midSystemModel is the models that accept a system turn after the conversation
 // started, behind the mid-conversation-system beta.
-var midSystemModel = regexp.MustCompile(`^claude-(opus|fable|sonnet-5-5|haiku-5-5)`)
+var midSystemModel = regexp.MustCompile(`^claude-(opus|fable|sonnet-5-[56]|haiku-5-5)`)
 
 // keepMidSystem reports whether a system turn that came mid-conversation is sent
 // as one instead of a user instruction: only on the provider's own login, for a
@@ -462,13 +483,17 @@ func claudeBlocks(m translate.Message, c *translate.Ctx, th translate.Thinking) 
 		return []claudeBlock{b}
 	}
 	var blocks []claudeBlock
-	if m.Role == translate.RoleAssistant && (m.Reasoning != "" || m.ReasoningSignature != "") {
+	if m.Role == translate.RoleAssistant && len(m.Thinking) == 0 && (m.Reasoning != "" || m.ReasoningSignature != "") {
 		blocks = append(blocks, claudeBlock{Type: "thinking", Thinking: &m.Reasoning, Signature: m.ReasoningSignature})
 	}
 	restored, first := restoredThinking(m, c, th)
+	head := restored[first]
+	if len(m.Thinking) > 0 {
+		restored, first, head = layThinking(m)
+	}
 	// A thinking turn opens with its thinking, so the blocks that came before the
 	// first call go ahead of the text the client sent back beside it.
-	blocks = append(blocks, restored[first]...)
+	blocks = append(blocks, head...)
 	for _, p := range m.Content {
 		switch p.Type {
 		case translate.PartText:
@@ -506,7 +531,7 @@ func claudeBlocks(m translate.Message, c *translate.Ctx, th translate.Thinking) 
 // maps a tool call id to the blocks to place before it, and names the first call
 // that has any, whose blocks open the turn.
 func restoredThinking(m translate.Message, c *translate.Ctx, th translate.Thinking) (map[string][]claudeBlock, string) {
-	if m.Role != translate.RoleAssistant || len(m.ToolCalls) == 0 || m.ReasoningSignature != "" || m.Reasoning != "" ||
+	if m.Role != translate.RoleAssistant || len(m.ToolCalls) == 0 || m.ReasoningSignature != "" || m.Reasoning != "" || len(m.Thinking) > 0 ||
 		!c.Official || c.Signed == nil || c.Connection == "" || !thinkingAsked(th) {
 		return nil, ""
 	}
@@ -521,11 +546,7 @@ func restoredThinking(m translate.Message, c *translate.Ctx, th translate.Thinki
 	out := map[string][]claudeBlock{}
 	first := ""
 	for _, seg := range segs {
-		var blocks []claudeBlock
-		for _, b := range seg.Blocks {
-			text := b.Text
-			blocks = append(blocks, claudeBlock{Type: b.Type, Thinking: thinkingText(b, &text), Signature: b.Signature, Data: b.Data})
-		}
+		blocks := claudeThinking(seg.Blocks)
 		if len(blocks) > 0 && hasCall(m, seg.ToolUseID) {
 			out[seg.ToolUseID] = blocks
 			c.Restored = append(c.Restored, seg.ToolUseID)
@@ -666,6 +687,7 @@ func repairClaudeHistory(msgs []claudeMessage, c *translate.Ctx) ([]claudeMessag
 		blocks := m.Content[:0:0]
 		dropped, kept := false, false
 		for _, b := range m.Content {
+			kept = kept || b.Type == "redacted_thinking"
 			if b.Type == "thinking" {
 				// Anthropic takes a block with no text when its signature is one it
 				// issued, so only its own API can vouch for a blank one.
@@ -751,7 +773,11 @@ func (ClaudeCodec) WriteResponse(r *translate.Response, c *translate.Ctx) ([]byt
 	// A Claude-wire upstream signs its reasoning; another wire's reasoning has no
 	// signature Anthropic signed, so a block built from it would be replayed by
 	// the client and dropped, and it names a model the client did not choose.
-	if (r.Message.Reasoning != "" || r.Message.ReasoningSignature != "") && c.TargetFormat == translate.FormatClaude {
+	byCall, first, head := layThinking(r.Message)
+	for _, b := range head {
+		blocks = append(blocks, b)
+	}
+	if len(r.Message.Thinking) == 0 && (r.Message.Reasoning != "" || r.Message.ReasoningSignature != "") && c.TargetFormat == translate.FormatClaude {
 		blocks = append(blocks, translate.Obj{"type": "thinking", "thinking": r.Message.Reasoning, "signature": r.Message.ReasoningSignature})
 	}
 	for _, p := range r.Message.Content {
@@ -760,6 +786,11 @@ func (ClaudeCodec) WriteResponse(r *translate.Response, c *translate.Ctx) ([]byt
 		}
 	}
 	for _, tc := range r.Message.ToolCalls {
+		if tc.ID != first {
+			for _, b := range byCall[tc.ID] {
+				blocks = append(blocks, b)
+			}
+		}
 		input := codec.RawMessage(tc.Arguments)
 		if !codec.Valid(input) || len(input) == 0 {
 			input = codec.RawMessage("{}")

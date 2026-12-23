@@ -47,8 +47,8 @@ func ResolveThinking(suffix routing.Thinking, override, client Thinking, model M
 		return override
 	}
 	if client.Set() && client.Mode != "auto" {
-		if auto && client.Mode == "level" {
-			client.Level = ClampLevel(client.Level, served)
+		if client.Mode == "level" {
+			client.Level = clampServed(client.Level, served)
 		}
 		return client
 	}
@@ -56,6 +56,41 @@ func ResolveThinking(suffix routing.Thinking, override, client Thinking, model M
 		return Thinking{Mode: "auto", Display: client.Display}
 	}
 	return fromSuffix(model.Default)
+}
+
+// clampServed moves a level into the set a model serves, leaving it as it came
+// when the model serves the whole standard ladder.
+func clampServed(level string, served []string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	if len(served) == 0 || slices.Contains(served, level) {
+		return level
+	}
+	if level == "minimal" {
+		if slices.Contains(served, "low") {
+			return "low"
+		}
+		return served[0]
+	}
+	return ClampLevel(level, served)
+}
+
+// BudgetLevel is the level a token budget stands for, or "" for none.
+func BudgetLevel(b int) string {
+	switch {
+	case b <= 0:
+		return ""
+	case b <= 768:
+		return "minimal"
+	case b <= 4096:
+		return "low"
+	case b <= 16384:
+		return "medium"
+	case b <= 28672:
+		return "high"
+	case b <= 80384:
+		return "xhigh"
+	}
+	return "max"
 }
 
 // ClampLevel moves a thinking level into the set a model serves, because an

@@ -75,7 +75,7 @@ func (k Codec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte, err
 			"history":         kiroWireHistory(canon.History, model),
 		},
 	}
-	if fields := kiroEffort(r, model); fields != nil {
+	if fields := kiroEffort(r, c, model); fields != nil {
 		payload["additionalModelRequestFields"] = fields
 	}
 	if cfg := kiroInference(r); cfg != nil {

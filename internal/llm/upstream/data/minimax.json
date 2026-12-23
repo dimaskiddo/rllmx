@@ -56,7 +56,9 @@
     { "id": "speech-02-hd", "name": "Speech 02 HD", "kind": "tts" },
     { "id": "speech-02-turbo", "name": "Speech 02 Turbo", "kind": "tts" },
     { "id": "speech-01-hd", "name": "Speech 01 HD", "kind": "tts" },
-    { "id": "speech-01-turbo", "name": "Speech 01 Turbo", "kind": "tts" }
+    { "id": "speech-01-turbo", "name": "Speech 01 Turbo", "kind": "tts" },
+    { "id": "MiniMax-M4-Highspeed", "name": "MiniMax M4 Highspeed" },
+    { "id": "DeepSeek-Flash", "name": "DeepSeek Flash" }
   ],
     "media": {
     "serviceKinds": ["llm", "image", "imageToText", "webSearch", "tts"],

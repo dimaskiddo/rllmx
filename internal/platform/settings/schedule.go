@@ -16,6 +16,8 @@ const (
 	// DefaultAgentVersion is how often every agent CLI fingerprint is refreshed
 	// from the registry. The reference uses the same six hours for Claude Code.
 	DefaultAgentVersion = "0 */6 * * *"
+	// DefaultProviderModels is how often each provider's live model list is read.
+	DefaultProviderModels = "0 */6 * * *"
 )
 
 // cronParser carries the scheduler's options, so a value accepted here is one
@@ -47,6 +49,11 @@ type Schedule struct {
 	// AgentVersions false registers no refresh and leaves every build floor in
 	// place, for a host with no way out to the registry.
 	AgentVersions bool
+	// ProviderModels is when each provider's model list is read through one of
+	// its accounts; ProviderModelsOn false registers no read, since it sends
+	// stored credentials to every provider.
+	ProviderModels   string
+	ProviderModelsOn bool
 }
 
 // LoadSchedule reads the scheduler settings. A cron the parser would refuse is
@@ -63,6 +70,8 @@ func LoadSchedule(env Env) *Schedule {
 	}
 	s.AgentVersion = cronOr(env, "SCHEDULED_CRON_AGENT_VERSION", DefaultAgentVersion, &s.Notices)
 	s.AgentVersions = switchOf(env, "SCHEDULED_AGENT_VERSIONS", true, &s.Notices)
+	s.ProviderModels = cronOr(env, "SCHEDULED_CRON_PROVIDER_MODELS", DefaultProviderModels, &s.Notices)
+	s.ProviderModelsOn = switchOf(env, "SCHEDULED_PROVIDER_MODELS", true, &s.Notices)
 	return s
 }
 

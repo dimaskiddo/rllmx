@@ -41,11 +41,11 @@ func AIPlanRenewParams() map[string]string {
 // refresh follows at once, so a key or a proof that does not work fails now and
 // not an hour later.
 func AIPlanExchange(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, in oauth.CodeExchange) (oauth.Tokens, error) {
-	key, err := NewDPoPKey()
+	key, err := oauth.NewDPoPKey()
 	if err != nil {
 		return oauth.Tokens{}, &oauth.Error{Class: oauth.ClassTransport}
 	}
-	proof, err := key.Proof(f.TokenURL, CodeJTI(in.Code), c.Clock().Unix(), "")
+	proof, err := key.Proof(f.TokenURL, oauth.CodeJTI(in.Code), c.Clock().Unix(), "")
 	if err != nil {
 		return oauth.Tokens{}, &oauth.Error{Class: oauth.ClassMalformed}
 	}
@@ -87,7 +87,7 @@ func AIPlanExchange(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, in 
 // AIPlanRefresh renews with the key the grant is bound to. A nonce Google named
 // that differs from the stored one comes back as account data to keep.
 func AIPlanRefresh(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, refreshToken string, _ map[string]string) (oauth.Tokens, error) {
-	key, ok := ParseDPoPKey(oauth.Param(f, planKeyParam))
+	key, ok := oauth.ParseDPoPKey(oauth.Param(f, planKeyParam))
 	if !ok {
 		// Without the key the grant cannot be redeemed: the account signs in again.
 		return oauth.Tokens{}, &oauth.Error{Class: oauth.ClassInvalidGrant}
@@ -107,11 +107,11 @@ func AIPlanRefresh(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, refr
 // is answered once with the one it names, and a proof refused for a skewed clock
 // is made again once on the time the answer's Date header gives. It returns the
 // nonce the server last named.
-func renew(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, key DPoPKey, nonce, refreshToken string) (oauth.Tokens, string, error) {
+func renew(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, key oauth.DPoPKey, nonce, refreshToken string) (oauth.Tokens, string, error) {
 	var offset time.Duration
 	nonceRetried, clockRetried := false, false
 	for {
-		jti, err := randomJTI()
+		jti, err := oauth.RandomJTI()
 		if err != nil {
 			return oauth.Tokens{}, nonce, &oauth.Error{Class: oauth.ClassTransport}
 		}

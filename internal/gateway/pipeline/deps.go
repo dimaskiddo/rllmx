@@ -208,6 +208,9 @@ type Deps struct {
 	// Signatures keeps provider thought signatures between turns; nil means a
 	// signature the client drops is not restored.
 	Signatures Loader
+	// ReplayTable saves the signed and reasoned turns Signatures holds, so a
+	// restart does not lose them; nil keeps them in memory only.
+	ReplayTable ReplayTable
 	// Replay keeps a conversation's opening turn for an upstream that caches a
 	// prompt from it; nil rebuilds that turn on every request.
 	Replay Loader

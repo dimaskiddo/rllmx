@@ -46,6 +46,22 @@
       "id": "kilo-auto/balanced",
       "contextLength": 1000000,
       "name": "Kilo Auto Balanced"
+    },
+    {
+      "id": "prime-intellect/intellect-4:free",
+      "name": "INTELLECT-4 (Free)"
+    },
+    {
+      "id": "recursive/flint-v1.1:free",
+      "name": "Flint v1.1 (Free)"
+    },
+    {
+      "id": "nvidia/nemotron-3.5-super-vl:free",
+      "name": "Nemotron 3.5 Super VL (Free)"
+    },
+    {
+      "id": "nvidia/nemotron-3.5-lightning:free",
+      "name": "Nemotron 3.5 Lightning (Free)"
     }
   ]
 }

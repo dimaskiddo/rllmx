@@ -118,6 +118,7 @@ func (c *call) prepare(ctx context.Context, conn repository.Connection) sent {
 		out.session = c.p.d.Sessions.Bound(c.session(conn), conn.ID)
 	}
 	if !c.signedIn(conn) {
+		out.url = platformURL(out.url, c.dest.entry, c.dest.format, credential(conn))
 		return out
 	}
 	o := c.dest.entry.OAuth
@@ -172,6 +173,28 @@ func (c *call) prepare(ctx context.Context, conn repository.Connection) sent {
 		out.url += o.URLSuffix
 	}
 	return out
+}
+
+// platformURL sends a provider key that is not its CLI key to the platform
+// address the data file names, where one is configured.
+func platformURL(url string, e upstream.Entry, format, key string) string {
+	t := e.Transport
+	if t.PlatformKeyPrefix == "" || strings.HasPrefix(key, t.PlatformKeyPrefix) {
+		return url
+	}
+	var base string
+	switch format {
+	case upstream.FormatClaude:
+		base = t.PlatformAnthropicURL
+	case upstream.FormatResponses:
+		base = t.PlatformResponsesURL
+	case upstream.FormatOpenAI:
+		base = t.PlatformChatURL
+	}
+	if base == "" {
+		return url
+	}
+	return base
 }
 
 // loginAuth presents a login's token. On a lane it is the lane's own scheme; on

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 
 	"github.com/dimaskiddo/rllmx/internal/access/oidc"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
@@ -232,7 +233,7 @@ func (s *Service) finish(ctx context.Context, state string, in Input, allow func
 			return "", s.end(state, sess, "", CodeInput)
 		}
 	}
-	tokens, err := s.Tokens.Exchange(ctx, f, in.Code, sess.Redirect, sess.Verifier, state)
+	tokens, err := s.Tokens.ExchangeFrom(ctx, f, CodeExchange{Code: in.Code, Verifier: sess.Verifier, Redirect: sess.Redirect, ClientID: in.ClientID}, state)
 	if err != nil {
 		code := string(ClassOf(err))
 		if code == "" {
@@ -381,6 +382,17 @@ func WithPSD(psd, k, v string) string {
 	}
 	m[k] = v
 	return JSONObject(m)
+}
+
+// WithPSDRaw is WithPSD for a value that is itself JSON, such as an object. The
+// other members keep their string form.
+func WithPSDRaw(psd, k, raw string) string {
+	out, err := sjson.SetRaw(WithPSD(psd, "_", ""), k, raw)
+	if err != nil {
+		return psd
+	}
+	out, _ = sjson.Delete(out, "_")
+	return out
 }
 
 // JSONObject renders a string map as a JSON object with sorted keys, or "".

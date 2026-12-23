@@ -207,6 +207,26 @@ func (t *Transport) validateHosts() error {
 		}
 		seen[u.Host] = true
 	}
+	return t.validatePlatform()
+}
+
+// validatePlatform holds the second-host addresses to plain addresses, and requires
+// the key prefix that tells the two hosts apart.
+func (t *Transport) validatePlatform() error {
+	any := false
+	for _, raw := range []string{t.PlatformAnthropicURL, t.PlatformResponsesURL, t.PlatformChatURL} {
+		if raw == "" {
+			continue
+		}
+		any = true
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
+			return errors.New("a transport platform address is not a plain http or https address")
+		}
+	}
+	if any && t.PlatformKeyPrefix == "" {
+		return errors.New("transport.platformKeyPrefix is required with a platform address")
+	}
 	return nil
 }
 

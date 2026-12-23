@@ -238,8 +238,12 @@ func (c *Checker) CheckRegistry(ctx context.Context, e upstream.Entry, key strin
 	if p := e.Auth.Probe; p != nil {
 		return c.checkProbe(ctx, e, key, p)
 	}
-	target := e.Auth.WithKey(e.ProbeURL(), key)
+	target := e.Auth.WithKey(e.ProbeURLFor(key), key)
 	headers := withEntryUserAgent(e.Auth.RequestHeaders(key), e)
+	if e.PlatformKey(key) {
+		// The platform host takes a bearer key where the CLI host takes the raw one.
+		headers = withEntryUserAgent(map[string]string{"Authorization": "Bearer " + key}, e)
+	}
 	status, _, out := c.do(ctx, http.MethodGet, target, headers, nil)
 	if out != OutcomeValid {
 		return Result{Outcome: out, Method: "models"}

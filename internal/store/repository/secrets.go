@@ -28,6 +28,8 @@ var connSecretPaths = []string{
 	"providerSpecificData.apiKey", "providerSpecificData.sessionToken", "providerSpecificData.copilotToken",
 	"providerSpecificData.accessKeyId", "providerSpecificData.secretAccessKey", "providerSpecificData.mimoPassToken",
 	"providerSpecificData.cookie", "providerSpecificData.clientSecret", "providerSpecificData.opendesignControlKey",
+	// Only the private scalar: the sealer takes strings, and the public half is not secret.
+	"providerSpecificData.dpopJwk.d",
 }
 
 var settingsSecretPaths = []string{"oidcClientSecret"}

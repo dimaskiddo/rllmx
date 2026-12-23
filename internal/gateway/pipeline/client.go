@@ -31,8 +31,53 @@ var readHeaders = []string{
 	"User-Agent", "X-App", "X-Client", "Originator", "Anthropic-Beta", "Openai-Intent", "X-Initiator",
 	"X-Claude-Code-Session-Id", "X-Session-Id", "Session-Id", "Session_id", "X-Amp-Thread-Id", "X-Client-Request-Id",
 	"X-Claude-Code-Agent-Id", "X-Claude-Code-Parent-Agent-Id",
+	"X-Claude-Code-Compaction", "X-Claude-Code-Request-Class",
+	compactHeader, compactHeaderLegacy,
 	saverBypassHeader, skill.BypassLocal, skill.BypassECC, plan.BypassHeader, switcher.BypassHeader, strictHeader,
 	"Traceparent", "Tracestate",
+}
+
+// compactHeader names the model a Claude Code compaction request runs on; the
+// legacy spelling is the reference's own header and is accepted too.
+const (
+	compactHeader       = "X-Rllmx-Compact-Model"
+	compactHeaderLegacy = "X-9Router-Compact-Model"
+)
+
+// compactModelFor returns the model a Claude Code compaction request names, or
+// "" for any other request. Only a Claude client on /v1/messages with a
+// compaction trigger and class qualifies, and the value must be a plain model
+// name of printable ASCII, no comma, at most 512 characters.
+func compactModelFor(h http.Header, tool, path string) string {
+	if tool != ClientClaude || !strings.HasSuffix(strings.TrimSuffix(path, "/"), "/messages") {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Get("X-Claude-Code-Compaction"))) {
+	case "auto", "manual", "reactive":
+	default:
+		return ""
+	}
+	if rc := strings.TrimSpace(h.Get("X-Claude-Code-Request-Class")); rc != "" && rc != "compaction" {
+		return ""
+	}
+	model := strings.TrimSpace(h.Get(compactHeader))
+	if model == "" {
+		model = strings.TrimSpace(h.Get(compactHeaderLegacy))
+	}
+	if model == "" || len(model) > 512 || strings.ContainsAny(model, ",\r\n\t") {
+		return ""
+	}
+	for i := 0; i < len(model); i++ {
+		if model[i] < 0x20 || model[i] > 0x7e {
+			return ""
+		}
+	}
+	trimmed := strings.TrimSuffix(model, "[1m]")
+	trimmed = strings.TrimSuffix(trimmed, "[1M]")
+	if strings.TrimSpace(trimmed) == "" {
+		return ""
+	}
+	return model
 }
 
 // PickHeaders copies the headers the pipeline reads.

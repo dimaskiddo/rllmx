@@ -34,6 +34,9 @@ const (
 	ScopeDisabledModels = "disabledModels"
 	ScopeCustomModels   = "customModels"
 	ScopePricing        = "pricing"
+	// ScopeProviderModels holds the last list of models a scheduled sync read
+	// from a provider, keyed by provider id, in the reference's own shape.
+	ScopeProviderModels = "providerModels"
 )
 
 // ScopeResponseCache is a Go-only scope: key = API key id, value

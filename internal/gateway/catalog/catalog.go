@@ -124,11 +124,15 @@ func (c *Catalog) List(ctx context.Context, caller identity.Caller) ([]Entry, er
 	if err != nil {
 		return nil, err
 	}
+	synced, err := c.KV.List(ctx, repository.ScopeProviderModels)
+	if err != nil {
+		return nil, err
+	}
 
 	// A combo comes first: a client reads the list in order, and a name it can
 	// call should be ahead of the models that name routes through.
 	out := combos
-	out, err = c.providerEntries(ctx, out, byProvider, custom, aliases)
+	out, err = c.providerEntries(ctx, out, byProvider, custom, aliases, synced)
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +143,9 @@ func (c *Catalog) List(ctx context.Context, caller identity.Caller) ([]Entry, er
 	return c.visible(ctx, caller, dedupe(out))
 }
 
-// providerEntries adds the built-in providers' models to out.
-func (c *Catalog) providerEntries(ctx context.Context, out []Entry, byProvider map[string][]repository.Connection, custom, aliases map[string]string) ([]Entry, error) {
+// providerEntries adds the built-in providers' models to out. synced is the last
+// list each provider's scheduled sync saved, keyed by provider id.
+func (c *Catalog) providerEntries(ctx context.Context, out []Entry, byProvider map[string][]repository.Connection, custom, aliases, synced map[string]string) ([]Entry, error) {
 	for _, e := range c.Registry.All() {
 		cs := byProvider[e.ID]
 		if len(cs) == 0 {
@@ -160,13 +165,26 @@ func (c *Catalog) providerEntries(ctx context.Context, out []Entry, byProvider m
 		if owner == "" {
 			owner = e.ID
 		}
-		models := c.withLive(ctx, e, baseModels(e), cs)
+		if off["*"] {
+			continue
+		}
+		models := AddLive(baseModels(e), syncedModels(synced, e.ID))
+		models = c.withLive(ctx, e, models, cs)
 		if e.ID == azureProvider {
 			models = append(models, pooledDeployments(cs)...)
 		}
 		out = append(out, c.entries(e.ID, owner, merge(models, names, custom, aliases, off), cs)...)
 	}
 	return out, nil
+}
+
+// syncedModels are the ids the scheduled sync last saved for a provider.
+func syncedModels(synced map[string]string, provider string) []string {
+	raw, ok := synced[provider]
+	if !ok {
+		return nil
+	}
+	return syncedIDs(raw, provider)
 }
 
 // withLive adds the ids the provider's live list names that the built-in rows
@@ -277,9 +295,11 @@ func (c *Catalog) entries(provider, owner string, models []Model, conns []reposi
 		if !slices.ContainsFunc(conns, func(cn repository.Connection) bool { return account.ModelEnabled(cn, m.ID) }) {
 			continue
 		}
+		// A node has no registry row, so its levels come from the rules.
+		spec, _ := c.Registry.Model(provider, m.ID)
 		out = append(out, Entry{
 			ID: owner + "/" + m.ID, Provider: provider, Model: m.ID, Name: m.Name, OwnedBy: owner, Caps: c.Caps.For(provider, m.ID),
-			Levels: c.Caps.Levels(provider, m.ID, nil),
+			Levels: c.Caps.Levels(provider, m.ID, spec.Levels),
 		})
 	}
 	return out

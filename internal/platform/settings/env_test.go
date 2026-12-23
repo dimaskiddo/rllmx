@@ -88,7 +88,7 @@ func testEnvName(key string) (string, bool) {
 		if name, ok := map[string]string{
 			"callback_host": "OAUTH_CALLBACK_HOST", "background_refresh": "OAUTH_BACKGROUND_REFRESH",
 			"refresh_delay": "OAUTH_REFRESH_DELAY", "refresh_google_delay": "OAUTH_REFRESH_GOOGLE_DELAY",
-			"claude_client_id": "OAUTH_CLIENT_ID_CLAUDE", "codex_client_id": "OAUTH_CLIENT_ID_CODEX",
+			"claude_client_id": "OAUTH_CLIENT_ID_CLAUDE", "codex_client_id": "OAUTH_CLIENT_ID_CODEX", "chatgpt_client_id": "OAUTH_CLIENT_ID_CHATGPT",
 			"github_client_id": "OAUTH_CLIENT_ID_GITHUB", "kimi_client_id": "OAUTH_CLIENT_ID_KIMI",
 			"muse_client_id": "OAUTH_CLIENT_ID_MUSE", "minimax_code_client_id": "OAUTH_CLIENT_ID_MINIMAX_CODE",
 			"nous_client_id": "OAUTH_CLIENT_ID_NOUS", "opencode_client_id": "OAUTH_CLIENT_ID_OPENCODE", "xai_client_id": "OAUTH_CLIENT_ID_XAI",

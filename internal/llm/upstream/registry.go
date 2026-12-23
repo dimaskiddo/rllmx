@@ -37,6 +37,7 @@ type Registry struct {
 	entries map[string]Entry
 	tokens  map[string]string
 	order   []string
+	models  map[string]map[string]Model
 
 	mediaOrder []MediaRef
 	mediaBare  map[string][]MediaRef
@@ -67,7 +68,7 @@ func Load(fsys fs.FS, dir string) (*Registry, error) {
 		return nil, ErrNoProviders
 	}
 	r := &Registry{
-		entries: map[string]Entry{}, tokens: map[string]string{},
+		entries: map[string]Entry{}, tokens: map[string]string{}, models: map[string]map[string]Model{},
 		mediaBare: map[string][]MediaRef{}, mediaKey: map[string]MediaRef{},
 		byKind: map[string][]MediaRef{},
 	}
@@ -173,6 +174,7 @@ func (r *Registry) add(e Entry) error {
 	authHeader := ""
 	if e.Auth != nil {
 		authHeader = e.Auth.Header
+		e.Auth.validateHosts = []string{e.Transport.PlatformAnthropicURL, e.Transport.PlatformResponsesURL, e.Transport.PlatformChatURL}
 		if err := e.Auth.validate(e.Transport.BaseURL); err != nil {
 			return err
 		}
@@ -210,6 +212,13 @@ func (r *Registry) add(e Entry) error {
 	}
 	r.entries[e.ID] = e
 	r.order = append(r.order, e.ID)
+	byID := make(map[string]Model, len(e.Models))
+	for _, m := range e.Models {
+		if _, seen := byID[m.ID]; !seen {
+			byID[m.ID] = m
+		}
+	}
+	r.models[e.ID] = byID
 	r.indexMedia(e)
 	return nil
 }
@@ -294,21 +303,15 @@ func (r *Registry) Models(id string) []Model {
 
 // Model returns the registry row of a model, if the provider lists it.
 func (r *Registry) Model(id, model string) (Model, bool) {
-	for _, m := range r.entries[id].Models {
-		if m.ID == model {
-			return m, true
-		}
-	}
-	return Model{}, false
+	m, ok := r.models[id][model]
+	return m, ok
 }
 
 // WireModel is the id to send to the provider for a model: the listed upstream
 // id when there is one, else the model as it came.
 func (r *Registry) WireModel(id, model string) string {
-	for _, m := range r.entries[id].Models {
-		if m.ID == model && m.UpstreamID != "" {
-			return m.UpstreamID
-		}
+	if m, ok := r.models[id][model]; ok && m.UpstreamID != "" {
+		return m.UpstreamID
 	}
 	return model
 }

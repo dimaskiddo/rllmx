@@ -47,6 +47,19 @@
     "header": "Authorization",
     "validateUrl": "https://amr-link.open-design.ai/v1/models"
   },
+  "oauth": {
+    "flow": "device",
+    "dialect": "opendesign",
+    "noClient": true,
+    "deviceUrl": "https://amr-api.open-design.ai/api/v1/cli/device-authorizations",
+    "tokenUrl": "https://amr-api.open-design.ai/api/v1/cli/device-authorizations",
+    "scope": "",
+    "callHeaders": { "User-Agent": "open-design-cli/1.0.0" },
+    "endpoints": {
+      "current": "https://amr-api.open-design.ai/api/v1/workspaces/current",
+      "workspaces": "https://amr-api.open-design.ai/api/v1/workspaces"
+    }
+  },
   "models": [
     {
       "id": "deepseek-v4.1-flash",

@@ -66,6 +66,9 @@ type Capability struct {
 	// LongDecode marks a model that returns at most MaxOutput tokens per call but
 	// continues on a token, so a request may ask for up to LongDecodeCeiling.
 	LongDecode bool `json:"longDecode,omitempty"`
+	// NonStreamingHopTokens is what one non-streaming call returns at most on a
+	// long decode model, when it is lower than the streaming hop.
+	NonStreamingHopTokens int `json:"nonStreamingHopTokens,omitempty"`
 }
 
 // LongDecodeCeiling is the most output tokens a long decode may produce in all.
@@ -148,10 +151,10 @@ type ParamRule struct {
 	// schema ("maxItems": "12") back into a number, which an upstream that
 	// otherwise answers a tool call with an empty completion expects.
 	CoerceSchemaNumbers bool `json:"coerceSchemaNumbers,omitempty"`
-	// Defaults maps a dotted body path to the string it takes when the client
-	// left it absent, null or blank. A parent that is not an object is replaced
-	// by one.
-	Defaults map[string]string `json:"defaults,omitempty"`
+	// Defaults maps a dotted body path to the JSON value it takes when the client
+	// left it absent, null or blank. A string value is sent as a string, any
+	// other JSON value as it is. A parent that is not an object is replaced by one.
+	Defaults map[string]codec.RawMessage `json:"defaults,omitempty"`
 }
 
 type paramsFile struct {
@@ -252,7 +255,7 @@ func (c *Capabilities) compileCapabilities() error {
 		if err := dec.Decode(&cp); err != nil {
 			return errors.New(decodeReason(err))
 		}
-		if cp.MaxOutput < 0 || cp.ContextWindow < 0 || cp.ThinkingMin < 0 || cp.ThinkingMax < cp.ThinkingMin {
+		if cp.MaxOutput < 0 || cp.ContextWindow < 0 || cp.ThinkingMin < 0 || cp.ThinkingMax < cp.ThinkingMin || cp.NonStreamingHopTokens < 0 {
 			return errors.New("a limit is negative or a range is inverted")
 		}
 		return nil

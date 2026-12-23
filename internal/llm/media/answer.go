@@ -37,6 +37,22 @@ func UsageOf(body []byte) Usage {
 	return Usage{}
 }
 
+// GeminiImageUsageOf reads a Gemini generateContent answer's usageMetadata: the
+// prompt count, and the candidates plus the thoughts as completion.
+func GeminiImageUsageOf(body []byte) Usage {
+	u := gjson.GetBytes(body, "usageMetadata")
+	if !u.Exists() {
+		if w := gjson.GetBytes(body, "response.usageMetadata"); w.Exists() {
+			u = w
+		}
+	}
+	prompt, cand := u.Get("promptTokenCount"), u.Get("candidatesTokenCount")
+	if prompt.Type != gjson.Number || cand.Type != gjson.Number {
+		return Usage{}
+	}
+	return Usage{Prompt: prompt.Int(), Completion: cand.Int() + u.Get("thoughtsTokenCount").Int(), Known: true}
+}
+
 // ImageUsageOf reads an image answer's usage when the provider reports both
 // counts as integers.
 func ImageUsageOf(body []byte) Usage {

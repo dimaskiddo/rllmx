@@ -149,7 +149,8 @@ func (Images) Parse(_ context.Context, r media.Request, _ media.Client, status i
 		return media.Response{}, &media.ProviderError{Status: http.StatusBadGateway, Text: "the provider answered no image"}
 	}
 	out, _ := codec.Marshal(map[string]any{"created": media.NowSec(), "data": data})
-	return media.Response{Status: http.StatusOK, Header: map[string]string{"Content-Type": "application/json"}, Body: out}, nil
+	usage := media.GeminiImageUsageOf(body)
+	return media.Response{Status: http.StatusOK, Header: map[string]string{"Content-Type": "application/json"}, Body: out, Usage: usage}, nil
 }
 
 // setDimensions asks for a smaller vector: on every request of a batch, or on

@@ -32,6 +32,18 @@
     {
       "id": "openai/gpt-oss-120b",
       "name": "gpt-oss 120B"
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214"
+    },
+    {
+      "id": "Qwen/Qwen3.8-27B",
+      "name": "Qwen 3.8 27B"
+    },
+    {
+      "id": "MiniMaxAI/minimax-m3-1-flash",
+      "name": "MiniMax M3.1 Flash"
     }
   ]
 }

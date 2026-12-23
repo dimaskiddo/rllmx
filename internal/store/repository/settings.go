@@ -82,7 +82,7 @@ var settingDefaults = []settingDefault{
 	{"mitmRouterBaseUrl", `"http://localhost:20128"`}, {"dnsToolEnabled", "{}"}, {"rtkEnabled", "true"},
 	{"headroomEnabled", "false"}, {"headroomUrl", `""`}, {"headroomCompressUserMessages", "false"},
 	{"headroomTimeoutMs", "3000"}, {"cavemanEnabled", "false"}, {"cavemanLevel", `"full"`}, {"cavemanRoutingMode", `"always"`},
-	{"ponytailEnabled", "false"}, {"ponytailLevel", `"full"`}, {"ponytailRoutingMode", `"smart"`}, {"customPromptEnabled", "false"}, {"customPrompt", `""`}, {"watermarkStripEnabled", "false"}, {"pxpipeEnabled", "false"},
+	{"ponytailEnabled", "false"}, {"ponytailLevel", `"full"`}, {"ponytailRoutingMode", `"smart"`}, {"customPromptEnabled", "false"}, {"customPrompt", `""`}, {"customPromptConfig", "null"}, {"watermarkStripEnabled", "false"}, {"pxpipeEnabled", "false"},
 	{"pxpipeAutoInstall", "true"}, {"pxpipeMinChars", "25000"}, {"pxpipeTimeoutMs", "15000"}, {"providerOverrides", "{}"},
 	{"headroomAutoStart", "true"}, {"hermesServiceAutoStart", "true"},
 	{"skillSources", "[]"}, {"globalSkillsEnabled", "true"},

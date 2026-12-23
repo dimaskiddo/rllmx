@@ -137,6 +137,7 @@ func readClaudeMessage(m gjson.Result) []translate.Message {
 	var calls []translate.ToolCall
 	var results []translate.Message
 	var reasoning, reasoningSig string
+	var turn turnThinking
 	signed := 0
 	for _, b := range content.Array() {
 		switch b.Get("type").String() {
@@ -155,6 +156,7 @@ func readClaudeMessage(m gjson.Result) []translate.Message {
 		case "document":
 			parts = append(parts, translate.Part{Type: translate.PartFile, MediaType: b.Get("source.media_type").String(), Data: b.Get("source.data").String()})
 		case "thinking":
+			turn.add(b)
 			reasoning += b.Get("thinking").String()
 			if s := b.Get("signature").String(); s != "" {
 				reasoningSig, signed = fuse(s, signed)
@@ -164,7 +166,10 @@ func readClaudeMessage(m gjson.Result) []translate.Message {
 			if args == "" || args == "null" {
 				args = "{}"
 			}
+			turn.call(b.Get("id").String())
 			calls = append(calls, translate.ToolCall{ID: b.Get("id").String(), Name: b.Get("name").String(), Arguments: args})
+		case "redacted_thinking":
+			turn.add(b)
 		case "tool_result":
 			text, images := claudeResultContent(b.Get("content"))
 			results = append(results, translate.Message{Role: translate.RoleTool, ToolCallID: b.Get("tool_use_id").String(), Error: b.Get("is_error").Bool(), Content: translate.TextPart(text)})
@@ -185,9 +190,9 @@ func readClaudeMessage(m gjson.Result) []translate.Message {
 		}
 		return out
 	case len(calls) > 0:
-		return []translate.Message{{Role: translate.RoleAssistant, Content: parts, ToolCalls: calls, Reasoning: reasoning, ReasoningSignature: reasoningSig}}
+		return []translate.Message{{Role: translate.RoleAssistant, Content: parts, ToolCalls: calls, Reasoning: reasoning, ReasoningSignature: reasoningSig, Thinking: turn.segments()}}
 	case len(parts) > 0 || reasoning != "":
-		return []translate.Message{{Role: hubRole, Content: parts, Reasoning: reasoning, ReasoningSignature: reasoningSig}}
+		return []translate.Message{{Role: hubRole, Content: parts, Reasoning: reasoning, ReasoningSignature: reasoningSig, Thinking: turn.segments()}}
 	case len(content.Array()) == 0:
 		return []translate.Message{{Role: hubRole}}
 	}
@@ -269,18 +274,21 @@ func (ClaudeCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 	g := gjson.ParseBytes(body)
 	resp := &translate.Response{ID: g.Get("id").String(), Model: g.Get("model").String()}
 	msg := translate.Message{Role: translate.RoleAssistant}
+	var turn turnThinking
 	signed := 0
 	for _, b := range g.Get("content").Array() {
 		switch b.Get("type").String() {
 		case "text":
 			msg.Content = append(msg.Content, translate.Part{Type: translate.PartText, Text: b.Get("text").String()})
 		case "thinking":
+			turn.add(b)
 			msg.Reasoning += b.Get("thinking").String()
 			if s := b.Get("signature").String(); s != "" {
 				msg.ReasoningSignature, signed = fuse(s, signed)
 				c.TapThinking(translate.ThinkingBlock{Type: "thinking", Text: b.Get("thinking").String(), Signature: s})
 			}
 		case "redacted_thinking":
+			turn.add(b)
 			c.TapThinking(translate.ThinkingBlock{Type: "redacted_thinking", Data: b.Get("data").String()})
 		case "tool_use":
 			args := b.Get("input").Raw
@@ -288,9 +296,11 @@ func (ClaudeCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 				args = "{}"
 			}
 			msg.ToolCalls = append(msg.ToolCalls, translate.ToolCall{ID: b.Get("id").String(), Name: c.RestoreTool(b.Get("name").String()), Arguments: args})
+			turn.call(b.Get("id").String())
 			c.ToolUse(b.Get("id").String())
 		}
 	}
+	msg.Thinking = turn.segments()
 	resp.Message = msg
 	resp.FinishReason = translate.FinishWithCalls(translate.FinishFromClaude(g.Get("stop_reason").String()), len(msg.ToolCalls))
 	resp.Usage = translate.ReadClaudeUsage(g.Get("usage"))

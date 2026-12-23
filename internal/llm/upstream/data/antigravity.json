@@ -16,11 +16,10 @@
   },
   "oauth": {
     "flow": "code-pkce",
-    "noPkce": true,
     "slowRefresh": true,
     "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
     "tokenUrl": "https://oauth2.googleapis.com/token",
-    "scope": "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs",
+    "scope": "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode",
     "redirect": "local",
     "exchange": "form",
     "hook": "antigravity",
@@ -35,7 +34,7 @@
       }
     ],
     "endpoints": {
-      "user": "https://www.googleapis.com/oauth2/v1/userinfo",
+      "user": "https://www.googleapis.com/oauth2/v2/userinfo",
       "loadCodeAssist": "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
       "onboardUser": "https://cloudcode-pa.googleapis.com/v1internal:onboardUser",
       "quotaModels": "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
@@ -272,6 +271,31 @@
       "id": "gemini-3.1-flash-image",
       "name": "Gemini 3.1 Flash Image",
       "kind": "image"
+    },
+    {
+      "id": "gemini-helium-low",
+      "name": "Gemini Helium (Low)",
+      "upstreamId": "gemini-helium-low(low)"
+    },
+    {
+      "id": "gemini-helium-medium",
+      "name": "Gemini Helium (Medium)",
+      "upstreamId": "gemini-helium-medium(medium)"
+    },
+    {
+      "id": "gemini-helium-high",
+      "name": "Gemini Helium (High)",
+      "upstreamId": "gemini-helium-high(high)"
+    },
+    {
+      "id": "gemini-helium-xhigh",
+      "name": "Gemini Helium (XHigh)",
+      "upstreamId": "gemini-helium-xhigh(xhigh)"
+    },
+    {
+      "id": "gemini-helium",
+      "name": "Gemini Helium",
+      "upstreamId": "gemini-helium-high(high)"
     }
   ],
   "media": {

@@ -135,6 +135,30 @@
       "id": "nemotron-3-super-120b-a12b",
       "contextLength": 1000000,
       "name": "Nemotron 3 Super"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214"
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "name": "Qwen4 35B A3B"
+    },
+    {
+      "id": "qwen4-max",
+      "name": "Qwen4 Max"
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro"
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra"
+    },
+    {
+      "id": "minimax-m3.1-flash",
+      "name": "MiniMax M3.1 Flash"
     }
   ]
 }

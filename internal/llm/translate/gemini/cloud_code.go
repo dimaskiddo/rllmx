@@ -22,8 +22,7 @@ const (
 // and Antigravity send: {project, model, userAgent, requestId, request}. It
 // writes the Gemini body with the Gemini codec and wraps it; an answer is read
 // with the Gemini codec after the wrapper is taken off. Whose envelope it is
-// comes from the provider: Antigravity's has no safety settings and its own
-// placeholder signature.
+// comes from the provider: Antigravity's has no safety settings.
 type CloudCodeCodec struct{ GeminiCodec }
 
 func init() { translate.Register(CloudCodeCodec{}) }
@@ -98,6 +97,7 @@ func antigravityBody(body []byte, longDecode, claude bool) []byte {
 		body = orderToolResultTurns(body)
 	}
 	body = dropEmptySystemParts(body)
+	body = dropUnsignedThoughtParts(body)
 	body = leadWithAntigravityIdentity(body)
 	// A long decode model is asked for its whole budget; the executor runs the
 	// hops that produce it.
@@ -175,6 +175,31 @@ func dropEmptySystemParts(body []byte) []byte {
 	}
 	out, _ := sjson.SetRawBytes(body, "systemInstruction.parts", []byte("["+strings.Join(keep, ",")+"]"))
 	return out
+}
+
+// dropUnsignedThoughtParts removes thought parts that carry neither a
+// function call nor a signature, which Antigravity refuses.
+func dropUnsignedThoughtParts(body []byte) []byte {
+	for i, turn := range gjson.GetBytes(body, "contents").Array() {
+		parts := turn.Get("parts")
+		if !parts.IsArray() {
+			continue
+		}
+		keep := make([]string, 0, len(parts.Array()))
+		changed := false
+		for _, p := range parts.Array() {
+			sig := p.Get("thoughtSignature").String() + p.Get("thought_signature").String()
+			if p.Get("thought").Bool() && !p.Get("functionCall").Exists() && sig == "" {
+				changed = true
+				continue
+			}
+			keep = append(keep, p.Raw)
+		}
+		if changed {
+			body, _ = sjson.SetRawBytes(body, "contents."+strconv.Itoa(i)+".parts", []byte("["+strings.Join(keep, ",")+"]"))
+		}
+	}
+	return body
 }
 
 // antigravityMaxOutput is the most output tokens Antigravity serves per request.

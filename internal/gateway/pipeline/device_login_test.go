@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -29,6 +30,21 @@ func (r *rig) device(provider string, fields map[string]string, psd string) repo
 		r.t.Fatal(err)
 	}
 	return c
+}
+
+func TestAKimiPlatformKeyGoesToMoonshotWithoutLoginHeadersOrBetaSuffix(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "application/json", Body: okJSON})
+	r.conn("kim", "sk-platform-key")
+	if out, _ := r.do("/v1/chat/completions", chatFor("kim")); out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	call := r.up.Calls()[0]
+	if !strings.HasPrefix(call.Path, "/v1/chat/completions") || strings.Contains(call.Path, "beta") {
+		t.Fatalf("a platform key went to %s", call.Path)
+	}
+	if call.Header.Get("X-Msh-Platform") != "" || call.Header.Get("Authorization") != "Bearer sk-platform-key" {
+		t.Fatalf("headers %v", call.Header)
+	}
 }
 
 func TestAKimiRequestCarriesItsStaticHeadersAndTheAccountsDeviceID(t *testing.T) {

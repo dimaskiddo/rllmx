@@ -27,9 +27,9 @@ Every change uses the `humanizer` skill for prose (docs, comments, commit and re
 
 - 9router and RTK (`references/rtk`, Rust, Apache-2.0) are behavior references only. Never copy, port, import or commit their code, layout or filenames. RTK is the reference for the token-saver filters alone (`design doc 10`); no code or text of it is copied, so no NOTICE file is needed.
 - Re-author data tables (providers, prices, capabilities, models) by hand from the reference. Never convert with a script.
-- Docs may name 9router. Code, comments, identifiers, tests and fixtures never do, except the on-disk compatibility surface (database identifiers, `modelLock_` keys, API key format) and the one response header existing video clients read, `x-9router-connection-id`.
+- Docs may name 9router. Code, comments, identifiers, tests and fixtures never do, except the on-disk compatibility surface (database identifiers, `modelLock_` keys, API key format) and the two headers existing clients send or read: `x-9router-connection-id` on a video response and `x-9router-compact-model` on a Claude Code compaction request.
 - **Reference first:** read how 9router does a mechanism before asking. Ask only when it is silent, ambiguous or conflicts with a rule here.
-- **Behavior follows 9router 0.6.1.** Translation and execution (translation shapes, the client-compatible headers a login's token carries, request shape, parameter rules, lane choice) follow the reference's behavior, written independently. Router improvements stay: cache, account selection, locks, backoff, 503 and capacity handling, and the Security rules. A kept difference keeps its divergence row.
+- **Behavior follows 9router 0.6.5.** Translation and execution (translation shapes, the client-compatible headers a login's token carries, request shape, parameter rules, lane choice) follow the reference's behavior, written independently. Router improvements stay: cache, account selection, locks, backoff, 503 and capacity handling, and the Security rules. A kept difference keeps its divergence row.
 - Never copy a reference bug. Fix it and record the divergence in the design doc's `Divergences` section, indexed in `docs/DIVERGENCES.md`.
 - Every parity row names the reference version and a status (`todo`, `partial`, `done`, `diverged`, `deferred`, `out`). A feature is `done` only when its tests pass and its row is updated in the same change.
 
@@ -92,7 +92,7 @@ Full wording and reasons for the Go rules: `docs/ARCHITECTURE.md`, Go Convention
 
 ### Security
 - `crypto/rand` only; `subtle.ConstantTimeCompare` for secrets.
-- Never log tokens, keys, cookies, passwords or prompt text at INFO; never persist bodies (DEBUG only, redacted). Every `Log` call passes the redacting channel (`design doc 1`, `design doc 17`).
+- Never log tokens, keys, cookies, passwords or prompt text at INFO; never persist bodies (DEBUG only, redacted); the one exception is the sealed replay table (`design doc 15`, D537). Every `Log` call passes the redacting channel (`design doc 1`, `design doc 17`).
 - Validate at trust boundaries (client input, upstream answers, data files). Fail closed for access; fail open for savers, skills and cache.
 - TLS always verified. Every outbound URL goes through the SSRF dialer guard; no outbound proxy (`design doc 14`).
 - Data files `0600`, dirs `0700`, no system temp dirs.

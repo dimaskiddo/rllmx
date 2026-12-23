@@ -66,6 +66,15 @@ func exchange(t *testing.T, r *login.Login, f oauth.Flow) (oauth.Tokens, error) 
 	return r.Service.Tokens.Exchange(context.Background(), f, "CODE-1", "http://localhost:20128/callback", verifier, "st")
 }
 
+func decode(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		t.Fatalf("%q: %v", s, err)
+	}
+	return b
+}
+
 func claimsOf(t *testing.T, proof string) gjson.Result {
 	t.Helper()
 	return gjson.ParseBytes(decode(t, strings.Split(proof, ".")[1]))
@@ -95,7 +104,7 @@ func TestTheExchangeBindsTheGrantToANewKeyAndProvesItWithARefresh(t *testing.T) 
 		t.Fatalf("%+v", tok)
 	}
 	psd := gjson.Parse(tok.PSD)
-	key, ok := ParseDPoPKey(psd.Get("dpopJwk").Raw)
+	key, ok := oauth.ParseDPoPKey(psd.Get("dpopJwk").Raw)
 	if !ok || psd.Get("sub").String() != "1234" || psd.Get("dpopNonce").String() != "N1" || psd.Get("refreshExpiresAt").String() == "" {
 		t.Fatalf("%s", tok.PSD)
 	}
@@ -122,7 +131,7 @@ func TestTheCodeProofCarriesTheCodesDigestAndNoNonceAndIsNeverRetried(t *testing
 	}
 	hit := r.F.Last("/token")
 	claims := claimsOf(t, hit.Header.Get("DPoP"))
-	if claims.Get("jti").String() != CodeJTI("CODE-1") || claims.Get("nonce").Exists() || claims.Get("htm").String() != "POST" {
+	if claims.Get("jti").String() != oauth.CodeJTI("CODE-1") || claims.Get("nonce").Exists() || claims.Get("htm").String() != "POST" {
 		t.Fatalf("%s", claims.Raw)
 	}
 	for _, want := range []string{"grant_type=authorization_code", "code=CODE-1", "code_verifier=" + verifier, "client_secret=SECRET-1", "client_id=client-gp"} {
@@ -165,7 +174,7 @@ func TestAnIDTokenThatIsStillInsideItsSkewIsAccepted(t *testing.T) {
 	}
 }
 
-func refreshFlow(t *testing.T, r *login.Login, f oauth.Flow, key DPoPKey, nonce string) oauth.Flow {
+func refreshFlow(t *testing.T, r *login.Login, f oauth.Flow, key oauth.DPoPKey, nonce string) oauth.Flow {
 	t.Helper()
 	f.Params = append(append(f.Params[:0:0], f.Params...), upstreamParam("dpopJwk", key.JSON()), upstreamParam("dpopNonce", nonce))
 	return f
@@ -173,7 +182,7 @@ func refreshFlow(t *testing.T, r *login.Login, f oauth.Flow, key DPoPKey, nonce 
 
 func TestARefreshProvesTheGrantWithTheStoredKeyAndNonce(t *testing.T) {
 	r, f := planRig(t)
-	key, _ := NewDPoPKey()
+	key, _ := oauth.NewDPoPKey()
 	r.F.On("/token", login.OK(`{"access_token":"AT9","refresh_token":"RT9","expires_in":100}`))
 	tok, err := r.Service.Tokens.Refresh(context.Background(), refreshFlow(t, r, f, key, "N0"), "RT1", nil)
 	if err != nil || tok.Access != "AT9" || tok.Refresh != "RT9" {
@@ -181,7 +190,7 @@ func TestARefreshProvesTheGrantWithTheStoredKeyAndNonce(t *testing.T) {
 	}
 	hit := r.F.Last("/token")
 	claims := claimsOf(t, hit.Header.Get("DPoP"))
-	if claims.Get("nonce").String() != "N0" || claims.Get("jti").String() == CodeJTI("RT1") || claims.Get("iat").Int() != r.Now.Unix() {
+	if claims.Get("nonce").String() != "N0" || claims.Get("jti").String() == oauth.CodeJTI("RT1") || claims.Get("iat").Int() != r.Now.Unix() {
 		t.Fatalf("%s", claims.Raw)
 	}
 	for _, want := range []string{"grant_type=refresh_token", "refresh_token=RT1", "client_secret=SECRET-1"} {
@@ -193,7 +202,7 @@ func TestARefreshProvesTheGrantWithTheStoredKeyAndNonce(t *testing.T) {
 
 func TestARefreshKeepsTheOldRefreshTokenWhenGoogleSendsNone(t *testing.T) {
 	r, f := planRig(t)
-	key, _ := NewDPoPKey()
+	key, _ := oauth.NewDPoPKey()
 	r.F.On("/token", login.OK(refreshed("AT9")))
 	tok, err := r.Service.Tokens.Refresh(context.Background(), refreshFlow(t, r, f, key, ""), "RT1", nil)
 	if err != nil || tok.Refresh != "RT1" {
@@ -203,7 +212,7 @@ func TestARefreshKeepsTheOldRefreshTokenWhenGoogleSendsNone(t *testing.T) {
 
 func TestARefreshRetriesOnceWithTheNonceGoogleNamesAndNoMore(t *testing.T) {
 	r, f := planRig(t)
-	key, _ := NewDPoPKey()
+	key, _ := oauth.NewDPoPKey()
 	nonce := func(n string) login.Reply {
 		return login.Reply{Status: 400, Body: `{"error":"use_dpop_nonce"}`, Header: map[string]string{"DPoP-Nonce": n}}
 	}
@@ -226,7 +235,7 @@ func TestARefreshRetriesOnceWithTheNonceGoogleNamesAndNoMore(t *testing.T) {
 
 func TestARefreshReadsGooglesClockOnceWhenItsProofIsRefusedAsSkewed(t *testing.T) {
 	r, f := planRig(t)
-	key, _ := NewDPoPKey()
+	key, _ := oauth.NewDPoPKey()
 	skew := login.Reply{Status: 400, Body: `{"error":"invalid_dpop_proof"}`, Header: map[string]string{"Date": "Tue, 14 Nov 2023 22:28:20 GMT"}}
 	r.F.On("/token", skew, login.OK(refreshed("AT9")))
 	if _, err := r.Service.Tokens.Refresh(context.Background(), refreshFlow(t, r, f, key, ""), "RT1", nil); err != nil {
@@ -256,7 +265,7 @@ func TestARefreshEndsTheGrantOnlyForTheCodesThatEndIt(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, f := planRig(t)
-			key, _ := NewDPoPKey()
+			key, _ := oauth.NewDPoPKey()
 			r.F.On("/token", tc.reply)
 			_, err := r.Service.Tokens.Refresh(context.Background(), refreshFlow(t, r, f, key, ""), "RT1", nil)
 			if oauth.ClassOf(err) != tc.class {
@@ -269,7 +278,7 @@ func TestARefreshEndsTheGrantOnlyForTheCodesThatEndIt(t *testing.T) {
 func TestAnAccountWithoutAUsableKeyCannotBeRenewed(t *testing.T) {
 	r, f := planRig(t)
 	r.F.On("/token", login.OK(refreshed("AT9")))
-	_, err := r.Service.Tokens.Refresh(context.Background(), refreshFlow(t, r, f, DPoPKey{}, ""), "RT1", nil)
+	_, err := r.Service.Tokens.Refresh(context.Background(), refreshFlow(t, r, f, oauth.DPoPKey{}, ""), "RT1", nil)
 	if oauth.ClassOf(err) != oauth.ClassInvalidGrant || r.F.Count("/token") != 0 {
 		t.Fatalf("%v after %d calls", err, r.F.Count("/token"))
 	}
@@ -285,7 +294,7 @@ func upstreamParam(name, value string) upstream.Param {
 // not pay a refused call to learn it again.
 func TestARefreshReturnsTheNonceGoogleRotatedAndNothingWhenItDidNot(t *testing.T) {
 	r, f := planRig(t)
-	key, _ := NewDPoPKey()
+	key, _ := oauth.NewDPoPKey()
 	rotated := login.Reply{Status: 200, Body: refreshed("AT9"), Header: map[string]string{"DPoP-Nonce": "N1"}}
 	r.F.On("/token", rotated, login.OK(refreshed("AT9")))
 	tok, err := r.Service.Tokens.Refresh(context.Background(), refreshFlow(t, r, f, key, "N0"), "RT1", nil)

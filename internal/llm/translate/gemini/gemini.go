@@ -3,6 +3,7 @@ package gemini
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -18,6 +19,20 @@ func init() { translate.Register(GeminiCodec{}) }
 
 // Name is the format name.
 func (GeminiCodec) Name() string { return translate.FormatGemini }
+
+// takesLevel reports a destination asked for a thinking level and not a budget:
+// a level model, and an adaptive Claude model served through Antigravity.
+func takesLevel(c *translate.Ctx) bool {
+	return c.Caps.ThinkingFormat == "gemini-level" || c.Provider == "antigravity" && c.Caps.ThinkingFormat == "claude-adaptive"
+}
+
+// signedCallModel matches the models that refuse a call with no thought signature.
+var signedCallModel = regexp.MustCompile(`(?i)(?:^|/)gemini-(?:3|4|helium)(?:$|[-.(])`)
+
+// needsSkipSignature also covers the one Antigravity name that hides its version.
+func needsSkipSignature(provider, model string) bool {
+	return signedCallModel.MatchString(model) || provider == "antigravity" && model == "gemini-pro-agent"
+}
 
 var geminiKnown = translate.Set("contents", "systemInstruction", "system_instruction", "tools", "toolConfig", "tool_config",
 	"generationConfig", "generation_config", "model")
@@ -298,8 +313,8 @@ func (GeminiCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]byte,
 				fc := translate.Obj{"id": id, "name": SanitizeGeminiName(tc.Name), "args": translate.RawOrEmpty(tc.Arguments)}
 				part := translate.Obj{"functionCall": fc}
 				sig := c.SignatureFor(tc)
-				if sig == "" && first {
-					sig = c.Signature
+				if sig == "" && first && needsSkipSignature(c.Provider, r.Model) {
+					sig = translate.SkipSignature
 				}
 				first = false
 				if sig != "" {
@@ -430,7 +445,7 @@ func geminiGenerationConfig(r *translate.Request, c *translate.Ctx) translate.Ob
 	gc := translate.Obj{}
 	p := r.Params
 	// Gemini 4 removed the sampling parameters; sending them fails the request.
-	sampling := !strings.Contains(strings.ToLower(r.Model), "gemini-4")
+	sampling := !strings.Contains(strings.ToLower(r.Model), "gemini-4") && !strings.Contains(strings.ToLower(r.Model), "gemini-helium")
 	if sampling {
 		if p.Temperature != nil {
 			gc["temperature"] = *p.Temperature
@@ -483,7 +498,7 @@ func geminiGenerationConfig(r *translate.Request, c *translate.Ctx) translate.Ob
 		case "budget":
 			cfg["thinkingBudget"] = th.Budget
 		case "level":
-			if c.Caps.ThinkingFormat == "gemini-level" {
+			if takesLevel(c) {
 				cfg["thinkingLevel"] = strings.ToUpper(translate.ClampLevel(th.Level, c.Levels))
 			} else {
 				cfg["thinkingBudget"] = c.Budget(th.Level)
@@ -509,13 +524,13 @@ func (GeminiCodec) ReadResponse(body []byte, c *translate.Ctx) (*translate.Respo
 			fc := p.Get("functionCall")
 			id := fc.Get("id").String()
 			if id == "" {
-				id = fmt.Sprintf("call_%d_%s", len(msg.ToolCalls)+1, translate.CleanName(fc.Get("name").String()))
+				id = translate.NewCallID()
 			}
 			args := fc.Get("args").Raw
 			if args == "" {
 				args = "{}"
 			}
-			tc := translate.ToolCall{ID: id, Name: fc.Get("name").String(), Arguments: args, Signature: p.Get("thoughtSignature").String()}
+			tc := translate.ToolCall{ID: id, Name: fc.Get("name").String(), Arguments: args, Signature: cmp.Or(p.Get("thoughtSignature").String(), p.Get("thought_signature").String())}
 			if tc.Signature != "" && c.Calls != nil {
 				c.Calls.Put(id, tc.Signature)
 			}

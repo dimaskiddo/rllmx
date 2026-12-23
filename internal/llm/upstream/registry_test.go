@@ -489,3 +489,63 @@ func TestARequestStatusMustBeAnErrorStatus(t *testing.T) {
 		}
 	}
 }
+
+// A decision model speaks only the choice endpoint. A chat row beside it would
+// win the lookup and put the model in the chat list.
+func TestADecisionModelHasNoChatRow(t *testing.T) {
+	reg, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range reg.All() {
+		for _, m := range e.Models {
+			if first, _ := reg.Model(e.ID, m.ID); m.Kind == KindSystem && first.Kind != KindSystem {
+				t.Errorf("%s/%s resolves as a chat model", e.ID, m.ID)
+			}
+		}
+	}
+	for _, id := range []string{"opencode", "opencode-zen", "opencode-go", "ollama"} {
+		if e, _ := reg.ByID(id); e.SystemOne == nil {
+			t.Errorf("%s has no choice endpoint", id)
+		}
+	}
+}
+
+func TestAPlatformKeyIsCheckedOnThePlatformHost(t *testing.T) {
+	e := Entry{
+		Transport: Transport{BaseURL: "https://cli.example/coding/v1/messages", PlatformKeyPrefix: "sk-cli-"},
+		Auth:      &Auth{ValidateURL: "https://platform.example/v1/models"},
+	}
+	if got := e.ProbeURLFor("sk-cli-abc"); got != "https://cli.example/coding/v1/models" {
+		t.Errorf("a prefixed key: %q", got)
+	}
+	if got := e.ProbeURLFor("plain-key"); got != "https://platform.example/v1/models" {
+		t.Errorf("a platform key: %q", got)
+	}
+	if !e.PlatformKey("plain-key") || e.PlatformKey("sk-cli-abc") || e.PlatformKey("") {
+		t.Error("PlatformKey misreads the prefix")
+	}
+	if (Entry{}).PlatformKey("x") {
+		t.Error("a provider with no prefix has no platform keys")
+	}
+}
+
+func TestAPlatformAddressMustBePlainWithAKeyPrefix(t *testing.T) {
+	ok := Transport{PlatformChatURL: "https://p.example/v1/chat/completions", PlatformKeyPrefix: "sk-x-"}
+	if err := ok.validatePlatform(); err != nil {
+		t.Fatal(err)
+	}
+	for name, tr := range map[string]Transport{
+		"no prefix":   {PlatformChatURL: "https://p.example/v1"},
+		"ftp":         {PlatformChatURL: "ftp://p.example/v1", PlatformKeyPrefix: "k"},
+		"credentials": {PlatformAnthropicURL: "https://u:p@p.example/v1", PlatformKeyPrefix: "k"},
+		"query":       {PlatformResponsesURL: "https://p.example/v1?x=1", PlatformKeyPrefix: "k"},
+	} {
+		if err := tr.validatePlatform(); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if err := (&Transport{}).validatePlatform(); err != nil {
+		t.Errorf("no platform address: %v", err)
+	}
+}

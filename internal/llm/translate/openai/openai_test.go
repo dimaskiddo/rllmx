@@ -430,3 +430,29 @@ func TestAToolCallsOwnSignatureIsReadAndTheMessageLevelOneStillWorks(t *testing.
 		t.Fatalf("the message's signature beat the call's own: %+v", calls)
 	}
 }
+
+func TestAThoughtSignatureOnACallGoesToGeminiModelsOnly(t *testing.T) {
+	in := `{"model":"%s","messages":[{"role":"user","content":"x"},{"role":"assistant","tool_calls":[` +
+		`{"id":"a","type":"function","function":{"name":"f","arguments":"{}"},"extra_content":{"google":{"thought_signature":"SIG-A"}}}]}]}`
+	for model, want := range map[string]bool{
+		"gpt-4o": false, "deepseek-v4-pro": false, "gemini-3-pro": true, "google/gemini-3-pro": true,
+	} {
+		req := mustRead(t, OpenAICodec{}, strings.Replace(in, "%s", model, 1))
+		out, err := OpenAICodec{}.WriteRequest(req, ctx())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(out, []byte("thought_signature")); got != want {
+			t.Errorf("%s: signature sent = %v, want %v: %s", model, got, want, out)
+		}
+	}
+}
+
+func TestTheAnswerToAClientStillCarriesTheSignature(t *testing.T) {
+	resp := &translate.Response{Message: translate.Message{Role: translate.RoleAssistant,
+		ToolCalls: []translate.ToolCall{{ID: "a", Name: "f", Arguments: "{}", Signature: "SIG-A"}}}}
+	out, err := OpenAICodec{}.WriteResponse(resp, ctx())
+	if err != nil || !bytes.Contains(out, []byte("SIG-A")) {
+		t.Fatalf("%s %v", out, err)
+	}
+}

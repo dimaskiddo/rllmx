@@ -1,7 +1,6 @@
 package gemini
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -12,6 +11,7 @@ import (
 // geminiReader reads generateContent stream chunks. A function call arrives
 // whole in one part.
 type geminiReader struct {
+	c       *translate.Ctx
 	started bool
 	calls   int
 	pending string
@@ -20,7 +20,7 @@ type geminiReader struct {
 
 // NewStreamReader returns the reader for Gemini streams.
 func (GeminiCodec) NewStreamReader(c *translate.Ctx) translate.StreamReader {
-	return &geminiReader{}
+	return &geminiReader{c: c}
 }
 
 func (r *geminiReader) Flush() []translate.Chunk { return nil }
@@ -54,7 +54,11 @@ func (r *geminiReader) Read(_ string, data []byte) []translate.Chunk {
 			fc := p.Get("functionCall")
 			id := fc.Get("id").String()
 			if id == "" {
-				id = fmt.Sprintf("%s-%d", fc.Get("name").String(), r.calls)
+				id = translate.NewCallID()
+			}
+			// A client of another format cannot echo the signature back.
+			if r.pending != "" && r.c.Calls != nil {
+				r.c.Calls.Put(id, r.pending)
 			}
 			args := fc.Get("args").Raw
 			if args == "" {

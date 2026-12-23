@@ -71,6 +71,26 @@
   },
   "rules": [
     {
+      "pattern": "*gemini-helium*",
+      "levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    {
+      "provider": "antigravity",
+      "pattern": "*gemini-helium*",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    {
       "pattern": "*gemini-4-neon*",
       "levels": ["low", "medium", "high", "xhigh"]
     },
@@ -153,6 +173,182 @@
       ]
     },
     {
+      "provider": "codebuddy-intl",
+      "pattern": "glm-5.4",
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "minimax-m4",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "space-bunny",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "minimax-m3.1-flash",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "kimi-k3.1-pro",
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "step-5",
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "hy4std",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "hy4flash-free",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "hy4flash",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-intl",
+      "pattern": "hy4-preview-x",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "hy4-preview-x",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "hy4flash",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "hy4flash-free",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "hy4std",
+      "levels": [
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "step-5",
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "kimi-k3.1-pro",
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "minimax-m3.1-flash",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "space-bunny",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "minimax-m4",
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "codebuddy-cn",
+      "pattern": "glm-5.4",
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
       "provider": "codebuddy-cn",
       "pattern": "deepseek-v4-pro",
       "levels": [
@@ -201,8 +397,8 @@
       "pattern": "kimi-k2.8-preview",
       "levels": [
         "low",
-        "medium",
-        "high"
+        "high",
+        "max"
       ]
     },
     {
@@ -276,6 +472,44 @@
       "levels": [
         "none",
         "high"
+      ]
+    },
+    {
+      "pattern": "*muse-ember*",
+      "levels": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "openrouter",
+      "pattern": "*muse-ember*",
+      "levels": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "opencode-go",
+      "pattern": "*muse-ember*",
+      "levels": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
       ]
     }
   ],

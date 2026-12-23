@@ -67,6 +67,14 @@
     { "id": "kimi-k3", "name": "Kimi K3" },
     { "id": "mai-code-1.1-flash", "name": "MAI-Code-1.1-Flash" },
     { "id": "text-embedding-3-small", "name": "Text Embedding 3 Small (GitHub)", "kind": "embedding" },
-    { "id": "text-embedding-ada-002", "name": "Text Embedding Ada 002 (GitHub)", "kind": "embedding" }
+    { "id": "text-embedding-ada-002", "name": "Text Embedding Ada 002 (GitHub)", "kind": "embedding" },
+    { "id": "gpt-6.3-astra", "name": "GPT-6.3 Astra" },
+    { "id": "gpt-6.2-astra", "name": "GPT-6.2 Astra" },
+    { "id": "gpt-6.2-sol", "name": "GPT-6.2 Sol" },
+    { "id": "gpt-6.1-terra", "name": "GPT-6.1 Terra" },
+    { "id": "mai-code-2", "name": "MAI Code 2" },
+    { "id": "mai-code-2-flash", "name": "MAI Code 2 Flash" },
+    { "id": "kimi-k3.1-pro", "name": "Kimi K3.1 Pro" },
+    { "id": "grok-4.7", "name": "Grok 4.7" }
   ]
 }

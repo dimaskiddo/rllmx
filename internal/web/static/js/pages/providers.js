@@ -12,6 +12,7 @@ import { cardMethods } from "./provider-card.js";
 // shares, as the reference does. An id in neither the image directory nor this
 // map keeps the initials tile.
 const PROVIDER_ICONS = {
+  "chatgpt": "openai",
   "chatgpt-web": "openai",
   "deepseek-web": "deepseek",
   "gemini-web": "gemini",

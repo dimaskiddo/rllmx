@@ -84,6 +84,7 @@ func New(d *executor.Default, o Options) *Mux {
 		upstream.ExecutorAzure:   &openai.Azure{Default: d},
 		upstream.ExecutorCodex:   &openai.Codex{Default: d, PeekIdle: o.PeekIdle, JSONIdle: o.JSONIdle},
 		upstream.ExecutorGrokCLI: &openai.Grok{Default: d},
+		upstream.ExecutorChatGPT: &openai.ChatGPT{Default: d},
 		upstream.ExecutorGitHub:  &openai.GitHub{Default: d},
 
 		upstream.ExecutorCodeBuddyCN:   &codebuddy.CodeBuddy{Default: d},
@@ -136,7 +137,7 @@ func (m *Mux) Execute(ctx context.Context, req executor.Request) (executor.Respo
 		return executor.Response{}, ErrUnknownExecutor
 	}
 	if req.LongDecode {
-		return executor.Continue(ctx, e, req, executor.MaxHops)
+		return executor.Continue(ctx, e, req, executor.MaxHopsFor(executor.HopLimit(req)))
 	}
 	return e.Execute(ctx, req)
 }

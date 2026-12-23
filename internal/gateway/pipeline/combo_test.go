@@ -14,6 +14,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/gateway/combo"
 	"github.com/dimaskiddo/rllmx/internal/gateway/conversation"
 	"github.com/dimaskiddo/rllmx/internal/llm/routing"
+	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
 )
@@ -1411,5 +1412,60 @@ func TestABrokenStreamIsLoggedWithItsCause(t *testing.T) {
 		if !found {
 			t.Fatalf("%s: the done line hides the class: %q", name, r.log.Lines())
 		}
+	}
+}
+
+// A request is served by one model, so a nested combo whose models each read a
+// part of it ranks behind a model that reads all of it.
+func TestANestedComboCannotAddUpWhatItsMembersRead(t *testing.T) {
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "gem/g-vision"}},
+			{Name: "inner", Models: []string{"forced/fm", "wire/short"}},
+		},
+		tests.Reply{ContentType: "application/json", Body: geminiOK})
+	yes, no := true, false
+	r.p.d.Caps.Declare("forced", "fm", upstream.Declared{Vision: &yes, Audio: &no})
+	r.p.d.Caps.Declare("wire", "short", upstream.Declared{Vision: &no, Audio: &yes})
+	r.p.d.Caps.Declare("gem", "g-vision", upstream.Declared{Vision: &yes, Audio: &yes})
+	r.conn("forced", "k1")
+	r.conn("gem", "k2")
+	r.conn("wire", "k3")
+	out, _ := r.do("/v1/chat/completions", `{"model":"chain","messages":[{"role":"user","content":[`+
+		`{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}},`+
+		`{"type":"input_audio","input_audio":{"data":"UklGRg==","format":"wav"}}]}]}`)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if calls := r.up.Calls(); len(calls) == 0 || !strings.Contains(calls[0].Path, "v1beta") {
+		t.Fatalf("a model that reads only part of the turn led it: %v", calls)
+	}
+}
+
+// A nested combo's member that cannot read the turn runs after the outer combo's
+// capable members, and still runs when those fail.
+func TestANestedComboMemberThatCannotReadTheTurnRunsLast(t *testing.T) {
+	r := nestedRig(t, `{}`,
+		[]repository.Combo{
+			{Name: "chain", Models: []string{"inner", "gem/g-vision"}},
+			{Name: "inner", Models: []string{"forced/fm", "wire/short"}},
+		},
+		tests.Reply{Status: 500, ContentType: "application/json", Body: `{"error":{"message":"x"}}`},
+		tests.Reply{Status: 500, ContentType: "application/json", Body: `{"error":{"message":"x"}}`},
+		tests.Reply{ContentType: "application/json", Body: okJSON})
+	yes, no := true, false
+	r.p.d.Caps.Declare("forced", "fm", upstream.Declared{Vision: &yes})
+	r.p.d.Caps.Declare("wire", "short", upstream.Declared{Vision: &no})
+	r.p.d.Caps.Declare("gem", "g-vision", upstream.Declared{Vision: &yes})
+	r.conn("forced", "k1")
+	r.conn("gem", "k2")
+	r.conn("wire", "k3")
+	out, _ := r.do("/v1/chat/completions", `{"model":"chain","messages":[{"role":"user","content":[`+
+		`{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}}]}]}`)
+	if out.Status != http.StatusOK {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	if n := len(r.up.Calls()); n != 3 {
+		t.Fatalf("the deferred member did not run last: %d calls", n)
 	}
 }

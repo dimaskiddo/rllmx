@@ -76,7 +76,9 @@
     { "id": "@cf/lykon/dreamshaper-8-lcm", "name": "DreamShaper 8 LCM", "kind": "image", "params": ["size"] },
     { "id": "@cf/runwayml/stable-diffusion-v1-5-img2img", "name": "Stable Diffusion v1.5 Img2Img", "kind": "image", "params": ["size"] },
     { "id": "@cf/runwayml/stable-diffusion-v1-5-inpainting", "name": "Stable Diffusion v1.5 Inpainting", "kind": "image", "params": ["size"] },
-    { "id": "@cf/stabilityai/stable-diffusion-xl-base-1.0", "name": "SDXL Base 1.0", "kind": "image", "params": ["size"] }
+    { "id": "@cf/stabilityai/stable-diffusion-xl-base-1.0", "name": "SDXL Base 1.0", "kind": "image", "params": ["size"] },
+    { "id": "@cf/thinkingmachines/inkling-2-small", "name": "Inkling 2 Small" },
+    { "id": "@cf/deepseek-ai/deepseek-v4.1-flash-1214", "name": "DeepSeek V4.1 Flash 1214" }
   ],
     "media": {
     "serviceKinds": ["llm", "image", "systemone"],

@@ -7,8 +7,10 @@ import (
 	"context"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
+	"github.com/dimaskiddo/rllmx/internal/llm/oauth/chatgpt"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/cline"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/codebuddy"
+	"github.com/dimaskiddo/rllmx/internal/llm/oauth/cursor"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/freebuff"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/github"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/gitlab"
@@ -20,6 +22,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/muse"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/nous"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/opencode"
+	"github.com/dimaskiddo/rllmx/internal/llm/oauth/opendesign"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/qoder"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/xai"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/zcode"
@@ -41,16 +44,19 @@ func Default() oauth.Dialects {
 			"zed":            {Exchange: zed.Exchange, Refresh: zed.NoRefresh, Authorize: zed.Authorize},
 			"kimchi":         {Exchange: kimchi.Exchange, Refresh: kimchi.NoRefresh},
 			"google-ai-plan": {Exchange: google.AIPlanExchange, Refresh: google.AIPlanRefresh, RenewParams: google.AIPlanRenewParams()},
+			"chatgpt":        {Exchange: chatgpt.Exchange, Refresh: chatgpt.Refresh, RenewParams: chatgpt.RenewParams()},
+			"cursor":         {Exchange: cursor.Exchange, Refresh: cursor.Refresh, RenewParams: map[string]string{"dpopJwk": "dpopJwk"}},
 		},
 		Device: map[string]oauth.DeviceDialect{
-			"freebuff":  {Start: freebuff.Start, Poll: freebuff.Poll},
-			"qoder":     {Start: qoder.Start, Poll: qoder.Poll, Refresh: qoder.NoRefresh},
-			"kilocode":  {Start: kilocode.Start, Poll: kilocode.Poll},
-			"codebuddy": {Start: codebuddy.Start, Poll: codebuddy.Poll, Refresh: codebuddy.Refresh},
-			"minimax":   {Start: minimax.Start, Poll: minimax.Poll},
-			"zcode":     {Start: zcode.Start, Poll: zcode.Poll},
-			"kiro":      {Start: kiro.Start, Poll: kiro.Poll, Refresh: kiro.Refresh},
-			"opencode":  {Start: opencode.Start, Poll: opencode.Poll},
+			"freebuff":   {Start: freebuff.Start, Poll: freebuff.Poll},
+			"qoder":      {Start: qoder.Start, Poll: qoder.Poll, Refresh: qoder.NoRefresh},
+			"kilocode":   {Start: kilocode.Start, Poll: kilocode.Poll},
+			"codebuddy":  {Start: codebuddy.Start, Poll: codebuddy.Poll, Refresh: codebuddy.Refresh},
+			"minimax":    {Start: minimax.Start, Poll: minimax.Poll},
+			"zcode":      {Start: zcode.Start, Poll: zcode.Poll},
+			"kiro":       {Start: kiro.Start, Poll: kiro.Poll, Refresh: kiro.Refresh},
+			"opencode":   {Start: opencode.Start, Poll: opencode.Poll},
+			"opendesign": {Start: opendesign.Start, Poll: opendesign.Poll, Refresh: opendesign.NoRefresh},
 		},
 		Hooks: map[string]oauth.Hook{
 			"codex": func(_ context.Context, _ *oauth.TokenClient, _ oauth.Flow, t oauth.Tokens, _ map[string]string) (oauth.Account, error) {

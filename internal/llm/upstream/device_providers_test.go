@@ -45,7 +45,7 @@ func TestTheDeviceLoginsOf110dDeclareWhatTheyNeed(t *testing.T) {
 
 func TestTheNewProvidersListTheirModelsAndFormats(t *testing.T) {
 	reg, _ := Default()
-	want := map[string]int{"kimi": 12, "muse": 5, "nous": 8, "kilocode": 8}
+	want := map[string]int{"kimi": 12, "muse": 8, "nous": 8, "kilocode": 8}
 	for id, n := range want {
 		e, ok := reg.ByID(id)
 		if !ok || len(e.Models) != n {
@@ -217,10 +217,10 @@ func TestTheCodeBuddyMiniMaxAndGLMFilesDeclareWhatTheyNeed(t *testing.T) {
 		models            int
 		format            string
 	}{
-		"codebuddy-cn":        {"codebuddy", ExecutorCodeBuddyCN, true, true, 11, "openai"},
-		"codebuddy-intl":      {"codebuddy", ExecutorCodeBuddyIntl, true, true, 15, "openai"},
-		"minimax-code":        {"minimax", ExecutorMinimaxCode, false, false, 4, "claude"},
-		"minimax-code-global": {"minimax", ExecutorMinimaxCode, false, false, 4, "claude"},
+		"codebuddy-cn":        {"codebuddy", ExecutorCodeBuddyCN, true, true, 30, "openai"},
+		"codebuddy-intl":      {"codebuddy", ExecutorCodeBuddyIntl, true, true, 33, "openai"},
+		"minimax-code":        {"minimax", ExecutorMinimaxCode, false, false, 6, "claude"},
+		"minimax-code-global": {"minimax", ExecutorMinimaxCode, false, false, 6, "claude"},
 		"glm":                 {"zcode", ExecutorDefault, true, false, 9, "claude"},
 	} {
 		e, ok := reg.ByID(id)
@@ -272,7 +272,7 @@ func TestTheGoogleFilesDeclareWhatTheyNeed(t *testing.T) {
 		login            bool
 	}{
 		"gemini-cli":     {ExecutorGeminiCLI, FormatCloudCode, 7, true},
-		"antigravity":    {ExecutorAntigravity, FormatCloudCode, 45, true},
+		"antigravity":    {ExecutorAntigravity, FormatCloudCode, 50, true},
 		"vertex":         {ExecutorVertex, FormatVertex, 9, false},
 		"vertex-partner": {ExecutorVertexPartner, FormatOpenAI, 4, false},
 	} {
@@ -284,13 +284,13 @@ func TestTheGoogleFilesDeclareWhatTheyNeed(t *testing.T) {
 	for _, id := range []string{"gemini-cli", "antigravity"} {
 		e, _ := reg.ByID(id)
 		o := e.OAuth
-		if !o.NoPKCE || !o.SlowRefresh || o.Redirect != RedirectLocal || o.Exchange != EncodingForm || o.Refresh.LeadSeconds != 300 ||
+		if o.NoPKCE != (id == "gemini-cli") || !o.SlowRefresh || o.Redirect != RedirectLocal || o.Exchange != EncodingForm || o.Refresh.LeadSeconds != 300 ||
 			o.Endpoints[EndpointLoadCodeAssist] == "" || o.Endpoints[EndpointOnboardUser] == "" || o.Endpoints[EndpointUser] == "" {
 			t.Errorf("%s: %+v", id, o)
 		}
 	}
 	ag, _ := reg.ByID("antigravity")
-	if ag.OAuth.Hook != "antigravity" || ag.OAuth.Endpoints[EndpointQuotaModels] == "" || ag.OAuth.Endpoints[EndpointQuotaSummary] == "" || ag.OAuth.CallHeaders["x-request-source"] != "local" {
+	if ag.OAuth.Hook != "antigravity" || ag.OAuth.Endpoints[EndpointQuotaModels] == "" || ag.OAuth.Endpoints[EndpointQuotaSummary] == "" || ag.OAuth.CallHeaders["x-request-source"] != "local" || ag.OAuth.Endpoints[EndpointUser] != "https://www.googleapis.com/oauth2/v2/userinfo" || !strings.Contains(ag.OAuth.Scope, "auth/aicode") {
 		t.Errorf("antigravity: %+v", ag.OAuth)
 	}
 	for _, m := range ag.Models {

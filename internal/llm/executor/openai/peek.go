@@ -21,6 +21,8 @@ var (
 		"event: response.output_text.delta", "event: response.function_call_arguments.delta",
 		`"type":"response.output_text.delta"`, `"type":"response.function_call_arguments.delta"`,
 	)
+	// peekRejectedError marks a reasoning blob the backend refused as not its own.
+	peekRejectedError = patterns("invalid_encrypted_content", "could not be verified", "could not be decrypted", "was not issued to this caller")
 )
 
 // patterns returns the lower-case byte form the scan searches for.
@@ -40,6 +42,9 @@ const (
 	// another account may serve it.
 	peekBusy
 	peekFull
+	// peekRejected is an encrypted reasoning blob the backend will not take:
+	// the caller may resend once without those items.
+	peekRejected
 )
 
 // maxBootstrapFrames bounds how many handshake frames are held before the stream
@@ -47,13 +52,22 @@ const (
 // not held forever.
 const maxBootstrapFrames = 16
 
+// bootstrapMaxWait bounds the whole hold: queue keepalives carry no output and
+// must not count toward the frame limit, so time is the bound instead.
+const bootstrapMaxWait = 4 * time.Minute
+
 // peekStreamMode reads the start of a stream answer. A busy or full verdict
 // means the body is closed and nothing is to be replayed; a clean one returns a
 // body that yields every byte again.
 func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration) (peekVerdict, io.ReadCloser) {
+	return peekStreamModeUntil(ctx, body, idle, bootstrapMaxWait)
+}
+
+// peekStreamModeUntil is peekStreamMode with an explicit hold deadline.
+func peekStreamModeUntil(ctx context.Context, body io.ReadCloser, idle, hold time.Duration) (peekVerdict, io.ReadCloser) {
 	var scan peekScan
 	verdict := peekClean
-	done, frames := 0, 0
+	done, frames, start, framePos := 0, 0, time.Now(), 0
 	_, rest, _ := executor.PeekUntil(ctx, body, idle, func(seen []byte) (int, bool, bool) {
 		chunk := seen[done:]
 		prev := done
@@ -66,24 +80,30 @@ func peekStreamMode(ctx context.Context, body io.ReadCloser, idle time.Duration)
 		if output {
 			return 0, false, true
 		}
-		// A held handshake frame ends at each boundary: LF or CRLF.
-		if n := frameEnds(seen, prev); n > 0 {
-			frames += n
+		// A held handshake frame ends at each boundary: LF or CRLF. Comment and
+		// keepalive frames are queue heartbeats, so only time bounds them.
+		for _, end := range frameBounds(seen, prev) {
+			if !isHeartbeatFrame(seen[framePos:end]) {
+				frames++
+			}
+			framePos = end
 			if frames >= maxBootstrapFrames {
 				return 0, false, true
 			}
+		}
+		if hold > 0 && time.Since(start) > hold {
+			return 0, false, true
 		}
 		return 0, false, false
 	})
 	return verdict, rest
 }
 
-// frameEnds counts the blank lines that close an event and end at or after from,
-// whether the stream writes them as LF or CRLF. It starts a few bytes back, so a
-// boundary split across two reads is counted once, in the read that completes it.
-func frameEnds(seen []byte, from int) int {
+// frameBounds returns the indexes just past each blank line that closes an event
+// and ends at or after from, whether the stream writes LF or CRLF.
+func frameBounds(seen []byte, from int) []int {
 	start := max(from-3, 0)
-	n := 0
+	var out []int
 	for i := start; i < len(seen); i++ {
 		if seen[i] != '\n' {
 			continue
@@ -94,12 +114,41 @@ func frameEnds(seen []byte, from int) int {
 		}
 		if j < len(seen) && seen[j] == '\n' {
 			if j >= from {
-				n++
+				out = append(out, j+1)
 			}
 			i = j
 		}
 	}
-	return n
+	return out
+}
+
+// isHeartbeatFrame reports a frame that carries no output: every line is a
+// comment (starts with ":") or a keepalive event/data line.
+func isHeartbeatFrame(b []byte) bool {
+	sawLine := false
+	for len(b) > 0 {
+		var line []byte
+		line, b, _ = bytes.Cut(b, []byte("\n"))
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		sawLine = true
+		switch {
+		case line[0] == ':':
+		case bytes.HasPrefix(line, []byte("event:")):
+			if string(bytes.TrimSpace(line[len("event:"):])) != "keepalive" {
+				return false
+			}
+		case bytes.HasPrefix(line, []byte("data:")):
+			if !bytes.Contains(bytes.ToLower(line[len("data:"):]), []byte("keepalive")) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return sawLine
 }
 
 // peekScan looks for an error event that comes before any output, lowercasing
@@ -112,7 +161,7 @@ type peekScan struct {
 // longestPeek is the longest string add searches for.
 var longestPeek = func() int {
 	n := 0
-	for _, set := range [][][]byte{peekRetry, peekCapacity, peekOutput} {
+	for _, set := range [][][]byte{peekRetry, peekCapacity, peekOutput, peekRejectedError} {
 		for _, s := range set {
 			n = max(n, len(s))
 		}
@@ -132,6 +181,9 @@ func (s *peekScan) add(chunk []byte) (verdict peekVerdict, output bool) {
 	}
 	window := s.low[from:]
 	out := firstIndex(window, peekOutput)
+	if i := firstIndex(window, peekRejectedError); i >= 0 && (out < 0 || i < out) {
+		return peekRejected, false
+	}
 	if i := firstIndex(window, peekCapacity); i >= 0 && (out < 0 || i < out) {
 		return peekFull, false
 	}

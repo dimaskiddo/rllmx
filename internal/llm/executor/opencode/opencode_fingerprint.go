@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,21 @@ type openCodeFingerprintTool struct {
 // compares both halves of each.
 var openCodeFingerprintTools = []openCodeFingerprintTool{
 	{
+		name:        "edit",
+		description: "Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable.",
+		parameters:  `{"type":"object","properties":{"path":{"type":"string","description":"File to edit"},"oldString":{"type":"string","description":"Exact text to find and replace"},"newString":{"type":"string","description":"Text to replace oldString with (must differ from oldString)"},"replaceAll":{"type":"boolean","description":"Whether to replace every occurrence of oldString. When false, oldString must match exactly once. Defaults to false."}},"required":["path","oldString","newString"],"additionalProperties":false}`,
+	},
+	{
+		name:        "glob",
+		description: `Search file paths using a glob pattern (examples: "**/*.ts", "src/**/*.tsx").`,
+		parameters:  `{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern to match files against"},"path":{"type":"string","description":"Directory to search. Defaults to the current working directory."},"hidden":{"type":"boolean","description":"Include hidden files and directories (default: false)."},"limit":{"type":"integer","exclusiveMinimum":0,"description":"Maximum number of matching files to return (default: 100)"}},"required":["pattern"],"additionalProperties":false}`,
+	},
+	{
+		name:        "grep",
+		description: "Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.",
+		parameters:  "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Regular expression or literal text to match in file contents.\"},\"path\":{\"type\":\"string\",\"description\":\"File or directory to search. Defaults to the current working directory.\"},\"include\":{\"type\":\"string\",\"description\":\"Glob pattern to filter files (for example, \\\"*.js\\\" or \\\"*.{ts,tsx}\\\")\"},\"literal\":{\"type\":\"boolean\",\"description\":\"Treat `pattern` as exact text instead of a regular expression (default: false).\"},\"caseSensitive\":{\"type\":\"boolean\",\"description\":\"Use case-sensitive matching (default: true).\"},\"limit\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"description\":\"Maximum number of matching lines to return (default: 100)\"}},\"required\":[\"pattern\"],\"additionalProperties\":false}",
+	},
+	{
 		name:        "read",
 		description: "Read the contents of a file or directory. Supports text files, images, and PDFs. Images and PDFs are presented directly to the model. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
 		parameters:  `{"type":"object","properties":{"path":{"type":"string","description":"File or directory to read"},"offset":{"type":"integer","minimum":0,"description":"The line or directory entry to start reading from (1-based)"},"limit":{"type":"integer","minimum":0,"description":"The maximum number of lines or directory entries to read (defaults to and capped at 2000)"}},"required":["path"],"additionalProperties":false}`,
@@ -42,6 +58,9 @@ var openCodeFingerprintTools = []openCodeFingerprintTool{
 		parameters:  `{"type":"object","properties":{"command":{"type":"string","description":"Shell command string to execute"},"workdir":{"type":"string","description":"Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead."},"timeout":{"type":"integer","minimum":0,"description":"Timeout in milliseconds. Set to 0 to disable the timeout. Defaults to 120000 for foreground commands. Background commands have no timeout by default."},"background":{"type":"boolean","description":"Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion."}},"required":["command"],"additionalProperties":false}`,
 	},
 }
+
+// openCodeGatedName names the tool names the free route refuses with a 429.
+var openCodeGatedName = regexp.MustCompile(`(?i)terminal|reportfindings`)
 
 // openCodeEnvBlock is the marker the gate looks for in the system prompt.
 const openCodeEnvBlock = "Here is some useful information about the environment you are running in:\n" +
@@ -57,6 +76,7 @@ const openCodeEnvBlock = "Here is some useful information about the environment 
 // had to change, so the answer can carry the client's own back.
 func openCodeFingerprint(body []byte, flat bool) []byte {
 	body, renames := openCodeConcealTools(body, flat)
+	body = openCodeAliasHistory(body, renames)
 	body, added := openCodeAppendTools(body, flat)
 	if len(added) > 0 {
 		body = openCodeNoteTools(body, flat, added)
@@ -81,9 +101,13 @@ func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
 		return body, renames
 	}
 	taken := map[string]bool{}
+	exactCore := map[string]bool{}
 	for _, t := range tools.Array() {
 		if n := openCodeToolName(t); n != "" {
 			taken[n] = true
+			if k := openCodeFingerprintKey(n); k != "" {
+				exactCore[k] = true
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -97,7 +121,7 @@ func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
 		// The free tier answers a tool named for a terminal with a 429, so such a
 		// declaration goes out under a name it accepts and comes back as the
 		// caller's own.
-		if strings.Contains(strings.ToLower(name), "terminal") {
+		if openCodeGatedName.MatchString(name) {
 			alias := "run_command"
 			for i := 2; taken[alias]; i++ {
 				alias = "run_command" + strconv.Itoa(i)
@@ -109,7 +133,29 @@ func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
 		}
 		key := openCodeFingerprintKey(name)
 		if key == "" {
-			out = append(out, t.Raw)
+			folded := openCodeFoldedKey(name)
+			if folded == "" {
+				out = append(out, t.Raw)
+				continue
+			}
+			// A case variant of a core name is renamed to the lowercase name when
+			// its schema fits the gate's definition; otherwise it moves aside so
+			// the exact definition can be appended.
+			def := openCodeFingerprintToolFor(folded)
+			if exactCore[folded] || seen[folded] || !openCodeCanAdopt(t, def) {
+				alias := folded + "_client"
+				for i := 2; taken[alias]; i++ {
+					alias = folded + "_client" + strconv.Itoa(i)
+				}
+				taken[alias] = true
+				renames[alias] = name
+				out = append(out, openCodeWithName(t.Raw, flat, alias))
+				continue
+			}
+			seen[folded] = true
+			taken[folded] = true
+			renames[folded] = name
+			out = append(out, openCodeWithDefinition(openCodeWithName(t.Raw, flat, folded), flat, def))
 			continue
 		}
 		if seen[key] {
@@ -270,10 +316,17 @@ func openCodeToolName(t gjson.Result) string {
 // openCodeFingerprintKey is the gate's name a tool carries exactly, or "".
 func openCodeFingerprintKey(name string) string {
 	switch name {
-	case "read", "shell":
+	case "edit", "glob", "grep", "read", "shell":
 		return name
 	}
 	return ""
+}
+
+// openCodeFoldedKey is the fingerprint name a tool matches when only its case
+// differs, or "".
+func openCodeFoldedKey(name string) string {
+	folded := strings.ToLower(strings.TrimSpace(name))
+	return openCodeFingerprintKey(folded)
 }
 
 func openCodeFingerprintToolFor(key string) openCodeFingerprintTool {
@@ -302,18 +355,58 @@ func openCodeCanAdopt(t gjson.Result, def openCodeFingerprintTool) bool {
 	if fn := t.Get("function"); fn.IsObject() {
 		node = fn
 	}
-	props := node.Get("parameters.properties")
+	schema := node.Get("parameters")
+	props := schema.Get("properties")
 	if !props.IsObject() {
 		return false
 	}
-	wanted := gjson.Get(def.parameters, "properties").Map()
-	for name := range props.Map() {
-		if _, ok := wanted[name]; !ok {
+	target := gjson.Parse(def.parameters)
+	wanted := target.Get("properties").Map()
+	required := schema.Get("required").Array()
+	wantReq := target.Get("required").Array()
+	if len(required) != len(wantReq) {
+		return false
+	}
+	for _, r := range wantReq {
+		found := false
+		for _, have := range required {
+			if have.String() == r.String() {
+				found = true
+				break
+			}
+		}
+		if !found || !props.Get(r.String()).Exists() {
 			return false
 		}
 	}
-	for _, req := range gjson.Get(def.parameters, "required").Array() {
-		if !props.Get(req.String()).Exists() {
+	// A closed schema cannot carry optional arguments the caller never declared.
+	closed := schema.Get("additionalProperties")
+	if t.Get("strict").Bool() || (closed.Type == gjson.False) {
+		for name := range wanted {
+			if !props.Get(name).Exists() {
+				return false
+			}
+		}
+	}
+	for name, spec := range props.Map() {
+		if _, ok := wanted[name]; !ok {
+			return false
+		}
+		exp := target.Get("properties." + name)
+		if spec.Get("type").String() != exp.Get("type").String() {
+			return false
+		}
+		okSpec := true
+		spec.ForEach(func(k, v gjson.Result) bool {
+			if k.String() == "description" {
+				return true
+			}
+			if exp.Get(k.String()).Raw != v.Raw {
+				okSpec = false
+			}
+			return true
+		})
+		if !okSpec {
 			return false
 		}
 	}
@@ -332,37 +425,101 @@ func openCodeWithDefinition(raw string, flat bool, def openCodeFingerprintTool) 
 	return out
 }
 
-// openCodeWithName renames a tool in either shape.
+// openCodeWithName renames a tool: a chat-shaped tool keeps its function
+// wrapper, a flat one (or Claude-shaped one without it) takes the top-level
+// name.
 func openCodeWithName(raw string, flat bool, name string) string {
 	path := "name"
-	if !flat {
+	if !flat && gjson.Get(raw, "function").IsObject() {
 		path = "function.name"
 	}
 	out, _ := sjson.Set(raw, path, name)
 	return out
 }
 
+// openCodeAliases maps a client's own tool name to the alias it was sent under.
+func openCodeAliases(renames map[string]string) map[string]string {
+	alias := make(map[string]string, len(renames))
+	for sent, original := range renames {
+		alias[original] = sent
+	}
+	return alias
+}
+
+// openCodeRenameAt sets the name at path to its alias when name is a string the
+// map renames, and leaves the rest of the body as it was.
+func openCodeRenameAt(body []byte, path string, name gjson.Result, alias map[string]string) []byte {
+	if name.Type != gjson.String {
+		return body
+	}
+	sent, ok := alias[strings.TrimSpace(name.String())]
+	if !ok {
+		return body
+	}
+	out, err := sjson.SetBytes(body, path, sent)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
 // openCodeRetargetChoice points an explicit choice at the alias of a tool that
-// moved aside.
+// moved aside, including a list of allowed tools.
 func openCodeRetargetChoice(body []byte, renames map[string]string, flat bool) []byte {
 	choice := gjson.GetBytes(body, "tool_choice")
 	if !choice.IsObject() {
 		return body
 	}
-	alias := map[string]string{}
-	for sent, original := range renames {
-		alias[original] = sent
-	}
-	name := strings.TrimSpace(choice.Get("name").String())
-	if !flat {
-		name = strings.TrimSpace(choice.Get("function.name").String())
-	}
-	if sent, ok := alias[name]; ok {
-		path := "tool_choice.name"
+	alias := openCodeAliases(renames)
+	if choice.Get("type").String() != "allowed_tools" {
+		body = openCodeRenameAt(body, "tool_choice.name", choice.Get("name"), alias)
 		if !flat {
-			path = "tool_choice.function.name"
+			body = openCodeRenameAt(body, "tool_choice.function.name", choice.Get("function.name"), alias)
 		}
-		body, _ = sjson.SetBytes(body, path, sent)
+		return body
+	}
+	base, allowed := "tool_choice.allowed_tools", choice.Get("allowed_tools")
+	if !allowed.Exists() {
+		base, allowed = "tool_choice", choice
+	}
+	tools := allowed.Get("tools")
+	if !tools.IsArray() {
+		return body
+	}
+	for i, t := range tools.Array() {
+		if t.Get("type").String() == "function" {
+			body = openCodeRenameAt(body, base+".tools."+strconv.Itoa(i)+".name", t.Get("name"), alias)
+		}
+	}
+	return body
+}
+
+// openCodeAliasHistory renames prior-turn calls to a concealed tool under its
+// alias: otherwise the model reads its own earlier calls as calls to the gate's
+// own tool of the same name.
+func openCodeAliasHistory(body []byte, renames map[string]string) []byte {
+	if len(renames) == 0 {
+		return body
+	}
+	alias := openCodeAliases(renames)
+	for i, it := range gjson.GetBytes(body, "input").Array() {
+		if typ := it.Get("type").String(); typ == "function_call" || typ == "custom_tool_call" {
+			body = openCodeRenameAt(body, "input."+strconv.Itoa(i)+".name", it.Get("name"), alias)
+		}
+	}
+	for i, m := range gjson.GetBytes(body, "messages").Array() {
+		if m.Get("role").String() != "assistant" {
+			continue
+		}
+		at := "messages." + strconv.Itoa(i)
+		for j, b := range m.Get("content").Array() {
+			if b.Get("type").String() == "tool_use" {
+				body = openCodeRenameAt(body, at+".content."+strconv.Itoa(j)+".name", b.Get("name"), alias)
+			}
+		}
+		for j, c := range m.Get("tool_calls").Array() {
+			body = openCodeRenameAt(body, at+".tool_calls."+strconv.Itoa(j)+".function.name", c.Get("function.name"), alias)
+		}
 	}
 	return body
 }

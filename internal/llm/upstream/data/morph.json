@@ -44,6 +44,22 @@
       "id": "morph-dsv4flash",
       "contextLength": 1048576,
       "name": "DeepSeek V4 Flash (Morph)"
+    },
+    {
+      "id": "morph-ergo",
+      "name": "Amazon Ergo (Morph)"
+    },
+    {
+      "id": "morph-dsv41flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214 (Morph)"
+    },
+    {
+      "id": "morph-kimik31",
+      "name": "Kimi K3.1 Pro (Morph)"
+    },
+    {
+      "id": "morph-qwen4-35b-a3b",
+      "name": "Qwen4 35B A3B (Morph)"
     }
   ]
 }

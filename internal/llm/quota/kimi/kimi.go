@@ -14,6 +14,11 @@ const kimiUsageURL = "https://api.kimi.com/coding/v1/usages"
 // Read gets a Kimi coding plan. A pasted key travels raw in x-api-key; a
 // login's token goes as a bearer and names the device it was made for.
 func Read(ctx context.Context, r *quota.Reader, e upstream.Entry, a quota.Access) (quota.Reading, error) {
+	// Only a Kimi Code key has the coding-plan usage endpoint; a Moonshot
+	// Platform key goes to another host and has no quota.
+	if a.Conn.AuthType == "apikey" && e.PlatformKey(a.Token) {
+		return quota.Reading{Plan: "Kimi", Message: "Moonshot Platform keys have no quota endpoint. Sign in with Kimi Code to see plan usage."}, nil
+	}
 	h := quota.Identity(e)
 	if a.Conn.AuthType == "oauth" || a.Conn.AuthType == "access_token" {
 		quota.Bearer(h, a.Token)

@@ -18,8 +18,8 @@ const (
 	googleMetadata = `{"ideType":9,"platform":2,"pluginType":2}`
 
 	defaultTier   = "legacy-tier"
-	onboardTries  = 4
-	onboardPause  = 3 * time.Second
+	onboardTries  = 5
+	onboardPause  = 2 * time.Second
 	maxTierLength = 64
 )
 
@@ -43,7 +43,9 @@ func AntigravityAccount(ctx context.Context, c *oauth.TokenClient, f oauth.Flow,
 	acc := oauth.Account{Email: googleEmail(ctx, c, f, t.Access, h)}
 	project, tier := loadCodeAssist(ctx, c, f, t.Access, h, false)
 	acc.ProjectID = project
-	if project != "" {
+	if project == "" {
+		// No project on the account yet: the login itself asks for onboarding so
+		// the first request does not fail with a 403.
 		if onboarded := onboardUser(ctx, c, f, t.Access, h, tier); onboarded != "" {
 			acc.ProjectID = onboarded
 		}
@@ -120,7 +122,7 @@ func onboardUser(ctx context.Context, c *oauth.TokenClient, f oauth.Flow, access
 	if u == "" {
 		return ""
 	}
-	body := `{"tierId":` + document.Encode(tier) + `,"metadata":` + googleMetadata + `}`
+	body := `{"tier_id":` + document.Encode(tier) + `,"metadata":` + googleMetadata + `}`
 	headers := oauth.WithEntry(h, "Authorization", "Bearer "+access)
 	for try := range onboardTries {
 		if try > 0 {

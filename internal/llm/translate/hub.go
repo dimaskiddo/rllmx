@@ -50,6 +50,8 @@ type ToolCall struct {
 	ID        string
 	Name      string
 	Arguments string
+	// Declared is the name the client gave the tool, when Name is a flat alias.
+	Declared string
 	// Custom marks a Responses custom tool, whose single string argument is sent
 	// to a chat upstream as the parameter "input".
 	Custom bool
@@ -71,6 +73,10 @@ type Message struct {
 	Reasoning string
 	// ReasoningSignature signs Reasoning for providers that check it.
 	ReasoningSignature string
+	// Thinking holds the signed blocks of a Claude turn that one signature cannot
+	// say: several of them, or a redacted one. A Claude wire takes these in place
+	// of Reasoning.
+	Thinking []ThinkingSegment
 	// MidSystem is the text of a system turn that came after the conversation
 	// started. The turn itself is a user instruction for every upstream; a Claude
 	// writer on a model that accepts the beta sends the text as a system turn.
@@ -88,6 +94,10 @@ type Tool struct {
 	// Raw holds a tool the hub has no model for (a hosted tool): it is passed on
 	// to a same-format upstream and dropped for any other.
 	Raw codec.RawMessage
+	// Source is a Responses declaration the flat fields cannot say, sent as it
+	// came to a Responses upstream. Group is its namespace, without the tools.
+	Source codec.RawMessage
+	Group  codec.RawMessage
 }
 
 // ToolChoice constrains which tool the model may call.

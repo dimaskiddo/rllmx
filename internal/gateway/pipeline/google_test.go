@@ -102,3 +102,26 @@ func TestAStoredProjectNeedsNoLookup(t *testing.T) {
 		t.Fatalf("%d lookups for an account with a project", projects.calls)
 	}
 }
+
+// A preset row names a level in its upstream id. The provider knows the bare id,
+// and the level is what a client that asks for none gets.
+func TestAPresetModelSendsItsBareIDAndItsOwnLevelWhenTheClientNamesNone(t *testing.T) {
+	for name, tc := range map[string]struct{ effort, level string }{
+		"no level asked": {"", "HIGH"},
+		"client level":   {`,"reasoning_effort":"low"`, "LOW"},
+	} {
+		r := newRig(t, tests.Reply{ContentType: "application/json", Body: geminiAnswer})
+		r.device("antigravity", map[string]string{"accessToken": "GTOK", "projectId": "stored-proj-1"}, "")
+		out, _ := r.do("/v1/chat/completions", `{"model":"antigravity/gemini-4-neon","messages":[{"role":"user","content":"hi"}]`+tc.effort+`}`)
+		if out.Status != 200 {
+			t.Fatalf("%s: %d %s", name, out.Status, out.Body)
+		}
+		g := gjson.ParseBytes(r.up.Calls()[0].Body)
+		if g.Get("model").String() != "gemini-4-neon-high" {
+			t.Errorf("%s: model %q", name, g.Get("model").String())
+		}
+		if got := g.Get("request.generationConfig.thinkingConfig.thinkingLevel").String(); got != tc.level {
+			t.Errorf("%s: level %q, want %q", name, got, tc.level)
+		}
+	}
+}

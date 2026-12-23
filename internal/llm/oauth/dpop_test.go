@@ -1,4 +1,4 @@
-package google
+package oauth_test
 
 import (
 	"crypto/ecdsa"
@@ -12,14 +12,8 @@ import (
 
 	"github.com/tidwall/gjson"
 
-	"github.com/dimaskiddo/rllmx/internal/platform/codec"
+	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 )
-
-// JSON is the key as the object an account stores.
-func (k DPoPKey) JSON() string {
-	raw, _ := codec.Marshal(k)
-	return string(raw)
-}
 
 func decode(t *testing.T, s string) []byte {
 	t.Helper()
@@ -31,7 +25,7 @@ func decode(t *testing.T, s string) []byte {
 }
 
 func TestAProofIsAnES256JWTThatVerifiesAgainstItsOwnPublicKey(t *testing.T) {
-	key, err := NewDPoPKey()
+	key, err := oauth.NewDPoPKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +69,7 @@ func TestAProofIsAnES256JWTThatVerifiesAgainstItsOwnPublicKey(t *testing.T) {
 }
 
 func TestAProofOmitsTheNonceWhenThereIsNone(t *testing.T) {
-	key, _ := NewDPoPKey()
+	key, _ := oauth.NewDPoPKey()
 	proof, err := key.Proof("https://oauth2.googleapis.com/token", "j", 1, "")
 	if err != nil {
 		t.Fatal(err)
@@ -86,8 +80,8 @@ func TestAProofOmitsTheNonceWhenThereIsNone(t *testing.T) {
 }
 
 func TestAKeySurvivesItsJSONFormAndABadOneIsRefused(t *testing.T) {
-	key, _ := NewDPoPKey()
-	got, ok := ParseDPoPKey(key.JSON())
+	key, _ := oauth.NewDPoPKey()
+	got, ok := oauth.ParseDPoPKey(key.JSON())
 	if !ok || got != key {
 		t.Fatalf("%+v %v", got, ok)
 	}
@@ -98,18 +92,18 @@ func TestAKeySurvivesItsJSONFormAndABadOneIsRefused(t *testing.T) {
 		"another curve": `{"kty":"EC","crv":"P-384","x":"a","y":"b","d":"c"}`,
 		"another type":  `{"kty":"RSA","crv":"P-256","x":"a","y":"b","d":"c"}`,
 	} {
-		if _, ok := ParseDPoPKey(raw); ok {
+		if _, ok := oauth.ParseDPoPKey(raw); ok {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := (DPoPKey{KTY: "EC", CRV: "P-256", X: "!", Y: "!", D: "!"}).Proof("https://x.example/t", "j", 1, ""); err == nil {
+	if _, err := (oauth.DPoPKey{KTY: "EC", CRV: "P-256", X: "!", Y: "!", D: "!"}).Proof("https://x.example/t", "j", 1, ""); err == nil {
 		t.Error("a key that is not base64 signed")
 	}
 }
 
 func TestACodeHashJTIIsTheUnpaddedSHA256OfTheCode(t *testing.T) {
 	sum := sha256.Sum256([]byte("code-1"))
-	if got, want := CodeJTI("code-1"), base64.RawURLEncoding.EncodeToString(sum[:]); got != want {
+	if got, want := oauth.CodeJTI("code-1"), base64.RawURLEncoding.EncodeToString(sum[:]); got != want {
 		t.Fatalf("%q, want %q", got, want)
 	}
 }

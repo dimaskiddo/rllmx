@@ -192,6 +192,14 @@ func (s *Store) ExportPlain(ctx context.Context, dir string) (string, error) {
 		if err := cp.unsealAll(tx); err != nil {
 			return err
 		}
+		if has, err := cp.hasTable(tx, "replayEntries"); err != nil {
+			return err
+		} else if has {
+			// Sealed under this secret, and the previous program has no such table.
+			if err := cp.stmt(tx, `DELETE FROM "replayEntries"`); err != nil {
+				return err
+			}
+		}
 		return cp.stmt(tx, `DELETE FROM "kv" WHERE "scope" = ?`, cryptScope)
 	})
 	if err == nil {

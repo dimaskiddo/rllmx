@@ -92,6 +92,10 @@ var ownTables = []Table{
 	{Name: "userKeys", Columns: []Column{
 		{Name: "keyId", Type: tText, PK: true}, txtNN("userId"),
 	}, Indexes: []Index{{"idx_userkeys_user", []string{"userId"}}}},
+	{Name: "replayEntries", Columns: []Column{
+		{Name: "key", Type: tText, PK: true}, txtNN("payload"),
+		{Name: "expiresAt", Type: tInt, NotNull: true}, {Name: "sizeBytes", Type: tInt, NotNull: true},
+	}, Indexes: []Index{{"idx_replay_expires", []string{"expiresAt"}}}},
 }
 
 // allTables is what the migrator and the repair pass create: the compatibility

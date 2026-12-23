@@ -1,7 +1,14 @@
 package translate
 
+import "slices"
+
+// SkipSignature is what Gemini takes for a call whose signature is gone. It is
+// written on the way out only, never read as the signature a call came with.
+const SkipSignature = "skip_thought_signature_validator"
+
 // SignatureFor picks the thought signature a call goes out with: the one the
-// client returned, else one remembered from the answer that created it.
+// client returned, else one remembered from the answer that created it. A
+// stand-in is never sent on, because no model can verify it.
 func (c *Ctx) SignatureFor(tc ToolCall) string {
 	if tc.Signature != "" && !c.isPlaceholder(tc.Signature) {
 		return tc.Signature
@@ -11,16 +18,9 @@ func (c *Ctx) SignatureFor(tc ToolCall) string {
 			return s
 		}
 	}
-	// A placeholder the client sent is still better than none: the writer would
-	// put one there anyway.
-	return tc.Signature
+	return ""
 }
 
 func (c *Ctx) isPlaceholder(sig string) bool {
-	for _, p := range c.Placeholders {
-		if p != "" && p == sig {
-			return true
-		}
-	}
-	return false
+	return sig == SkipSignature || slices.Contains(c.Placeholders, sig)
 }

@@ -154,6 +154,7 @@ Off by default; the two tuning rows are read only when `UPTIME_HEARTBEAT_URL` is
 |---|---|---|
 | `OAUTH_CALLBACK_HOST` | `127.0.0.1` | Address the Codex login listener (port 1455) binds to. Use `0.0.0.0` in a container. |
 | `OAUTH_CLIENT_ID_CLAUDE`, `OAUTH_CLIENT_ID_CODEX` | the tools' published values | Client ids of the Claude Code command line tool and Codex. Public; empty switches that login off. A login only works on the redirect the tool registered, so replace an id only with an app of your own and register the redirect the dashboard shows. |
+| `OAUTH_CLIENT_ID_CHATGPT` | `dynamic_agent_client` | Placeholder client id the ChatGPT plan login starts from; OpenAI issues the real one on each sign-in. Public; empty switches that login off. |
 | `OAUTH_CLIENT_ID_GITHUB` | the plugin's published value | Client id of the GitHub Copilot editor plugin, for the GitHub device login. Public; empty switches the login off. |
 | `OAUTH_CLIENT_ID_KIMI`, `OAUTH_CLIENT_ID_MUSE`, `OAUTH_CLIENT_ID_NOUS`, `OAUTH_CLIENT_ID_XAI` | the tools' published values | Client ids of the Kimi, Meta Muse, Nous and xAI command line tools, for their device logins. Public; empty switches that login off. The xAI id also serves the Grok CLI login. |
 | `OAUTH_CLIENT_ID_OPENCODE` | the tool's published value | Client id of the OpenCode command line tool, for the console sign-in OpenCode Go and OpenCode Zen share. Public; empty switches that login off. |
@@ -217,6 +218,8 @@ Upkeep runs in the server process and stops with it: optimize and checkpoint bot
 | `SCHEDULED_CRON_ANALYTICS_RETENTION` | `0 3 * * *` | Prune of old usage rows (03:00 daily), separate from housekeeping. |
 | `SCHEDULED_AGENT_VERSIONS` | `true` | `false` registers no lookup and leaves every fingerprint and the Edge user agent at their build values, for a host with no way out. |
 | `SCHEDULED_CRON_AGENT_VERSION` | `0 */6 * * *` | Reads every agent CLI version the router imitates from the npm registry (Claude Code, Codex, Gemini CLI, OpenCode, Qoder, CodeBuddy, Command Code), and the Edge user agent from Microsoft's Stable release feed. A published value never drops below the build's own; an unreachable host keeps the last one. The refreshed version replaces the one in every header a request carries, saved operator overrides included. The Edge agent goes on everything that is not an LLM provider call: the npm registry, the models.dev catalog, a GitHub release or tarball. |
+| `SCHEDULED_PROVIDER_MODELS` | `true` | `false` registers no read of each provider's live model list. The read sends every stored credential to its own provider, so a host with no way out turns it off. |
+| `SCHEDULED_CRON_PROVIDER_MODELS` | `0 */6 * * *` | Reads each provider's live model list through one active account and saves it for the model catalog to merge with the static rows (design doc 4). A failed read keeps the last saved list. |
 
 A value that is not a cron expression falls back to its default and is reported at start. The server logs one `schedule started` line and each job's next run, or `schedule disabled`.
 

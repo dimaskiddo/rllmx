@@ -694,3 +694,17 @@ func TestABadDocumentIsRememberedAndReportedOnce(t *testing.T) {
 		t.Error("a bad document replaced the last good policy")
 	}
 }
+
+// Other wires are sent the joined text of a turn with several signed blocks, so
+// it is checked; the blocks a Claude wire takes stay as they were signed.
+func TestTheJoinedTextOfSeveralSignedBlocksIsChecked(t *testing.T) {
+	mail := "user" + "@" + "mail.example.com"
+	req := requestWith(translate.Message{Role: translate.RoleAssistant, Reasoning: "write " + mail,
+		Thinking: []translate.ThinkingSegment{{Blocks: []translate.ThinkingBlock{{Type: "thinking", Text: "write " + mail, Signature: "sig"}}}}})
+	if _, err := Apply(req, policy(t, `{"mode":"redact"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if m := req.Messages[0]; strings.Contains(m.Reasoning, mail) || m.Thinking[0].Blocks[0].Text != "write "+mail {
+		t.Errorf("joined %q, block %q", m.Reasoning, m.Thinking[0].Blocks[0].Text)
+	}
+}

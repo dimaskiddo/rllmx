@@ -20,13 +20,15 @@ The dashboard reads a login's shape from `oauth.Service.Offer`: the flow, the pa
 |---|---|
 | `code-pkce`: authorization code with PKCE | claude, codex, gitlab, xai |
 | `code`: authorization code, no PKCE | cline, clinepass (built); trae, windsurf, zed |
-| `code-pkce` with `noPkce` and a client secret | gemini-cli, antigravity (built) |
+| `code-pkce` with `noPkce` and a client secret | gemini-cli (built) |
 | `device` | github (then a Copilot token) |
 | `device`, with a hook or headers | kimi, muse, nous, kilocode, grok-cli |
 | `device`, own dialect | codebuddy-cn, codebuddy-intl, minimax-code, minimax-code-global, glm (ZCode) |
 | `device`, own dialect (AWS SSO OIDC: a registered client, then a device code) | kiro |
 | `code-pkce`, own dialect and a pasted custom-scheme redirect | kiro-social (Google or GitHub through AWS Cognito) |
 | `code-pkce`, own dialect: an OIDC nonce tied to the challenge, a P-256 device key per sign-in and a DPoP proof on every token call | google-ai-plan |
+| `code-pkce`, own dialect: a client issued on each sign-in and read from the callback, an ID token verified against the issuer's keys, renewal held until `earliest_refresh_at` | chatgpt (alias `cgt`) |
+| `device`, own dialect (JSON bodies, server-side device secret, runtime key plus control key, no refresh) | opendesign-go |
 | `device`, own dialect | qoder, freebuff |
 | `device`, own dialect (RFC 8628 over JSON bodies, relative pages, an organisation scope), beside the provider's API key | opencode-go, opencode-zen |
 | `paste`: token or cookie paste | cursor, kimchi, web-cookie providers (one shared parser in `internal/llm/upstream`, token or cookie, one credential per row, rotating through PUT), API keys |
@@ -158,7 +160,7 @@ The framework, claude and codex are built. All items below are done.
 - [x] The device logins kimi, muse, nous, kilocode and the grok-cli login; `callHeaders` and the device id, device `params`, `endpoints.verify`, the `kilocode` dialect, `noClient`, `refresh.tokenHeader` and `refresh.hook`, hooks that can fail a login and replace the stored credential (divergences 238 to 243); the Kimi lanes follow the reference (244, retired)
 - [x] The code-flow logins xai (fixed `127.0.0.1:56121`), gitlab (own application per account, `public` redirect, token paste) and cline and clinepass (`code` flow, base64 code, `public` redirect); `redirectHost`, `appFromAccount`, `pat`, `refresh.url`, the `cline` code dialect, authorize placeholders, the hooks `xai` and `gitlab` (divergences 246 to 248)
 - [x] The logins codebuddy-cn, codebuddy-intl, minimax-code, minimax-code-global and glm (ZCode); the device dialects `codebuddy`, `minimax`, `zcode`, a dialect renewal, `refresh.fields`, device state (`Verifier`, `DeviceExtra`) kept in the session, the client id `OAUTH_CLIENT_ID_MINIMAX_CODE` (both MiniMax sites), `clampLife` and `clampInterval` no longer wrap on a huge value (divergences 249, 250)
-- [x] The Google logins gemini-cli and antigravity (`noPkce`, a client secret from `OAUTH_CLIENT_SECRET_*`, the hooks `google` and `antigravity`, `projectId` at login and on first use, Antigravity onboarding in the login), `slowRefresh` and `OAUTH_REFRESH_GOOGLE_DELAY`, Vertex tokens from a service account, user credentials or a raw key (divergences 252 to 258)
+- [x] The Google logins gemini-cli and antigravity (`noPkce` for gemini-cli only, since Antigravity signs in with PKCE and the `aicode` scope; a client secret from `OAUTH_CLIENT_SECRET_*`, the hooks `google` and `antigravity`, `projectId` at login and on first use, Antigravity onboarding in the login), `slowRefresh` and `OAUTH_REFRESH_GOOGLE_DELAY`, Vertex tokens from a service account, user credentials or a raw key (divergences 252 to 258)
 - [x] Kiro's Google/GitHub social login: `kiro-social`, a `code-pkce` login whose redirect is the provider's own `kiro://` scheme, finished by pasting the address back. `ParseInput` reads a custom scheme as well as http(s), the login is always paste, and the identity provider rides the start request as `variant` and is stored as `authMethod` for the renewal
 - [x] Zed and Mimo token shapes (built: `internal/llm/oauth/zed`, `internal/llm/oauth/xiaomi`). Windsurf and Trae stay out (D158). Kiro's pasted refresh-token import stays a scope cut (D266), and CommandCode's `~/.commandcode/auth.json` auto-import stays out: it reads another program's file (D267)
 - [x] Token refresh detail: one call per provider and refresh token through `internal/platform/cache.Load` with a 10s result cache; `invalid_grant` and reuse mark the connection (`testStatus: expired`) and stop retrying
@@ -195,7 +197,7 @@ Numbers are stable and cited from other docs.
 | 247 | GitLab chat goes to `{baseUrl}/api/v4/chat/completions`, the account's own server (a bare https origin, checked again when the request is sent) | The reference sends every GitLab request to gitlab.com whatever address the account holds, so a self-managed login could never chat (improvement) |
 | 249 | The ZCode login stores only the coding-plan key and the account's name, id and email. The Z.ai OAuth token, the business token and the ZCode JWT are used in the poll and dropped. The poll token and the MiniMax mode flag stay in the server session | The reference keeps all three tokens in plain provider data where nothing reads them, and round-trips the poll token and the flag through the browser (improvement) |
 | 250 | The MiniMax Code desktop "lease" login (borrowing the token of the desktop app over a local socket) is not built | It needs the desktop app, and 9router 0.5.116 alone has it (scope cut) |
-| 252 | Antigravity onboarding runs inside the login, four tries three seconds apart, and the login succeeds either way. The reference starts a detached task of ten tries five seconds apart that nothing can cancel | A login has one owner and a bound, and shutdown cannot leave a task polling Google (improvement) |
+| 252 | Antigravity onboarding runs inside the login, only for an account with no project, five tries two seconds apart, and the login succeeds either way. The reference starts a detached task that nothing can cancel | A login has one owner and a bound, and shutdown cannot leave a task polling Google (improvement) |
 | 253 | An account with no project that cannot be found fails with a fixed class and sends nothing. The reference makes up a project name such as `useful-spark-a1b2c` and sends the request with it | A made-up project is a request Google flags as abuse; a clear failure costs one reconnect (improvement) |
 | 254 | A raw Vertex API key goes in the `x-goog-api-key` header, never in the address. The reference puts it in `?key=` | An address is logged and kept by proxies and history; a header is not (improvement) |
 | 255 | The Gemini CLI `User-Agent` is `GeminiCLI/<version>/<model> (router; router; terminal)`: the operating system and architecture are fixed words. The reference sends the host's own | The host's details do not leave the machine (improvement, as 164, 176 and 248) |
@@ -207,6 +209,9 @@ Numbers are stable and cited from other docs.
 
 ---
 | 497 | A login marked `noReconnect` refuses a named connection on the browser and device routes, with a fixed 400 before any call **(new feature)** | The reference keeps the list of such providers only in its dashboard, so its API still accepts a reconnect the page never offers |
+| 540 | The ChatGPT plan login (`chatgpt`, alias `cgt`) registers a client on each sign-in: the browser is sent with the placeholder id, the callback names the issued `oaiapp_` id, and the exchange uses that one, read only after the state check and kept with the account for renewals. The ID token is verified against the issuer's published keys, with a nonce tied to the PKCE challenge, and the grant must hold the plan scope. A renewal before the issuer's `earliest_refresh_at` makes no call and leaves the stored token in use. | The reference verifies too, but keeps the issued id in a per-request meta object and sends its own user agent; here the id travels in `oauth.Input` and the user agent is the data file's |
+| 541 | The OpenDesign Go device sign-in sends no host name, keeps the device secret in the server-side session, requires a plain https `activationUrl`, reads the workspace only when the control key sees exactly one, and never renews (the vendor issues no refresh token). | The reference sends the host name of the machine and passes the device secret through the browser's poll |
+| 546 | A Cursor import may carry a session refresh token (`session_rt_…`) and the device's P-256 key. A renewal posts JSON to the token address with a DPoP proof signed by that key; the key is stored as an object whose private scalar is sealed. Nothing reads Cursor's own database or keychain (D267). Not tried against a live account | The reference reads the refresh token and key out of Cursor's local store; here the operator pastes them |
 
 ## Findings
 

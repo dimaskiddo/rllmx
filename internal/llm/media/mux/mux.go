@@ -159,6 +159,7 @@ func (t *Table) search() {
 		{search.Serper{}, "serper"},
 		{search.Brave{}, "brave-search"},
 		{search.Desearch{}, "desearch"},
+		{search.Jina{}, "jina-reader"},
 		{search.Exa{}, "exa"},
 		{search.Tavily{}, "tavily"},
 		{search.GooglePSE{}, "google-pse"},

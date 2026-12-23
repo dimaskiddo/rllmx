@@ -12,6 +12,10 @@
     "format": "openai"
   },
   "executor": "opencode-zen",
+  "systemoneConfig": {
+    "baseUrl": "https://opencode.ai/zen/v1/systemone",
+    "headers": { "x-opencode-client": "desktop" }
+  },
   "oauth": {
     "flow": "device",
     "dialect": "opencode",
@@ -334,16 +338,15 @@
       "id": "muse-spark-1.3-contributor-free",
       "name": "Muse Spark 1.3 Contributor (free)"
     },
-    {
-      "id": "jev-1.13",
-      "name": "JEV 1.13"
-    },
-    {
-      "id": "jev-1.13-free",
-      "name": "JEV 1.13 (free)"
-    },
     { "id": "jev-1.13", "name": "Jev 1.13", "kind": "systemone" },
-    { "id": "jev-1.13-free", "name": "Jev 1.13 Free", "kind": "systemone" }
+    { "id": "jev-1.13-free", "name": "Jev 1.13 Free", "kind": "systemone" },
+    { "id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "targetFormat": "openai-responses" },
+    { "id": "muse-ember-1.1", "name": "Muse Ember 1.1", "targetFormat": "openai-responses" },
+    { "id": "grok-4.7", "name": "Grok 4.7", "targetFormat": "openai-responses" },
+    { "id": "amazon-ergo-1.0", "name": "Amazon Ergo 1.0" },
+    { "id": "deepseek-v4.1-flash-fast", "name": "DeepSeek V4.1 Flash Fast" },
+    { "id": "glm-5.3-fast", "name": "GLM 5.3 Fast" },
+    { "id": "kimi-k3.1-pro-fast", "name": "Kimi K3.1 Pro Fast" }
   ],
     "media": { "serviceKinds": ["llm", "systemone"] }
 }

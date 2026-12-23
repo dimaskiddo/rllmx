@@ -104,3 +104,35 @@ func TestADisabledAccountIsNeverAskedForItsList(t *testing.T) {
 		t.Fatalf("a disabled account was asked: %v", live.asked)
 	}
 }
+
+func TestASavedProviderListJoinsTheStaticRows(t *testing.T) {
+	r := newRig(t)
+	r.conns.list = []repository.Connection{conn("c1", "alpha", `{"apiKey":"k"}`)}
+	r.kv.scopes[repository.ScopeProviderModels] = map[string]string{
+		"alpha": `{"provider":"alpha","models":[{"id":"a1"},{"id":"saved-new"}],"syncedAt":1}`,
+	}
+	if got := r.ids(anyone); !has(got, "al/a1", "al/a2", "al/saved-new") || len(got) != 3 {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestASavedListThatIsNotTheProvidersShapeIsIgnored(t *testing.T) {
+	r := newRig(t)
+	r.conns.list = []repository.Connection{conn("c1", "alpha", `{"apiKey":"k"}`)}
+	r.kv.scopes[repository.ScopeProviderModels] = map[string]string{
+		"alpha": `{"provider":"other","models":[{"id":"x"}]}`,
+	}
+	if got := r.ids(anyone); has(got, "al/x") || len(got) != 2 {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestAProviderSwitchedOffWithAStarListsNothing(t *testing.T) {
+	r := newRig(t)
+	r.conns.list = []repository.Connection{conn("c1", "alpha", `{"apiKey":"k"}`), conn("c2", "codex", `{"apiKey":"k"}`)}
+	r.kv.disabled["al"] = []string{"*"}
+	got := r.ids(anyone)
+	if has(got, "al/a1", "al/a2") || !has(got, "cx/gpt-a") {
+		t.Fatalf("%v", got)
+	}
+}

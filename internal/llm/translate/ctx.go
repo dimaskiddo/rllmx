@@ -21,6 +21,13 @@ type signatureStore interface {
 	Put(callID, signature string)
 }
 
+// NamespacedTool is a tool as a Responses client declared it in a namespace.
+type NamespacedTool struct {
+	Namespace string
+	Name      string
+	Custom    bool
+}
+
 // Ctx is the per-request state the codecs share. A codec may write only the
 // fields its doc names.
 type Ctx struct {
@@ -49,6 +56,10 @@ type Ctx struct {
 	// CustomTools names the Responses custom tools of the request. The Responses
 	// request reader is the only writer.
 	CustomTools map[string]bool
+	// Namespaces maps the flat name of a namespaced Responses tool, and the other
+	// spellings a model may answer with, to what was declared. The Responses
+	// codec is the only writer.
+	Namespaces map[string]NamespacedTool
 	// Calls restores signatures a client dropped. May be nil.
 	Calls signatureStore
 	// Signed restores signed thinking blocks a client could not replay and
@@ -80,11 +91,8 @@ type Ctx struct {
 	ToolName func(name string) string
 	// Placeholders are the stand-in thought signatures the router and the vendors'
 	// clients put on a call that has none. A client signature that is one of them
-	// proves nothing, so a signature remembered from the real answer wins over it.
+	// proves nothing, so it is never sent on.
 	Placeholders []string
-	// Signature is the placeholder thought signature a Gemini-family writer puts
-	// on the first function call that has none. Empty means none is added.
-	Signature string
 	// Safety asks the Gemini writer for the settings that switch every harm
 	// filter off, as Gemini CLI sends them.
 	Safety bool
@@ -123,10 +131,10 @@ func SignatureBody(signature string) string {
 	return sig
 }
 
-// TapThinking hands a signed thinking block to the tap, when one is set. A block
-// with nothing to replay (no signature and no data) is never handed over.
+// TapThinking hands a block to the tap, when one is set. A block with nothing to
+// replay is never handed over.
 func (c *Ctx) TapThinking(b ThinkingBlock) {
-	if c == nil || c.OnThinking == nil || (b.Signature == "" && b.Data == "") {
+	if c == nil || c.OnThinking == nil || !b.Carries() {
 		return
 	}
 	c.OnThinking(b)
@@ -158,5 +166,5 @@ func (c *Ctx) Budget(level string) int {
 
 // NewCtx returns a Ctx for a client format and a target format.
 func NewCtx(client, target string) *Ctx {
-	return &Ctx{ClientFormat: client, TargetFormat: target, CustomTools: map[string]bool{}}
+	return &Ctx{ClientFormat: client, TargetFormat: target, CustomTools: map[string]bool{}, Namespaces: map[string]NamespacedTool{}}
 }

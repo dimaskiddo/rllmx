@@ -164,7 +164,11 @@ func (l *Listeners) handler(port int, path string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		in := Input{Code: q.Get("code"), State: state, Failed: q.Get("error") != ""}
+		in := Input{Code: q.Get("code"), State: state, Failed: q.Get("error") != "", ClientID: q.Get("client_id")}
+		if len(in.ClientID) > maxClientID || hasSpace(in.ClientID) {
+			// A dialect that needs the id then refuses the login as malformed.
+			in.ClientID = ""
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), listenerHandle)
 		defer cancel()
 		if err := l.Handle(ctx, port, state, in); err != nil && l.Log != nil {
