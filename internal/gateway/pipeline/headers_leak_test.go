@@ -51,6 +51,8 @@ func TestNoClientHeaderOrValueReachesAnUpstream(t *testing.T) {
 		body    string
 		reply   tests.Reply
 		connect func(*rig)
+		// nativeAnthropic marks a Claude client on an Anthropic-format endpoint,
+		// where the gateway protocol forwards the client's anthropic-* headers.
 	}{
 		{"an API key provider", "wire/short", "/v1/chat/completions", openAI,
 			tests.Reply{ContentType: "application/json", Body: okJSON}, func(r *rig) { r.conn("wire", "k1") }},
@@ -58,6 +60,8 @@ func TestNoClientHeaderOrValueReachesAnUpstream(t *testing.T) {
 			tests.Reply{ContentType: "application/json", Body: okJSON}, func(r *rig) { r.conn(nodeID, "k1") }},
 		{"a provider with no credential", "free/fm", "/v1/chat/completions", openAI,
 			tests.Reply{ContentType: "application/json", Body: okJSON}, func(*rig) {}},
+		{"an Anthropic node for a Claude client", "cm", "/v1/messages", claude,
+			tests.Reply{ContentType: "application/json", Body: claudeMsg}, func(r *rig) { r.conn(claudeID, "ck") }},
 		{"a Claude login disguised as Claude Code", "sub/claude-x", "/v1/messages", claude,
 			tests.Reply{ContentType: "application/json", Body: claudeMsg}, func(r *rig) { r.token("sub", "a@x.test", oauthToken, "") }},
 		{"a Claude login that is not disguised", "sub/claude-x", "/v1/messages", claude,
@@ -86,7 +90,7 @@ func TestNoClientHeaderOrValueReachesAnUpstream(t *testing.T) {
 				Caller: identity.Caller{ID: "key-1"}, RequestID: "r",
 				Header: PickHeaders(hostileHeaders()),
 			}
-			r.p.Handle(context.Background(), in, func() (stream.Client, error) {
+			r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) {
 				return stream.NewSSE(httptest.NewRecorder(), stream.Options{})
 			})
 			calls := r.up.Calls()
@@ -97,6 +101,11 @@ func TestNoClientHeaderOrValueReachesAnUpstream(t *testing.T) {
 				for name, values := range c.Header {
 					if strings.Contains(strings.ToLower(name), "marker") {
 						t.Fatalf("%s reached the upstream", name)
+					}
+					// A native Anthropic-format request forwards the client's
+					// anthropic-* headers and open beta list by contract.
+					if tc.name == "an Anthropic node for a Claude client" && strings.HasPrefix(strings.ToLower(name), "anthropic-") {
+						continue
 					}
 					for _, v := range values {
 						if strings.Contains(v, leaked) {
@@ -120,7 +129,7 @@ func TestASessionHeaderIsAUUIDEvenWithoutADisguise(t *testing.T) {
 		Caller: identity.Caller{ID: "key-1"}, RequestID: "r",
 		Header: PickHeaders(http.Header{"User-Agent": {"my-sdk/1"}, "X-Session-Id": {"not-a-uuid"}}),
 	}
-	r.p.Handle(context.Background(), in, func() (stream.Client, error) {
+	r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) {
 		return stream.NewSSE(httptest.NewRecorder(), stream.Options{})
 	})
 	calls := r.up.Calls()

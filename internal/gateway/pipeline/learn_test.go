@@ -35,7 +35,7 @@ func handleLearn(t *testing.T, reply tests.Reply, in Input, d *recordingDeclarer
 	r := newRig(t, reply)
 	r.conn("forced", "k1")
 	r.p.d.Declarer = d
-	return r.p.Handle(context.Background(), in, func() (stream.Client, error) { return nil, errors.New("never") })
+	return r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return nil, errors.New("never") })
 }
 
 func TestASuccessWithAnImageTeachesAnUnknownModelToReadOne(t *testing.T) {

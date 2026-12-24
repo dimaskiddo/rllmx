@@ -30,6 +30,9 @@ type UpstreamError struct {
 	Status  int
 	Message string
 	ResetAt time.Time
+	// Raw is the bounded upstream body, already read, so a client that needs
+	// the upstream's own wording (its error envelope) receives it untouched.
+	Raw []byte
 }
 
 // ReadError reads an error body under the cap and parses it.
@@ -99,7 +102,7 @@ func ResetTime(raw string, now time.Time) time.Time {
 // cut short, because the message is stored and shown on the dashboard and an
 // HTML page must never reach either.
 func ParseError(status int, body []byte) UpstreamError {
-	e := UpstreamError{Status: status}
+	e := UpstreamError{Status: status, Raw: body}
 	msg := ""
 	if gjson.ValidBytes(body) {
 		g := gjson.ParseBytes(body)

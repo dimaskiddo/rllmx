@@ -95,14 +95,14 @@ func TestAnOffSettingLeavesALoopAlone(t *testing.T) {
 	}
 }
 
-func TestNoStoredSettingNudgesALoop(t *testing.T) {
+func TestNoStoredSettingRefusesALoop(t *testing.T) {
 	r := loopRig(t, `{}`)
 	out := r.runWith(loopCaller, "/v1/chat/completions", openAILoop("wire/short", 4), nil)
-	if out.Status != 200 {
+	if out.Status != http.StatusBadRequest {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
-	if n := strings.Count(string(r.up.Calls()[0].Body), "repeated the same tool call"); n != 1 {
-		t.Fatalf("a row that never stored the setting added the note %d times", n)
+	if n := len(r.up.Calls()); n != 0 {
+		t.Fatalf("%d upstream calls for a refused loop", n)
 	}
 }
 

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -153,7 +154,7 @@ func TestAnotherKeyDoesNotGetTheSignatureBack(t *testing.T) {
 	r.do("/v1/chat/completions", `{"model":"gem/g-vision","messages":[{"role":"user","content":"find x"}]}`)
 
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	in := Input{Path: "/v1/chat/completions", Body: []byte(secondTurn), Caller: identity.Caller{ID: "key-2", Name: "other"}, RequestID: "rid-2"}
 	if out := r.p.Handle(context.Background(), in, open); out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)

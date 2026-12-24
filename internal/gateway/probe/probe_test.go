@@ -274,7 +274,7 @@ func TestAProbeNeverStreams(t *testing.T) {
 	if open == nil {
 		t.Fatal("the probe offered no opener")
 	}
-	if _, err := open(); err == nil {
+	if _, err := open(nil); err == nil {
 		t.Fatal("a probe opened a stream")
 	}
 }

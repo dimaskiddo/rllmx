@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
+
 	"github.com/dimaskiddo/rllmx/internal/gateway/combo"
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
 	"github.com/dimaskiddo/rllmx/internal/llm/routing"
@@ -280,6 +283,7 @@ func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 		return out, false
 	}
 	wire, _ := c.wireModel(d)
+	asked := c.req.Thinking
 	c.req.Model, c.req.Stream = wire, c.upStream
 	translate.Prepare(c.req, c.tctx)
 	if out, ok := c.applyGuardrail(d); !ok {
@@ -291,7 +295,16 @@ func (c *call) buildBody(ctx context.Context, d destination) (Output, bool) {
 	c.applySavers(ctx)
 	c.applySkills(ctx)
 	c.applyRulePrompts()
-	body, err := c.writeBody(d, codec)
+	// Decided last and per destination: every stage above has said whether it
+	// rewrote the request, and a later combo member must not inherit the native
+	// answer path of an earlier one.
+	var body []byte
+	var err error
+	if c.native = c.canPassNative(asked); c.native {
+		body, err = c.nativeBody(d, wire)
+	} else {
+		body, err = c.writeBody(d, codec)
+	}
 	switch {
 	case errors.Is(err, translate.ErrImages):
 		return c.fail(http.StatusBadRequest, "invalid_request", "This model does not accept images"), false
@@ -313,11 +326,29 @@ func (c *call) writeBody(d destination, codec translate.Codec) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.finishBody(d, body), nil
+}
+
+// finishBody applies the model's parameter rules to a written body, and the
+// combinations Anthropic refuses when the base is its own API. The translated and
+// the native body both pass through it, so one rule set covers both.
+func (c *call) finishBody(d destination, body []byte) []byte {
 	body = translate.Finish(body, c.p.d.Caps.ParamRules(d.provider, d.model))
 	if d.format == translate.FormatClaude && c.officialBase(d) {
 		body = translate.SanitizeClaude(body, c.p.d.Caps.For(d.provider, d.model))
 	}
-	return body, nil
+	return body
+}
+
+// nativeBody is the client's own Claude body with its model replaced by the wire
+// id, so a beta-paired field travels with its header and the cache markers and
+// system blocks keep the shape the client gave them.
+func (c *call) nativeBody(d destination, model string) ([]byte, error) {
+	body, err := sjson.SetBytes(c.in.Body, "model", model)
+	if err != nil {
+		return nil, err
+	}
+	return c.finishBody(d, body), nil
 }
 
 // officialBase reports that the destination is the provider's own API, where
@@ -356,4 +387,43 @@ func (c *call) url() string {
 		return executor.LaneURL(*d.lane)
 	}
 	return executor.RegistryURL(d.entry, d.format, d.model, c.upStream)
+}
+
+// canPassNative reports a Claude Messages client on an Anthropic-format endpoint
+// whose request no router stage rewrote: a stage that did (a saver, skill, rule
+// prompt, plan, loop nudge, guardrail, a combo's shape or a thinking level the
+// operator fixed) changed the hub request only, and the native path does not
+// read it back. asked is the thinking the client sent.
+func (c *call) canPassNative(asked translate.Thinking) bool {
+	if !c.nativeScope() || c.shaped || c.upStream != c.clientStream || !topKeysUnique(c.in.Body) {
+		return false
+	}
+	if len(c.rules.Prompts) > 0 || c.planInjected || c.loopNudged || c.guard.rewrote ||
+		c.saverStats.Changed() || c.skillStats.Changed() {
+		return false
+	}
+	return !c.tctx.Thinking.Set() || c.tctx.Thinking == asked
+}
+
+// topKeysUnique reports a body whose top-level object names no key twice. The
+// router reads the first of two equal keys and a last-wins upstream the second,
+// so such a body would be checked, priced and routed as one model and run as
+// another; it is written again through the codec instead of passed on.
+func topKeysUnique(body []byte) bool {
+	root := gjson.ParseBytes(body)
+	if !root.IsObject() {
+		return false
+	}
+	seen := map[string]struct{}{}
+	unique := true
+	root.ForEach(func(k, _ gjson.Result) bool {
+		key := k.String()
+		if _, dup := seen[key]; dup {
+			unique = false
+			return false
+		}
+		seen[key] = struct{}{}
+		return true
+	})
+	return unique
 }

@@ -60,9 +60,20 @@ func (h *Chat) Serve(c *gin.Context) {
 
 	h.rateLimitHeaders(c, caller)
 	opts := stream.Options{WriteTimeout: stream.DefaultWriteTimeout, Log: h.Log}
-	open := func() (stream.Client, error) { return stream.NewSSE(c.Writer, opts) }
+	setHeader := func(answer http.Header) {
+		for name, vals := range answer {
+			c.Writer.Header()[name] = append([]string(nil), vals...)
+		}
+	}
+	open := func(answer http.Header) (stream.Client, error) {
+		setHeader(answer)
+		return stream.NewSSE(c.Writer, opts)
+	}
 	if f, _ := translate.Detect(r.URL.Path); f == translate.FormatOllama {
-		open = func() (stream.Client, error) { return stream.NewNDJSON(c.Writer, opts) }
+		open = func(answer http.Header) (stream.Client, error) {
+			setHeader(answer)
+			return stream.NewNDJSON(c.Writer, opts)
+		}
 	}
 	out := p.Handle(r.Context(), pipeline.Input{
 		Path: r.URL.Path, Body: body, Caller: caller,

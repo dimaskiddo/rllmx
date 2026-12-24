@@ -296,7 +296,7 @@ func TestAutoPlanFailsOpen(t *testing.T) {
 			r.conn("forced", "k1")
 			r.conn("wire", "kw")
 			in := Input{Path: "/v1/chat/completions", Body: []byte(c.body), Caller: identity.Caller{ID: "k1"}, RequestID: "rid-1", Header: c.header}
-			out := r.p.Handle(context.Background(), in, func() (stream.Client, error) { return nil, nil })
+			out := r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return nil, nil })
 			if out.Status != 200 {
 				t.Fatalf("%d %s", out.Status, out.Body)
 			}
@@ -434,7 +434,7 @@ func TestAnInternalCallCarriesNoSkillSaverOrSession(t *testing.T) {
 		Path: "/v1/chat/completions", Body: []byte(comboAsk), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-1",
 		Header: http.Header{"X-Session-Id": []string{"s-1"}},
 	}
-	out := r.p.Handle(context.Background(), in, func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) })
+	out := r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) })
 	if out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -185,7 +186,7 @@ func (c *call) internalCall(ctx context.Context, req *translate.Request, suffix 
 		AcceptJSON: true,
 		Internal:   true,
 		NoRules:    true,
-	}, func() (stream.Client, error) { return nil, errNoStream })
+	}, func(http.Header) (stream.Client, error) { return nil, errNoStream })
 	if out.Status < 200 || out.Status > 299 {
 		return translate.Response{}, false
 	}

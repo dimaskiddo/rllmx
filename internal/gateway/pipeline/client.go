@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/gateway/switcher"
 	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 )
 
 // Client tools, named by what the reference calls them.
@@ -80,12 +82,56 @@ func compactModelFor(h http.Header, tool, path string) string {
 	return model
 }
 
+// Bounds on the client's anthropic-* headers that pass to an Anthropic-format
+// upstream: they are an open list, so the count and each value are capped.
+const (
+	maxAnthropicHeaders     = 16
+	maxAnthropicHeaderBytes = 2048
+)
+
 // PickHeaders copies the headers the pipeline reads.
 func PickHeaders(h http.Header) http.Header {
 	out := http.Header{}
 	for _, name := range readHeaders {
 		for _, v := range h.Values(name) {
 			out.Add(name, v)
+		}
+	}
+	for name, vals := range anthropicHeaders(h) {
+		for _, v := range vals {
+			out.Add(name, v)
+		}
+	}
+	return out
+}
+
+// anthropicHeaders picks the client's anthropic-* headers that may reach an
+// upstream. A name or value that is not a plain header is dropped, and the
+// count and each value are capped, so a client cannot inject a line or grow
+// the outgoing header set without bound.
+func anthropicHeaders(h http.Header) http.Header {
+	out := http.Header{}
+	n := 0
+	// Sorted, so the same flood keeps the same headers on every request.
+	for _, name := range slices.Sorted(maps.Keys(h)) {
+		if n >= maxAnthropicHeaders {
+			break
+		}
+		vals := h[name]
+		low := strings.ToLower(name)
+		if !strings.HasPrefix(low, "anthropic-") || low == "anthropic-beta" || !upstream.HeaderName(name) {
+			continue
+		}
+		kept := out[name]
+		for _, v := range vals {
+			if len(v) > maxAnthropicHeaderBytes || text.HasASCIIControl(v) || len(kept) >= 4 {
+				continue
+			}
+			kept = append(kept, v)
+		}
+		if len(kept) > 0 {
+			out[name] = kept
+			n++
 		}
 	}
 	return out

@@ -1001,12 +1001,12 @@ func TestTheRoutingSwitchDefaultsOnAndRoundTrips(t *testing.T) {
 	}
 }
 
-func TestTheToolLoopSettingDefaultsToNudgeAndRoundTrips(t *testing.T) {
+func TestTheToolLoopSettingDefaultsToBlockAndRoundTrips(t *testing.T) {
 	m := newMgmtRig(t)
 	seededSettings(t, m)
 	m.settingsRoutes(&Settings{DB: func() *repository.Store { return m.st.Store }, Auth: m.auth})
 
-	if code, out, raw := m.call(http.MethodGet, "/api/settings", "", true); code != 200 || out["toolLoopMode"] != "nudge" {
+	if code, out, raw := m.call(http.MethodGet, "/api/settings", "", true); code != 200 || out["toolLoopMode"] != "block" {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _, raw := m.call(http.MethodPatch, "/api/settings", `{"toolLoopMode":"off"}`, true); code != 200 {

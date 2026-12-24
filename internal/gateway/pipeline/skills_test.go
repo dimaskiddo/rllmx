@@ -368,7 +368,7 @@ func sessionRun(r *rig, body string) Output {
 		Path: "/v1/chat/completions", Body: []byte(body), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-1",
 		Header: http.Header{"X-Session-Id": []string{"s-1"}},
 	}
-	return r.p.Handle(context.Background(), in, func() (stream.Client, error) { return nil, nil })
+	return r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return nil, nil })
 }
 
 func TestAFailureThatEndsTheRequestIsNotAFailover(t *testing.T) {

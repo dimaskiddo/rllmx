@@ -213,7 +213,7 @@ const oauthToken = "sk-ant-oat01-secret-token"
 func (r *rig) subCall(client http.Header, body string) (Output, *httptest.ResponseRecorder) {
 	r.t.Helper()
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	in := Input{Path: "/v1/chat/completions", Body: []byte(body), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-1", Header: client}
 	return r.p.Handle(context.Background(), in, open), rec
 }
@@ -356,7 +356,7 @@ func TestAClaudeCodeClientIsRebuiltOnTheConnectionNotTheTokenAndKeepsItsRequestI
 	send := func() Output {
 		rec := httptest.NewRecorder()
 		in := Input{Path: "/v1/messages", Body: []byte(body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r", Header: header}
-		return r.p.Handle(context.Background(), in, func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) })
+		return r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) })
 	}
 	if out := send(); out.Status != 200 {
 		t.Fatalf("%d %s", out.Status, out.Body)
@@ -470,7 +470,7 @@ func TestTheToolNameComesBackOnATranslatedStreamAndOnAPassthroughStream(t *testi
 		r := newRig(t, tests.Reply{ContentType: "text/event-stream", Body: toolStream})
 		r.token("sub", "a@x.test", oauthToken, "")
 		rec := httptest.NewRecorder()
-		open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+		open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 		in := Input{Path: tc.path, Body: []byte(tc.body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r", Header: PickHeaders(http.Header{"User-Agent": {"sdk/1"}})}
 		out := r.p.Handle(context.Background(), in, open)
 		if !out.Streamed {
@@ -490,7 +490,7 @@ func TestAPassthroughStreamIsForwardedUntouchedWhenNothingWasRenamed(t *testing.
 	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Body: toolStream})
 	r.token("sub", "a@x.test", "some-other-token", "")
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	body := `{"model":"sub/claude-x","max_tokens":50,"stream":true,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"read_file","input_schema":{"type":"object"}}]}`
 	out := r.p.Handle(context.Background(), Input{Path: "/v1/messages", Body: []byte(body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r"}, open)
 	if !out.Streamed || !strings.Contains(rec.Body.String(), `"name":"read_file_ide"`) {

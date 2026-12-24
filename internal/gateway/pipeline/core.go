@@ -116,7 +116,7 @@ func (c *call) try(ctx context.Context, conn repository.Connection) (Output, *ac
 			e = executor.ReadErrorHeaders(resp.Status, resp.Header, resp.Body)
 			_ = resp.Body.Close()
 		}
-		fail := &accountFail{status: e.Status, text: e.Message, resetAt: e.ResetAt}
+		fail := &accountFail{status: e.Status, text: e.Message, resetAt: e.ResetAt, via: c.passedOn(e, resp.Header)}
 		if c.claudeLogin(conn) {
 			scope, reset := account.ClaudeVerdict(e.Status, resp.Header, c.p.d.Now())
 			fail.scope = scope
@@ -128,6 +128,17 @@ func (c *call) try(ctx context.Context, conn repository.Connection) (Output, *ac
 		return Output{}, fail
 	}
 	return c.respond(ctx, resp)
+}
+
+// passedOn is the upstream's own error answer, kept for a Claude client in native
+// scope to read as sent. Only a JSON object qualifies: a page from a proxy in
+// front of the upstream is never passed on, and a 401 or 403 stays the router's
+// 502 so the client does not discard a good router key.
+func (c *call) passedOn(e executor.UpstreamError, h http.Header) *upstreamAnswer {
+	if !c.nativeScope() || e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden || !translate.ValidObject(e.Raw) {
+		return nil
+	}
+	return &upstreamAnswer{status: e.Status, header: c.answerHeaders(h), body: e.Raw}
 }
 
 // hold is the selector's view of the quota gate: an account it knows is spent
@@ -233,8 +244,10 @@ func (c *call) send(ctx context.Context, conn repository.Connection, key string)
 	}
 	// Anthropic binds a signed thinking block to the account it was issued to, so
 	// a request that holds restorable turns is written again for this account.
-	if err := c.restoreThinking(conn); err != nil {
-		return executor.Response{}, fmt.Errorf("pipeline: write the body for the account: %w", err)
+	if !c.native {
+		if err := c.restoreThinking(conn); err != nil {
+			return executor.Response{}, fmt.Errorf("pipeline: write the body for the account: %w", err)
+		}
 	}
 	p := c.prepare(ctx, conn)
 	c.tctx.ToolName = nil

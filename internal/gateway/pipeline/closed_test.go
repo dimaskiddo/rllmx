@@ -31,7 +31,7 @@ func TestAStreamTheClientLeftAfterTokensFlowedStillSpendsARequest(t *testing.T) 
 	r.conn("forced", "k1")
 	in := Input{Path: "/v1/chat/completions", Body: []byte(`{"model":"forced/fm","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
 		Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-9"}
-	r.p.Handle(context.Background(), in, func() (stream.Client, error) { return &dropAfter{left: 3}, nil })
+	r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return &dropAfter{left: 3}, nil })
 	row := r.last()
 	if row.PromptTokens+row.CompletionTokens == 0 {
 		t.Fatalf("the test never reached the usage: %+v", row)
@@ -49,7 +49,7 @@ func TestAClientThatLeftBeforeAnyTokenIsStillAnErrorRow(t *testing.T) {
 	r.conn("forced", "k1")
 	in := Input{Path: "/v1/chat/completions", Body: []byte(`{"model":"forced/fm","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
 		Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-10"}
-	r.p.Handle(context.Background(), in, func() (stream.Client, error) { return &dropAfter{left: 0}, nil })
+	r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return &dropAfter{left: 0}, nil })
 	if row := r.last(); row.PromptTokens+row.CompletionTokens == 0 && row.Status < 400 {
 		t.Fatalf("a request that never answered counts as served: %+v", row)
 	}
@@ -74,7 +74,7 @@ func TestACancelledComboNamesTheMemberItReached(t *testing.T) {
 	defer cancel()
 	in := Input{Path: "/v1/chat/completions", Body: []byte(`{"model":"chain","messages":[{"role":"user","content":"hi"}]}`),
 		Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-12"}
-	out := r.p.Handle(ctx, in, func() (stream.Client, error) { return nil, errors.New("never") })
+	out := r.p.Handle(ctx, in, func(http.Header) (stream.Client, error) { return nil, errors.New("never") })
 	if out.Status != 499 {
 		t.Fatalf("status %d, want 499", out.Status)
 	}
@@ -107,7 +107,7 @@ func TestADeadlineIsATimeoutAndACancelIsAClosedClient(t *testing.T) {
 			defer cancel()
 			in := Input{Path: "/v1/chat/completions", Body: []byte(`{"model":"forced/fm","messages":[{"role":"user","content":"hi"}]}`),
 				Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-11"}
-			out := r.p.Handle(ctx, in, func() (stream.Client, error) { return nil, errors.New("never") })
+			out := r.p.Handle(ctx, in, func(http.Header) (stream.Client, error) { return nil, errors.New("never") })
 			if out.Status != tt.status {
 				t.Fatalf("status %d, want %d", out.Status, tt.status)
 			}

@@ -19,7 +19,7 @@ import (
 func (r *rig) runAs(caller identity.Caller, path, body string) Output {
 	r.t.Helper()
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	return r.p.Handle(context.Background(), Input{
 		Path: path, Body: []byte(body), Caller: caller, RequestID: "rid-1",
 	}, open)

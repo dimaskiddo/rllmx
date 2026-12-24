@@ -319,7 +319,7 @@ func (r *rig) do(path, body string) (Output, *httptest.ResponseRecorder) {
 
 func (r *rig) run(path, body string) (Output, *httptest.ResponseRecorder) {
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	in := Input{Path: path, Body: []byte(body), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-1"}
 	return r.p.Handle(context.Background(), in, open), rec
 }

@@ -119,6 +119,9 @@ func (c *call) prepare(ctx context.Context, conn repository.Connection) sent {
 	}
 	if !c.signedIn(conn) {
 		out.url = platformURL(out.url, c.dest.entry, c.dest.format, credential(conn))
+		if c.nativeScope() {
+			out.auth = withAnthropicHeaders(c.dest.auth, c.in.Header)
+		}
 		return out
 	}
 	o := c.dest.entry.OAuth
@@ -168,7 +171,8 @@ func (c *call) prepare(ctx context.Context, conn repository.Connection) sent {
 	if v := accountHeader(conn, o.Account); v != "" {
 		headers[o.Account.Name] = v
 	}
-	out.auth = c.loginAuth(headers)
+	storedKey, _ := conn.Doc().GetString("apiKey")
+	out.auth = c.loginAuth(headers, storedKey != "")
 	if o.URLSuffix != "" && !strings.Contains(out.url, "?") {
 		out.url += o.URLSuffix
 	}
@@ -200,8 +204,9 @@ func platformURL(url string, e upstream.Entry, format, key string) string {
 // loginAuth presents a login's token. On a lane it is the lane's own scheme; on
 // the provider's default address it is the scheme the provider's data states,
 // and with none stated a bearer token, which is what the Claude and Codex logins
-// send.
-func (c *call) loginAuth(headers map[string]string) *upstream.Auth {
+// send. A Claude-format login that holds its own API key sends that key raw in
+// x-api-key, the provider's scheme for a key, and never the client's key.
+func (c *call) loginAuth(headers map[string]string, key bool) *upstream.Auth {
 	scheme := &upstream.Auth{Scheme: upstream.SchemeBearer, Header: "Authorization"}
 	switch {
 	case c.dest.lane != nil:
@@ -210,6 +215,8 @@ func (c *call) loginAuth(headers map[string]string) *upstream.Auth {
 		}
 	case c.dest.entry.Auth != nil:
 		scheme = c.dest.entry.Auth
+	case key && c.dest.format == upstream.FormatClaude:
+		scheme = defaultAuth(upstream.FormatClaude)
 	}
 	return &upstream.Auth{Scheme: scheme.Scheme, Header: scheme.Header, Headers: headers}
 }

@@ -122,7 +122,7 @@ func TestAClientThatLeavesWhileHeldLeavesNoCount(t *testing.T) {
 	time.AfterFunc(20*time.Millisecond, cancel)
 	defer cancel()
 	in := Input{Path: "/v1/chat/completions", Body: []byte(chatBody), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-lb"}
-	out := r.p.Handle(ctx, in, func() (stream.Client, error) { return nil, context.Canceled })
+	out := r.p.Handle(ctx, in, func(http.Header) (stream.Client, error) { return nil, context.Canceled })
 	if out.Status != 499 {
 		t.Fatalf("status %d, want 499", out.Status)
 	}
@@ -137,7 +137,7 @@ func TestAClientThatLeavesMidStreamLeavesNoCount(t *testing.T) {
 	done := make(chan Output, 1)
 	go func() {
 		in := Input{Path: "/v1/chat/completions", Body: []byte(chatStream), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-mid"}
-		done <- r.p.Handle(ctx, in, func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) })
+		done <- r.p.Handle(ctx, in, func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) })
 	}()
 	held := false
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
@@ -173,7 +173,7 @@ func TestARequestThatNeverSendsLeavesNoCount(t *testing.T) {
 		r, flight, ids := leastRig(t, 2, tests.Reply{ContentType: "application/json", Body: okJSON})
 		in := Input{Path: "/v1/chat/completions", Body: []byte(chatBody), Connection: "no-such-account",
 			Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-pin"}
-		out := r.p.Handle(context.Background(), in, func() (stream.Client, error) { return nil, context.Canceled })
+		out := r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) { return nil, context.Canceled })
 		if out.Status != http.StatusServiceUnavailable {
 			t.Fatalf("%d %s", out.Status, out.Body)
 		}

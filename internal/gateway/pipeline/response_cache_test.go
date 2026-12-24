@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strconv"
@@ -78,7 +79,7 @@ func (r *cacheRig) send(in Input) (Output, struct{}) {
 	}
 	before := len(r.rows.All())
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	out := r.p.Handle(context.Background(), in, open)
 	rows := r.rows.All()
 	if len(rows) != before+1 {

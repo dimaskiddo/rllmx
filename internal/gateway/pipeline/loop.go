@@ -240,6 +240,14 @@ func (c *call) noAccount(ctx context.Context, err error, last *accountFail, sawE
 
 // upstreamFail answers the client with the failure of the last account tried.
 func (c *call) upstreamFail(f *accountFail) Output {
+	if f.via != nil {
+		c.errClass = failure.ClassOf(f.via.status)
+		h := failure.Headers()
+		for k, v := range f.via.header {
+			h[k] = v
+		}
+		return Output{Status: f.via.status, Header: h, Body: f.via.body}
+	}
 	status := failure.ClientStatus(f.status)
 	if f.refused && f.status == http.StatusForbidden {
 		// A 403 here is a policy block on the prompt, not a refused key, so the

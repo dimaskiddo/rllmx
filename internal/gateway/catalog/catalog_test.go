@@ -588,6 +588,13 @@ func TestTheModelListPublishesThinkingLevels(t *testing.T) {
 	if strings.Contains(string(raw), "thinking_levels") {
 		t.Fatalf("%s", raw)
 	}
+	if strings.Contains(string(raw), "display_name") {
+		t.Fatalf("a model with no name sent display_name: %s", raw)
+	}
+	named := Entry{ID: "claude/claude-opus-5", Name: "Claude Opus 5", OwnedBy: "claude"}
+	if named.OpenAI(0).DisplayName != "Claude Opus 5" {
+		t.Fatalf("%+v", named.OpenAI(0))
+	}
 }
 
 // A live list replaces the embedded rows and keeps the operator's own models,

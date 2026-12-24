@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func openRecorded(t *testing.T, r *rig, path, body string, c *rawRecorder, ctx c
 	go func() {
 		done <- r.p.Handle(ctx, Input{
 			Path: path, Body: []byte(body), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-ka",
-		}, func() (stream.Client, error) { return c, nil })
+		}, func(http.Header) (stream.Client, error) { return c, nil })
 	}()
 	return done
 }

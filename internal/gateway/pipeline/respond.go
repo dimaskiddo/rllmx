@@ -182,7 +182,14 @@ func (c *call) buffered(ctx context.Context, resp executor.Response) (Output, *a
 	if ans.Usage.Prompt == 0 && ans.Usage.Completion == 0 {
 		ans.Usage = stream.Estimate(len(c.body), len(ans.Message.Text())+len(ans.Message.Reasoning))
 	}
-	return c.deliver(ctx, ans)
+	if c.native {
+		return c.deliverRaw(ctx, ans, raw, resp.Header)
+	}
+	out, fail := c.deliver(ctx, ans)
+	for k, v := range c.answerHeaders(resp.Header) {
+		out.Header[k] = v
+	}
+	return out, fail
 }
 
 func (c *call) collect(ctx context.Context, resp executor.Response, src stream.Source) (Output, *accountFail) {
@@ -198,6 +205,32 @@ func (c *call) collect(ctx context.Context, resp executor.Response, src stream.S
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
 	}
 	return c.deliver(ctx, &ans)
+}
+
+// deliverRaw returns an accepted native Claude answer exactly as the upstream
+// sent it. The body is parsed only for the usage row, a stored thinking block
+// and the cache; a client that reads the upstream's own response fields and
+// tool-use ids receives them unchanged.
+func (c *call) deliverRaw(ctx context.Context, ans *translate.Response, raw []byte, header http.Header) (Output, *accountFail) {
+	c.setUsage(ans.Usage)
+	c.noteFiltered(ans.FinishReason)
+	c.accept(ctx)
+	c.rememberThinking()
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	for k, v := range c.answerHeaders(header) {
+		h[k] = v
+	}
+	body := raw
+	if c.stripInvisible(ctx) {
+		body = text.StripInvisible(body)
+	}
+	if c.cacheKey != "" {
+		c.remember(ans, body)
+		h.Set(CacheHeader, cacheMiss)
+		c.policyHeader(h)
+	}
+	return Output{Status: http.StatusOK, Header: h, Body: body}, nil
 }
 
 // deliver writes an accepted answer in the client's format and clears the
@@ -295,7 +328,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 		_ = resp.Body.Close()
 		return c.internal(ctx, errors.New("no way to open a stream")), nil
 	}
-	lc := &lazyClient{open: c.open, guard: c.firstToken}
+	lc := &lazyClient{open: c.open, guard: c.firstToken, header: c.answerHeaders(resp.Header)}
 	var client stream.Client = lc
 	if c.stripInvisible(ctx) {
 		client = stripClient{Client: lc}
@@ -401,6 +434,7 @@ func (c *call) stripInvisible(ctx context.Context) bool {
 // plain error response or a retry.
 type lazyClient struct {
 	open   Opener
+	header http.Header
 	client stream.Client
 	opened bool
 	err    error
@@ -416,7 +450,7 @@ func (l *lazyClient) start() error {
 			return errFirstToken
 		}
 		l.opened = true
-		l.client, l.err = l.open()
+		l.client, l.err = l.open(l.header)
 	}
 	return l.err
 }

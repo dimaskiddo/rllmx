@@ -106,7 +106,7 @@ func (c *call) bypassStream(ctx context.Context, codec translate.Codec, resp *tr
 	if c.open == nil {
 		return c.internal(ctx, errNoOpener)
 	}
-	client, err := c.open()
+	client, err := c.open(nil)
 	if err != nil {
 		return c.internal(ctx, err)
 	}

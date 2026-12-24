@@ -19,7 +19,7 @@ import (
 )
 
 // A watched model "free/fm" moves to "wire/short" once a task has sent 100.
-const taskRule = `{"autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"wire/short","limit":100}]}`
+const taskRule = `{"toolLoopMode":"off","autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"wire/short","limit":100}]}`
 
 func switchRig(t *testing.T, row string) *rig {
 	t.Helper()
@@ -41,7 +41,7 @@ func (r *rig) runWith(caller identity.Caller, path, body string, h http.Header) 
 func (r *rig) handle(in Input) Output {
 	r.t.Helper()
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	return r.p.Handle(context.Background(), in, open)
 }
 
@@ -120,7 +120,7 @@ func TestATaskThatOpensWithAPlanReminderIsCountedLikeAnyOther(t *testing.T) {
 // A Claude Code request: the tool results ride in a user turn of tool_result
 // blocks, beside the reminders the client adds. Both are one task.
 func TestAClaudeFormatTaskCountsItsToolTurnsAndIgnoresItsReminders(t *testing.T) {
-	r := switchRig(t, `{"autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"wire/short","limit":3}]}`)
+	r := switchRig(t, `{"toolLoopMode":"off","autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"wire/short","limit":3}]}`)
 	build := func(steps int) string {
 		msgs := []map[string]any{{"role": "user", "content": "refactor the parser"}}
 		for i := 0; i < steps; i++ {
@@ -154,7 +154,7 @@ func TestTheSwitcherLeavesTheModelAloneWhenSomethingSaysNo(t *testing.T) {
 		"switched off":      {strings.Replace(taskRule, `"autoSwitchEnabled":true`, `"autoSwitchEnabled":false`, 1), nil, "free/fm"},
 		"bypass header":     {taskRule, bypass, "free/fm"},
 		"another model":     {taskRule, nil, "wire/short"},
-		"model equals goal": {`{"autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"free/fm","limit":1}]}`, nil, "free/fm"},
+		"model equals goal": {`{"toolLoopMode":"off","autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"free/fm","limit":1}]}`, nil, "free/fm"},
 	} {
 		r := switchRig(t, tc.row)
 		r.runWith(identity.Caller{ID: "key-a"}, "/v1/chat/completions", taskBody(tc.model, 1, 150), tc.header)
@@ -184,7 +184,7 @@ func TestARestrictedKeyIsNotMovedWhereItMayNotCall(t *testing.T) {
 }
 
 func TestTheSecondModelMayBeACombo(t *testing.T) {
-	r := switchRig(t, `{"autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"chain","limit":2}]}`)
+	r := switchRig(t, `{"toolLoopMode":"off","autoSwitchEnabled":true,"autoSwitchRules":[{"model":"free/fm","target":"chain","limit":2}]}`)
 	r.p.d.Resolver = &routing.Resolver{Registry: r.p.d.Registry, Snapshot: routing.NewSnapshot(source{
 		combos:       []string{"chain"},
 		comboMembers: []repository.Combo{{Name: "chain", Models: []string{"wire/short"}}},
@@ -234,7 +234,7 @@ func comboRigFor(t *testing.T, row string) *rig {
 }
 
 func comboRow(model, target string) string {
-	return `{"autoSwitchEnabled":true,"autoSwitchRules":[{"model":"` + model + `","target":"` + target + `","limit":100}]}`
+	return `{"toolLoopMode":"off","autoSwitchEnabled":true,"autoSwitchRules":[{"model":"` + model + `","target":"` + target + `","limit":100}]}`
 }
 
 func TestAComboCanBeWatchedAndTheTaskMovesAtItsLimit(t *testing.T) {
@@ -300,7 +300,7 @@ func TestARestrictedKeyAllowedTheComboAndTheTargetIsMoved(t *testing.T) {
 // A rule written with the name the client sends fires for it, even when that
 // name is an alias that resolves to a different provider and model.
 func TestARuleOnAnAliasFiresForARequestThatAsksForIt(t *testing.T) {
-	r := switchRig(t, `{"autoSwitchEnabled":true,"autoSwitchRules":[{"model":"m","target":"wire/short","limit":100}]}`)
+	r := switchRig(t, `{"toolLoopMode":"off","autoSwitchEnabled":true,"autoSwitchRules":[{"model":"m","target":"wire/short","limit":100}]}`)
 	r.conn(nodeID, "k3")
 	r.runWith(identity.Caller{ID: "key-a"}, "/v1/chat/completions", taskBody("m", 1, 100), nil)
 	if got := providerOfLast(r); got != "wire" {

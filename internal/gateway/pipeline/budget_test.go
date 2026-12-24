@@ -138,7 +138,7 @@ func TestABudgetCheckTheRequestAbandonedIsNotAServerFault(t *testing.T) {
 			defer cancel()
 			in := Input{Path: "/v1/chat/completions", Body: []byte(`{"model":"forced/fm","messages":[{"role":"user","content":"hi"}]}`),
 				Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-13"}
-			out := r.p.Handle(ctx, in, func() (stream.Client, error) { return nil, errors.New("never") })
+			out := r.p.Handle(ctx, in, func(http.Header) (stream.Client, error) { return nil, errors.New("never") })
 			if out.Status != tt.status {
 				t.Fatalf("status %d, want %d", out.Status, tt.status)
 			}

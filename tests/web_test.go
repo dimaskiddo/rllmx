@@ -1875,6 +1875,28 @@ func TestTheExpiryDialogIsWideAndNamesItsWindows(t *testing.T) {
 	}
 }
 
+// The reset-credit rows size their columns so the refills list wraps inside
+// its own cell instead of pushing the date and the count off the dialog.
+func TestTheResetCreditTableSizesItsColumns(t *testing.T) {
+	if page := readWeb(t, "static/pages/quota.html"); !strings.Contains(page, `rl-expiry-table rl-credits-table`) {
+		t.Error("the reset-credit table has no class of its own")
+	}
+	css := readWeb(t, "static/css/components.css")
+	start := strings.Index(css, ".rl-credits-table {")
+	if start < 0 {
+		t.Fatal("the reset-credit table has no rule")
+	}
+	end := strings.Index(css[start:], "}")
+	if rule := css[start : start+end]; !strings.Contains(rule, "table-layout: fixed") {
+		t.Error("the reset-credit table sizes its columns from content")
+	}
+	for _, want := range []string{".rl-credits-table th:nth-child(3)", "white-space: normal"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("the reset-credit styles lack %q", want)
+		}
+	}
+}
+
 // A quota card with one limit row beside one with three leaves a hole unless
 // the row sizes both alike; the grid must stretch, not align to the start.
 func TestTheQuotaCardsInARowShareOneHeight(t *testing.T) {
@@ -2481,15 +2503,15 @@ func TestTheComboTimeoutsAreSetInTheDialogAndShownBesideTheLimits(t *testing.T) 
 }
 
 // The tool-loop check sits with the routing switches, and a database that never
-// stored it nudges rather than doing nothing.
-func TestTheToolLoopSettingSitsUnderTheComboSwitchesAndDefaultsToNudge(t *testing.T) {
+// stored it refuses rather than doing nothing.
+func TestTheToolLoopSettingSitsUnderTheComboSwitchesAndDefaultsToBlock(t *testing.T) {
 	page := readWeb(t, "static/pages/settings.html")
 	comboAt, loopAt, strictAt := strings.Index(page, `id="combo-sticky"`), strings.Index(page, `id="tool-loop"`), strings.Index(page, `id="strict-translation"`)
 	if !(comboAt < loopAt && loopAt < strictAt) {
 		t.Error("the tool-loop setting does not follow the combo switches")
 	}
-	if js := readWeb(t, "static/js/pages/settings.js"); !strings.Contains(js, `toolLoopMode: "nudge"`) {
-		t.Error("the settings form starts the tool-loop setting at off")
+	if js := readWeb(t, "static/js/pages/settings.js"); !strings.Contains(js, `toolLoopMode: "block"`) {
+		t.Error("the settings form does not start the tool-loop setting at block")
 	}
 }
 

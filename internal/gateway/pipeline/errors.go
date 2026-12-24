@@ -48,6 +48,18 @@ type accountFail struct {
 	// timer: the walk moves on, nothing is locked and the member is held out for
 	// the grace period.
 	firstToken bool
+	// via carries the upstream's own error answer, already bounded: the raw
+	// body and the headers a Claude Code client reads to recover. A failure the
+	// router made itself leaves it nil.
+	via *upstreamAnswer
+}
+
+// upstreamAnswer is the upstream's error answer kept for a client that reads
+// the upstream's own wording.
+type upstreamAnswer struct {
+	status int
+	header http.Header
+	body   []byte
 }
 
 // classContentFilter is the row's class for an answer the upstream's filter cut.

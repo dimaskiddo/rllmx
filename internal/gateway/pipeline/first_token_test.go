@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
@@ -148,7 +149,7 @@ func TestAClientLeavingDuringTheTimerEndsTheWalk(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	in := Input{Path: "/v1/chat/completions", Body: []byte(comboAsk), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-1"}
 	out := r.p.Handle(ctx, in, open)
 	if out.Status != statusClientClosed {

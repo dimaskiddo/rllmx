@@ -1,12 +1,15 @@
 package pipeline
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
+	"github.com/dimaskiddo/rllmx/internal/platform/text"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
 
@@ -273,4 +276,83 @@ func dedupe(in []string) []string {
 // specific data.
 func accountHeader(conn repository.Connection, a *upstream.AccountHeader) string {
 	return a.Value(conn.Data)
+}
+
+// nativeScope reports a Claude Messages client on an Anthropic-format endpoint
+// that is not a provider login the router disguises as Claude Code: the
+// API-key Anthropic entry or an Anthropic-typed node. Those upstreams take the
+// client's fields and headers as sent. A disguised login keeps the translated
+// path, because its request is rebuilt for the tool's own wire and its answer
+// gets the client's tool names back; other Claude-format vendors keep it
+// because their layers reject the client's fields.
+func (c *call) nativeScope() bool {
+	if c.format != translate.FormatClaude || c.dest.format != translate.FormatClaude {
+		return false
+	}
+	if c.dest.node != nil {
+		return c.dest.node.Type == upstream.NodeTypeAnthropic
+	}
+	return c.dest.provider == "anthropic" && (c.dest.entry.OAuth == nil || !c.dest.entry.OAuth.Disguise)
+}
+
+// withAnthropicHeaders clones an auth block and adds the client's anthropic-*
+// headers, so a shared entry is never mutated.
+func withAnthropicHeaders(a *upstream.Auth, in http.Header) *upstream.Auth {
+	if a == nil {
+		return nil
+	}
+	clone := *a
+	clone.Headers = make(map[string]string, len(a.Headers)+len(in))
+	for k, v := range a.Headers {
+		clone.Headers[k] = v
+	}
+	// An Anthropic-format upstream takes the client's beta list as an open
+	// list: its capabilities arrive as new values and must not be allowlisted.
+	if beta := strings.Join(dedupe(clientFlags(in)), ","); beta != "" {
+		clone.Headers["anthropic-beta"] = beta
+	}
+	for name, vals := range anthropicHeaders(in) {
+		if len(vals) == 0 {
+			continue
+		}
+		for k := range clone.Headers {
+			if strings.EqualFold(k, name) {
+				delete(clone.Headers, k)
+			}
+		}
+		clone.Headers[name] = strings.Join(vals, ",")
+	}
+	return &clone
+}
+
+// anthropicResponseHeaders picks the upstream response headers a Claude Code
+// client reads: retry timing, retryability and the unified rate-limit window.
+func anthropicResponseHeaders(h http.Header) http.Header {
+	out := http.Header{}
+	for name, vals := range h {
+		low := strings.ToLower(name)
+		if low != "retry-after" && low != "x-should-retry" && !strings.HasPrefix(low, "anthropic-ratelimit-") {
+			continue
+		}
+		var kept []string
+		for _, v := range vals {
+			if len(v) <= maxAnthropicHeaderBytes && !text.HasASCIIControl(v) {
+				kept = append(kept, v)
+			}
+		}
+		if len(kept) > 0 {
+			out[name] = kept
+		}
+	}
+	return out
+}
+
+// answerHeaders are the upstream response headers a Claude Code client reads,
+// for a call in native scope. Any other call passes none, so a vendor's own
+// rate-limit headers never describe the router.
+func (c *call) answerHeaders(h http.Header) http.Header {
+	if !c.nativeScope() {
+		return nil
+	}
+	return anthropicResponseHeaders(h)
 }

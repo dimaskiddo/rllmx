@@ -86,7 +86,7 @@ type Output struct {
 // Opener starts the client's event stream. The pipeline calls it when the first
 // frame is ready, not before, so an upstream that fails before sending anything
 // is still answered with a plain error and the next account can be tried.
-type Opener func() (stream.Client, error)
+type Opener func(http.Header) (stream.Client, error)
 
 // Pipeline is safe for concurrent use.
 type Pipeline struct {
@@ -189,6 +189,13 @@ type call struct {
 	// compactModel is the model a Claude Code compaction request runs on, named
 	// by its header; the request is key-checked on both models.
 	compactModel string
+	// native is true when the client's Claude Messages body goes to an
+	// Anthropic-format endpoint unchanged apart from its model, so the beta
+	// pairs, cache markers and system blocks arrive as Claude Code sent them.
+	native bool
+	// shaped is true while the request is a combo member's that a fusion panel or
+	// the capacity adapter rewrote, so the client's own body no longer describes it.
+	shaped bool
 	// deferRest is set by the enclosing combo's walk while it runs a nested
 	// combo, so the nested members unable to read this turn are tried after the
 	// outer combo's capable members.

@@ -18,6 +18,8 @@ The base behavior covers per-status retry (a rule without a delay waits 2 s), he
 | Topic | Behavior |
 |---|---|
 | A claude-format transport with no `auth` block | Sends the key raw in `x-api-key` with `anthropic-version` |
+| A Claude-format login that holds its own API key | Sends that key raw in `x-api-key`; the client's own key never leaves the router |
+| An undisguised Anthropic endpoint | Forwards the client's `anthropic-*` headers (at most 16, each value 2 KiB, plain text, names sorted so the same flood keeps the same headers) and its open `anthropic-beta` list; returns `retry-after`, `x-should-retry` and `anthropic-ratelimit-*` from the upstream (D544) |
 | The URL | Chosen by the pipeline and handed over in `Request.URL` |
 | `baseUrls` fallback | Loaded, validated and tried by the default executor when the first address fails (D102, D291) |
 | Credential refresh | Lives in `internal/llm/oauth` |

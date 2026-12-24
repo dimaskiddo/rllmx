@@ -236,6 +236,6 @@ func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
 func (discardWriter) WriteHeader(int)             {}
 func (discardWriter) Flush()                      {}
 
-func discardOpener() (stream.Client, error) {
+func discardOpener(http.Header) (stream.Client, error) {
 	return stream.NewSSE(discardWriter{}, stream.Options{})
 }

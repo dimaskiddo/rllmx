@@ -20,7 +20,7 @@ func (r *rig) pinned(connID, path, body string) Output {
 func (r *rig) pinnedWith(connID, path, body string, header http.Header) Output {
 	r.t.Helper()
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	return r.p.Handle(context.Background(), Input{
 		Path: path, Body: []byte(body), Caller: identity.Probe(), RequestID: "probe-1", Connection: connID, Cache: "bypass", Header: header,
 	}, open)

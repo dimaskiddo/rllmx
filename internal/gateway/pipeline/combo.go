@@ -374,7 +374,7 @@ func (c *call) comboMember(ctx context.Context, m routing.Member, shape func(*tr
 	if shape != nil {
 		shape(req)
 	}
-	c.req = req
+	c.req, c.shaped = req, shape != nil
 	if c.planTurn != "" {
 		plan.Inject(c.req, c.planTurn)
 	}

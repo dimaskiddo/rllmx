@@ -244,7 +244,7 @@ func (p *Prober) ping(ctx context.Context, model, connID, modelID string) Result
 	out := h.Handle(pctx, pipeline.Input{
 		Path: "/v1/chat/completions", Body: body, Caller: identity.Probe(),
 		RequestID: "probe-" + fmt.Sprint(start.UnixNano()), Connection: connID, Cache: "bypass",
-	}, func() (stream.Client, error) { return nil, errors.New("a probe never streams") })
+	}, func(http.Header) (stream.Client, error) { return nil, errors.New("a probe never streams") })
 	r.LatencyMs = p.o.Now().Sub(start).Milliseconds()
 	r.Status = out.Status
 	r.OK = out.Status >= 200 && out.Status <= 299

@@ -18,7 +18,7 @@ func TestAnOpenAIPassthroughGivesTheClientItsToolNamesBack(t *testing.T) {
 	reply := "data: {\"id\":\"chatcmpl-abc12345\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"run_command\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n"
 	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Body: reply})
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	body := `{"model":"ocn/jev","stream":true,"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"terminal","parameters":{"type":"object"}}}]}`
 	out := r.p.Handle(context.Background(), Input{
 		Path: "/v1/chat/completions", Body: []byte(body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r",
@@ -71,7 +71,9 @@ func TestEveryOpenCodeLaneIsSentTheConversationKey(t *testing.T) {
 					Caller: identity.Caller{ID: "key-1"}, RequestID: "r",
 					Header: PickHeaders(http.Header{"X-Session-Id": {conversation}}),
 				}
-				if out := r.p.Handle(context.Background(), in, func() (stream.Client, error) { return stream.NewSSE(httptest.NewRecorder(), stream.Options{}) }); out.Status != http.StatusOK {
+				if out := r.p.Handle(context.Background(), in, func(http.Header) (stream.Client, error) {
+					return stream.NewSSE(httptest.NewRecorder(), stream.Options{})
+				}); out.Status != http.StatusOK {
 					t.Fatalf("%d %s", out.Status, out.Body)
 				}
 			}

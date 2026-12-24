@@ -23,7 +23,7 @@ func TestAFailurePastTheCallersDeadlineLocksNothing(t *testing.T) {
 	conn := r.conn("forced", "k1")
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	open := func() (stream.Client, error) { return nil, errors.New("no stream") }
+	open := func(http.Header) (stream.Client, error) { return nil, errors.New("no stream") }
 	in := Input{
 		Path: "/v1/chat/completions", Body: []byte(`{"model":"forced/fm","messages":[{"role":"user","content":"hi"}]}`),
 		Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-deadline",
@@ -54,7 +54,7 @@ func TestATimeoutInsideTheCallersDeadlineStillLocks(t *testing.T) {
 	r := newRig(t, tests.Reply{Hang: true})
 	conn := r.conn("wire", "k1")
 	r.p.d.BodyTimeout = 50 * time.Millisecond
-	open := func() (stream.Client, error) { return nil, errors.New("no stream") }
+	open := func(http.Header) (stream.Client, error) { return nil, errors.New("no stream") }
 	in := Input{
 		Path: "/v1/chat/completions", Body: []byte(`{"model":"wire/short","messages":[{"role":"user","content":"hi"}]}`),
 		Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-timeout",

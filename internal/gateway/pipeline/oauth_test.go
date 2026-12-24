@@ -2,12 +2,14 @@ package pipeline
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dimaskiddo/rllmx/internal/access/identity"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
@@ -94,6 +96,25 @@ func TestALoginTokenGoesAsABearerWithTheProvidersHeadersAndNoKeyHeader(t *testin
 	}
 	if call.Header.Get("anthropic-beta") == "" || call.Header.Get("anthropic-version") == "" {
 		t.Fatalf("%v", call.Header)
+	}
+}
+
+func TestAClaudeLoginWithAStoredAPIKeySendsItRawInTheAPIKeyHeader(t *testing.T) {
+	r := newRig(t, tests.Reply{ContentType: "application/json", Body: claudeMsg})
+	if _, err := r.st.Connections().Create(context.Background(), repository.ConnInput{
+		Provider: "sub", AuthType: "oauth", Email: "a@x.test",
+		Fields: map[string]string{"accessToken": `"` + oauthToken + `"`, "apiKey": `"sk-ant-api-official"`, "testStatus": `"active"`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h := PickHeaders(http.Header{"Authorization": {"Bearer router-key"}, "X-Api-Key": {"router-key"}})
+	out := r.runWith(identity.Caller{ID: "k"}, "/v1/chat/completions", subBody, h)
+	if out.Status != 200 {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	call := r.up.Calls()[0]
+	if call.Header.Get("x-api-key") != "sk-ant-api-official" || auth(call) != "" {
+		t.Fatalf("x-api-key %q, Authorization %q", call.Header.Get("x-api-key"), auth(call))
 	}
 }
 

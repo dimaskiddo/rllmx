@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -110,7 +111,7 @@ func FuzzMatchBypass(f *testing.F) {
 func (r *rig) probe(path, body, ua string) (Output, *httptest.ResponseRecorder) {
 	r.t.Helper()
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	in := Input{Path: path, Body: []byte(body), Caller: identity.Caller{ID: "key-1", Name: "ci"}, RequestID: "rid-1", UserAgent: ua}
 	before := len(r.rows.All())
 	out := r.p.Handle(context.Background(), in, open)

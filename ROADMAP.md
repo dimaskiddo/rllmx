@@ -15,7 +15,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Per-key expiry (7, 30, 60 or 90 days, or none), shared with 9Router's `expiresAt` column | built |
 | Per-key rate limits with a queue, and a per-address ceiling (in memory per instance) | built |
 | Outbound guardrails: secrets and personal data redacted, masked or refused, with custom rules and a dry run | built |
-| Stalled tool-loop detection: nudges by default, `off` or `block` | built |
+| Stalled tool-loop detection: refuses by default, `off` or `nudge` | built |
 | Health checks, a per-model circuit breaker and model probes | built |
 | Post-quantum TLS: hybrid `X25519MLKEM768` wherever a peer supports it | built |
 | Browser handshake for web-session providers, and Claude Code's own for Claude's login (live Anthropic check owed) | built |
@@ -48,6 +48,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Response cache, exact or similar, with per-route rules | built |
 | Token savers: tool-output compaction (git, package managers, builds, test runners, compilers, containers, infrastructure), prompt styles, Headroom sidecar, watermark remover | built |
 | Custom prompt presets with example pairs, and a model for Claude Code compaction requests (`x-rllmx-compact-model`) | built |
+| Claude Code gateway pass-through: a Claude client's body, `anthropic-*` headers, beta list, answer and error reach an Anthropic endpoint as sent, and `display_name` joins the model list | built |
 | Skills registry, Skills Studio and catalog sync | built |
 | Auto plan: a classifier, a planning combo and a code-combo switch | built |
 | Uptime heartbeat for a push monitor (`UPTIME_HEARTBEAT_URL`, off by default) | built |

@@ -217,6 +217,42 @@ dialog.rl-dialog .table td {
   white-space: nowrap;
 }
 
+/* Five columns share the wide dialog by share, so a long label or a list of
+   refills wraps inside its cell instead of pushing the date and count out. */
+.rl-credits-table {
+  table-layout: fixed;
+}
+
+.rl-credits-table th:nth-child(1) {
+  width: 28%;
+}
+
+.rl-credits-table th:nth-child(2) {
+  width: 9%;
+}
+
+.rl-credits-table th:nth-child(3) {
+  width: 31%;
+}
+
+.rl-credits-table th:nth-child(4) {
+  width: 20%;
+}
+
+.rl-credits-table th:nth-child(5) {
+  width: 12%;
+}
+
+.rl-credits-table td:nth-child(3),
+.rl-credits-table th:nth-child(3) {
+  white-space: normal;
+}
+
+.rl-credits-table td:first-child .badge {
+  display: inline-block;
+  margin-block-start: 0.25rem;
+}
+
 dialog.rl-dialog::backdrop {
   background: rgba(0, 0, 0, 0.5);
 }

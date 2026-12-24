@@ -200,7 +200,7 @@ func TestMaskRestoresAPlaceholderSplitByteByByteOnAStreamForEveryClient(t *testi
 		t.Run(f.name, func(t *testing.T) {
 			r := guardRig(t, guardRow("mask"), tests.Reply{ContentType: "text/event-stream", Chunks: splitStream(text)})
 			rec := httptest.NewRecorder()
-			open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+			open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 			body := strings.Replace(f.body(guardSecret), `{"model"`, `{"stream":true,"model"`, 1)
 			out := r.p.Handle(context.Background(), Input{Path: f.path, Body: []byte(body), Caller: identity.Caller{ID: "k"}, RequestID: "rid"}, open)
 			if out.Status != 200 && out.Status != 0 {
@@ -224,7 +224,7 @@ func TestMaskRestoresOnAnNDJSONOllamaStream(t *testing.T) {
 	r := guardRig(t, guardRow("mask"), tests.Reply{ContentType: "text/event-stream", Chunks: splitStream("you sent <<RLLMX_SECRET_1>> ok")})
 	r.conn("forced", "k2")
 	rec := httptest.NewRecorder()
-	open := func() (stream.Client, error) { return stream.NewNDJSON(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewNDJSON(rec, stream.Options{}) }
 	body := `{"model":"forced/fm","messages":[{"role":"user","content":"my token is ` + guardSecret + ` ok"}]}`
 	r.p.Handle(context.Background(), Input{Path: "/v1/api/chat", Body: []byte(body), Caller: identity.Caller{ID: "k"}, RequestID: "rid"}, open)
 	got := rec.Body.String()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -144,7 +145,7 @@ func TestASignatureNobodyIssuedIsStillDropped(t *testing.T) {
 }
 
 func (r *rig) otherKey(rec *httptest.ResponseRecorder, body string) Output {
-	open := func() (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
 	in := Input{Path: "/v1/chat/completions", Body: []byte(body), Caller: identity.Caller{ID: "key-2", Name: "other"}, RequestID: "rid-2"}
 	return r.p.Handle(context.Background(), in, open)
 }

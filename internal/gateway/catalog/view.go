@@ -52,6 +52,9 @@ type OpenAIModel struct {
 	// ThinkingLevels lets a client build its effort selector from the gateway
 	// instead of keeping a table per model.
 	ThinkingLevels []string `json:"thinking_levels,omitempty"`
+	// DisplayName is the model's human name, read by Claude Code's gateway model
+	// discovery when it differs from the id. OpenAI clients ignore it.
+	DisplayName string `json:"display_name,omitempty"`
 }
 
 // OpenAI renders the entry for the OpenAI list.
@@ -62,6 +65,9 @@ func (e Entry) OpenAI(created int64) OpenAIModel {
 	}
 	if e.Caps.Reasoning && len(e.Levels) > 0 {
 		m.ThinkingLevels = e.Levels
+	}
+	if e.Name != "" && e.Name != e.ID {
+		m.DisplayName = e.Name
 	}
 	return m
 }
