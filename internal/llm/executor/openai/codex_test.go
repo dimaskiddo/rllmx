@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -593,5 +594,179 @@ func TestARejectionWithNoBlobToDropEndsAs400AtOnce(t *testing.T) {
 	resp.Body.Close()
 	if resp.Status != http.StatusBadRequest || len(up.Calls()) != 1 {
 		t.Fatalf("status %d after %d calls", resp.Status, len(up.Calls()))
+	}
+}
+
+func TestAnAnswerWithNoContentTypeIsReadAsTheStreamItIs(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{Untyped: true, Body: busyBody}, tests.Reply{Untyped: true, Body: okStream})
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/r", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !executor.IsEventStream(resp.Header) || string(got) != okStream || len(up.Calls()) != 2 {
+		t.Fatalf("%v, %d calls, %q", resp.Header, len(up.Calls()), got)
+	}
+}
+
+func TestAPageUnderA200KeepsItsOwnContentType(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{ContentType: "text/html", Body: "<title>Sign in</title>"})
+	var w []time.Duration
+	resp, err := runCodex(t, codexExec(t, 0, &w), up.URL+"/r", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if executor.IsEventStream(resp.Header) {
+		t.Fatalf("a page became a stream: %v", resp.Header)
+	}
+}
+
+func TestAnUntypedAnswerIsNamedByHowItStarts(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		chunks []string
+		want   string
+	}{
+		{"stream split inside its first field", []string{"ev", "ent: x\ndata: {}\n\n"}, "text/event-stream"},
+		{"comment first", []string{": ping\n\n"}, "text/event-stream"},
+		{"byte order mark split from its stream", []string{"\xef\xbb", "\xbfevent: x\ndata: {}\n\n"}, "text/event-stream"},
+		{"json", []string{`{"output":[]}`}, "application/json"},
+		{"page", []string{"<title>Sign in</title>"}, ""},
+		{"empty", []string{""}, ""},
+	} {
+		up := tests.NewUpstream(t, tests.Reply{Untyped: true, Chunks: c.chunks, Pause: 20 * time.Millisecond})
+		var w []time.Duration
+		resp, err := runCodex(t, codexExec(t, time.Second, &w), up.URL+"/r", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.Header.Get("Content-Type") != c.want || string(got) != strings.Join(c.chunks, "") {
+			t.Errorf("%s: type %q, body %q", c.name, resp.Header.Get("Content-Type"), got)
+		}
+	}
+}
+
+func TestAnUntypedAnswerThatNeverStartsIsATimeout(t *testing.T) {
+	blanks := make([]string, 100)
+	for i := range blanks {
+		blanks[i] = "\n"
+	}
+	for name, rep := range map[string]tests.Reply{
+		"silent":         {Untyped: true, Silent: true},
+		"blank line":     {Untyped: true, Chunks: []string{"\n"}, ThenSilent: true},
+		"half a field":   {Untyped: true, Chunks: []string{"ev"}, ThenSilent: true},
+		"many blanks":    {Untyped: true, Chunks: []string{strings.Repeat("\n", 5000)}, ThenSilent: true},
+		"half an object": {Untyped: true, Chunks: []string{`{"output":[`}, ThenSilent: true},
+		"dripped blanks": {Untyped: true, Chunks: blanks, Pause: 10 * time.Millisecond},
+	} {
+		up := tests.NewUpstream(t, rep)
+		var w []time.Duration
+		start := time.Now()
+		resp, err := runCodex(t, codexExec(t, 100*time.Millisecond, &w), up.URL+"/r", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.Status != http.StatusGatewayTimeout || time.Since(start) > 700*time.Millisecond {
+			t.Errorf("%s: %d after %s", name, resp.Status, time.Since(start))
+		}
+	}
+}
+
+func TestAnUntypedAnswerThatBreaksOrIsCancelledReturnsTheError(t *testing.T) {
+	broken := tests.NewUpstream(t, tests.Reply{Untyped: true, Header: map[string]string{"Content-Length": "50"}, Body: "ev", Abort: true})
+	var w []time.Duration
+	if _, err := runCodex(t, codexExec(t, time.Second, &w), broken.URL+"/r", nil); err == nil {
+		t.Error("a broken connection was no error")
+	}
+	quiet := tests.NewUpstream(t, tests.Reply{Untyped: true, Silent: true})
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	req := executor.Request{URL: quiet.URL + "/r", Key: llm.Secret, Auth: llm.Bearer(), Body: []byte(`{"model":"m","input":[]}`), Stream: true}
+	if _, err := codexExec(t, 5*time.Second, &w).Execute(ctx, req); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAnUntypedJSONErrorIsNeverAnAnswer(t *testing.T) {
+	for _, c := range []struct {
+		body   string
+		status int
+	}{
+		{`{"error":{"code":"server_is_overloaded","message":"slow"}}`, 503},
+		{`{"error":{"message":"Selected model is at capacity."}}`, 503},
+		{`{"error":{"code":"invalid_encrypted_content"}}`, 400},
+		{`{"detail":"Unauthorized"}`, 200},
+		{`{"output":[`, 200},
+		{`{"status":"failed","error":null,"output":[]}`, 200},
+	} {
+		up := tests.NewUpstream(t, tests.Reply{Untyped: true, Body: c.body})
+		var w []time.Duration
+		resp, err := runCodex(t, codexExec(t, time.Second, &w), up.URL+"/r", func(r *executor.Request) { r.MoreAccounts = true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.Status != c.status || c.status == 200 && resp.Header.Get("Content-Type") != "" {
+			t.Errorf("%s: %d %q", c.body, resp.Status, resp.Header.Get("Content-Type"))
+		}
+	}
+}
+
+func TestAnUntypedBodyLeftOpenIsJudgedByWhatArrived(t *testing.T) {
+	for _, c := range []struct {
+		body, kind string
+		status     int
+	}{
+		{`{"error":{"code":"server_is_overloaded"}}`, "application/json", 503},
+		{`{"output":[]}`, "application/json", 200},
+		{"<title>Sign in</title>", "", 200},
+	} {
+		up := tests.NewUpstream(t, tests.Reply{Untyped: true, Chunks: []string{c.body}, ThenSilent: true})
+		var w []time.Duration
+		start := time.Now()
+		resp, err := runCodex(t, codexExec(t, 100*time.Millisecond, &w), up.URL+"/r", func(r *executor.Request) { r.MoreAccounts = true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.Status != c.status || resp.Header.Get("Content-Type") != c.kind || time.Since(start) > 2*time.Second {
+			t.Errorf("%s: %d %q after %s", c.body, resp.Status, resp.Header.Get("Content-Type"), time.Since(start))
+		}
+	}
+}
+
+func TestAnUntypedAnswerTooLargeIsRefusedWithoutAnError(t *testing.T) {
+	resp := executor.Response{Status: 200, Header: http.Header{}, Body: io.NopCloser(io.MultiReader(
+		strings.NewReader(`{"output":["`), io.LimitReader(endless{}, maxUntyped)))}
+	resp, verdict, err := nameType(context.Background(), resp, time.Second, time.Second)
+	if err != nil || verdict != peekClean || resp.Status != 200 || resp.Header.Get("Content-Type") != "" {
+		t.Fatalf("%d %v %v %v", resp.Status, resp.Header, verdict, err)
+	}
+}
+
+// endless yields the letter a.
+type endless struct{}
+
+func (endless) Read(b []byte) (int, error) {
+	for i := range b {
+		b[i] = 'a'
+	}
+	return len(b), nil
+}
+
+func TestASlowFirstEventIsBoundedByTheFirstEventWait(t *testing.T) {
+	c := &Codex{PeekIdle: 30 * time.Second, JSONIdle: 20 * time.Second, FirstEvent: 200 * time.Second}
+	if got := c.startWait(false); got != 200*time.Second {
+		t.Errorf("stream: %s", got)
+	}
+	if got := c.startWait(true); got != 20*time.Second {
+		t.Errorf("json: %s", got)
 	}
 }

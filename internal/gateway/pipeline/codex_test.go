@@ -283,3 +283,37 @@ func TestALockedAccountBesideAServingOneIsOnlyHintedAbout(t *testing.T) {
 		t.Fatalf("asked %d, hinted %v", rec.asked, rec.hinted)
 	}
 }
+
+func TestACodexStreamWithNoContentTypeIsAnswered(t *testing.T) {
+	for _, streamed := range []string{"false", "true"} {
+		r := newRig(t, tests.Reply{Untyped: true, Body: respStream})
+		r.conn("cdx", "k1")
+		out, rec := r.do("/v1/chat/completions", `{"model":"cdx/cm","stream":`+streamed+`,"messages":[{"role":"user","content":"hi"}]}`)
+		if out.Status != 200 || !strings.Contains(string(out.Body)+rec.Body.String(), "hello") {
+			t.Errorf("stream %s: %d %s", streamed, out.Status, out.Body)
+		}
+	}
+}
+
+func TestAnUntypedCodexAnswerThatIsNoStreamIsNeverAnEmptySuccess(t *testing.T) {
+	for _, body := range []string{"", "<html><title>Sign in</title></html>", `{"detail":"Unauthorized"}`} {
+		for _, path := range []string{"/v1/chat/completions", "/v1/responses/compact"} {
+			r := newRig(t, tests.Reply{Untyped: true, Body: body})
+			r.conn("cdx", "k1")
+			out, _ := r.do(path, `{"model":"cdx/cm","messages":[{"role":"user","content":"hi"}],"input":"hi"}`)
+			if out.Status != 502 {
+				t.Errorf("%s %q: %d %s", path, body, out.Status, out.Body)
+			}
+		}
+	}
+}
+
+func TestAnUntypedCompactionAnswerReachesTheClientAsItCame(t *testing.T) {
+	const compacted = `{"id":"r1","output":[{"type":"compaction","encrypted_content":"gAAAAx"}],"usage":{"input_tokens":4,"output_tokens":2}}`
+	r := newRig(t, tests.Reply{Untyped: true, Body: compacted})
+	r.conn("cdx", "k1")
+	out, _ := r.do("/v1/responses/compact", `{"model":"cdx/cm","input":"hi"}`)
+	if out.Status != 200 || string(out.Body) != compacted {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+}

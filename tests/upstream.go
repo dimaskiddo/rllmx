@@ -23,6 +23,8 @@ type Reply struct {
 	Status      int
 	ContentType string
 	Body        string
+	// Untyped sends no Content-Type at all, where net/http would guess one.
+	Untyped bool
 	// Chunks, when set, are written as separate flushed pieces with Pause
 	// between them, instead of Body.
 	Chunks []string
@@ -121,6 +123,9 @@ func (u *Upstream) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if rep.ContentType != "" {
 		w.Header().Set("Content-Type", rep.ContentType)
+	}
+	if rep.Untyped {
+		w.Header()["Content-Type"] = nil
 	}
 	for k, v := range rep.Header {
 		w.Header().Set(k, v)

@@ -42,6 +42,8 @@ type Codex struct {
 	// JSONIdle is the shorter bound for a call whose client reads one JSON
 	// answer. Zero leaves PeekIdle.
 	JSONIdle time.Duration
+	// FirstEvent is how long a stream may take to begin.
+	FirstEvent time.Duration
 }
 
 // peekIdle is how long the start of an answer may stay quiet: the shorter of
@@ -51,6 +53,17 @@ func (c *Codex) peekIdle(buffered bool) time.Duration {
 		return c.JSONIdle
 	}
 	return c.PeekIdle
+}
+
+// startWait is how long an answer that names no type may take to begin: a
+// streaming client gets the longer of the two stream bounds, so a slow first
+// event is not cut by the shorter silence bound. Zero is no bound.
+func (c *Codex) startWait(buffered bool) time.Duration {
+	idle := c.peekIdle(buffered)
+	if buffered || idle <= 0 {
+		return idle
+	}
+	return max(idle, c.FirstEvent)
 }
 
 // Execute sends one call.
@@ -85,13 +98,21 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 			}
 			return executor.ReplyWith(resp, resp.Status, raw, "application/json"), nil
 		}
-		if resp.Status < 200 || resp.Status > 299 || !executor.IsEventStream(resp.Header) {
-			return resp, err
+		verdict, rest := peekClean, resp.Body
+		if resp.Status >= 200 && resp.Status <= 299 && resp.Header.Get("Content-Type") == "" {
+			if resp, verdict, err = nameType(ctx, resp, c.startWait(req.Buffered), c.peekIdle(req.Buffered)); err != nil {
+				return executor.Response{}, err
+			}
 		}
-		// The handshake is held for any number of accounts: releasing it would
-		// commit a 200, and an overload that follows would reach the client as an
-		// empty answer instead of a refusal the router can retry or fail over.
-		verdict, rest := peekStreamMode(ctx, resp.Body, c.peekIdle(req.Buffered))
+		if verdict == peekClean {
+			if resp.Status < 200 || resp.Status > 299 || !executor.IsEventStream(resp.Header) {
+				return resp, nil
+			}
+			// The handshake is held for any number of accounts: releasing it would
+			// commit a 200, and an overload that follows would reach the client as an
+			// empty answer instead of a refusal the router can retry or fail over.
+			verdict, rest = peekStreamMode(ctx, resp.Body, c.peekIdle(req.Buffered))
+		}
 		switch verdict {
 		case peekClean:
 			resp.Body = rest
@@ -99,7 +120,7 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 		case peekFull:
 			return failureResponse(capacityMessage), nil
 		case peekRejected:
-			// peekStreamMode closed the body and returned none.
+			// The look that refused it closed the body and returned none.
 			if !req.Compact && !recovered && ctx.Err() == nil && hasEncryptedReasoning(req.Body) {
 				recovered = true
 				req.Body = withoutEncryptedReasoning(req.Body)
