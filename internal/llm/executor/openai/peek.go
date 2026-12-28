@@ -3,11 +3,17 @@ package openai
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
+	"github.com/dimaskiddo/rllmx/internal/platform/file"
 )
 
 // Strings that mark an error event inside a stream. A retry one means the
@@ -202,4 +208,154 @@ func firstIndex(b []byte, patterns [][]byte) int {
 		}
 	}
 	return best
+}
+
+// streamFields start the first line of an event stream; a bare colon is a comment.
+var streamFields = patterns("event:", "data:", "id:", "retry:", ":")
+
+// byteOrderMark may lead a body, and the stream reader skips it.
+var byteOrderMark = []byte("\ufeff")
+
+const (
+	maxBlankStart = 4 << 10
+	maxUntyped    = 64 << 20
+	quietMessage  = "The upstream did not start answering in time"
+)
+
+// startType reads the type off the first bytes of a body. decided is false while
+// they could still become a stream; a page is decided with no type.
+func startType(seen []byte) (kind string, decided bool) {
+	if len(seen) < len(byteOrderMark) && bytes.HasPrefix(byteOrderMark, seen) {
+		return "", false
+	}
+	start := bytes.TrimLeft(bytes.TrimPrefix(seen, byteOrderMark), " \t\r\n")
+	if len(start) == 0 {
+		return "", len(seen) >= maxBlankStart
+	}
+	if start[0] == '{' || start[0] == '[' {
+		return "application/json", true
+	}
+	for _, f := range streamFields {
+		if bytes.HasPrefix(start, f) {
+			return "text/event-stream", true
+		}
+		if bytes.HasPrefix(f, start) {
+			return "", false
+		}
+	}
+	return "", true
+}
+
+// nameType fills in the type the backend often leaves off a 2xx, from how the
+// body starts. A page or an empty body stays unnamed, so it is refused and never
+// read as a stream with nothing in it. No type is guessed from silence: past
+// wait the answer is a 504. idle bounds each later silence of a body that is no
+// stream. A verdict other than clean means the body is closed.
+func nameType(ctx context.Context, resp executor.Response, wait, idle time.Duration) (executor.Response, peekVerdict, error) {
+	look := ctx
+	if wait > 0 {
+		var cancel context.CancelFunc
+		look, cancel = context.WithTimeout(ctx, wait)
+		defer cancel()
+	}
+	kind, decided := "", false
+	_, rest, seen := executor.PeekUntil(look, resp.Body, 0, func(seen []byte) (int, bool, bool) {
+		kind, decided = startType(seen)
+		return 0, false, decided
+	})
+	resp.Body = rest
+	switch {
+	case !decided && look.Err() != nil:
+		_ = rest.Close()
+		if err := ctx.Err(); err != nil {
+			return resp, peekClean, err
+		}
+		return quietResponse(), peekClean, nil
+	case !decided:
+		// The body ended here: its error, if any, follows the bytes already read.
+		_, err := io.Copy(io.Discard, rest)
+		_ = rest.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(seen))
+		return resp, peekClean, err
+	case kind == "application/json":
+		return nameJSON(ctx, resp, idle)
+	case kind != "":
+		resp.Header = executor.StreamHeader(resp.Header)
+		return resp, peekClean, nil
+	}
+	page := &idleReader{body: rest, idle: idle}
+	raw := file.ReadUpTo(page, executor.MaxErrorBody)
+	_ = rest.Close()
+	if err := ctx.Err(); err != nil {
+		return resp, peekClean, err
+	}
+	if page.quiet.Load() && len(bytes.TrimSpace(raw)) == 0 {
+		return quietResponse(), peekClean, nil
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(raw))
+	return resp, peekClean, nil
+}
+
+// idleReader closes its body when one read stays silent past idle, which ends
+// that read. Zero is no bound.
+type idleReader struct {
+	body  io.ReadCloser
+	idle  time.Duration
+	quiet atomic.Bool
+}
+
+func (r *idleReader) Read(b []byte) (int, error) {
+	if r.idle > 0 {
+		t := time.AfterFunc(r.idle, func() {
+			r.quiet.Store(true)
+			_ = r.body.Close()
+		})
+		defer t.Stop()
+	}
+	return r.body.Read(b)
+}
+
+// nameJSON names a whole Responses object JSON. Anything else, such as an error
+// object under the 200, stays unnamed or gets the verdict its text carries.
+func nameJSON(ctx context.Context, resp executor.Response, idle time.Duration) (executor.Response, peekVerdict, error) {
+	body := &idleReader{body: resp.Body, idle: idle}
+	raw, err := file.ReadCapped(body, maxUntyped)
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(raw))
+	valid := gjson.ValidBytes(raw)
+	switch {
+	case ctx.Err() != nil:
+		return resp, peekClean, ctx.Err()
+	case errors.Is(err, file.ErrTooLarge):
+		// Refused for its size, which is not the account's fault.
+		return resp, peekClean, nil
+	case body.quiet.Load() && !valid:
+		return quietResponse(), peekClean, nil
+	case err != nil && !valid:
+		return resp, peekClean, err
+	}
+	if valid && answersJSON(raw) {
+		resp.Header = resp.Header.Clone()
+		resp.Header.Set("Content-Type", "application/json")
+		return resp, peekClean, nil
+	}
+	var scan peekScan
+	verdict, _ := scan.add(raw)
+	return resp, verdict, nil
+}
+
+// answersJSON reports a Responses object that holds an answer, not a failure.
+func answersJSON(raw []byte) bool {
+	switch gjson.GetBytes(raw, "status").String() {
+	case "failed", "cancelled":
+		return false
+	}
+	return gjson.GetBytes(raw, "error").Type == gjson.Null && gjson.GetBytes(raw, "output").IsArray()
+}
+
+// quietResponse is the 504 for an answer whose headers came and whose body did not.
+func quietResponse() executor.Response {
+	resp := failureResponse(quietMessage)
+	resp.Status = http.StatusGatewayTimeout
+	return resp
 }

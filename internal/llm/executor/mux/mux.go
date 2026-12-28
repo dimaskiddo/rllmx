@@ -82,7 +82,7 @@ func New(d *executor.Default, o Options) *Mux {
 	return &Mux{byName: map[string]executor.Executor{
 		upstream.ExecutorDefault: d,
 		upstream.ExecutorAzure:   &openai.Azure{Default: d},
-		upstream.ExecutorCodex:   &openai.Codex{Default: d, PeekIdle: o.PeekIdle, JSONIdle: o.JSONIdle},
+		upstream.ExecutorCodex:   &openai.Codex{Default: d, PeekIdle: o.PeekIdle, JSONIdle: o.JSONIdle, FirstEvent: o.FirstEvent},
 		upstream.ExecutorGrokCLI: &openai.Grok{Default: d},
 		upstream.ExecutorChatGPT: &openai.ChatGPT{Default: d},
 		upstream.ExecutorGitHub:  &openai.GitHub{Default: d},
