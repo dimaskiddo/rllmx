@@ -126,3 +126,17 @@ func StrList(r gjson.Result) []string {
 func ValidObject(body []byte) bool {
 	return gjson.ValidBytes(body) && gjson.ParseBytes(body).IsObject()
 }
+
+// ResponsesAnswer reports a Responses object that holds an answer: an output
+// list, no error and no failed or cancelled status. An error object under a 200
+// is none, and reading it as one gives the client an empty success.
+func ResponsesAnswer(body []byte) bool {
+	if !ValidObject(body) {
+		return false
+	}
+	switch gjson.GetBytes(body, "status").String() {
+	case "failed", "cancelled":
+		return false
+	}
+	return gjson.GetBytes(body, "error").Type == gjson.Null && gjson.GetBytes(body, "output").IsArray()
+}

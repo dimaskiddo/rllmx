@@ -273,6 +273,11 @@
       "kind": "image"
     },
     {
+      "id": "gemini-nano-banana-3",
+      "name": "Nano Banana 3",
+      "imageGen": true
+    },
+    {
       "id": "gemini-helium-low",
       "name": "Gemini Helium (Low)",
       "upstreamId": "gemini-helium-low(low)"

@@ -100,7 +100,7 @@ func (c *Codex) Execute(ctx context.Context, req executor.Request) (executor.Res
 		}
 		verdict, rest := peekClean, resp.Body
 		if resp.Status >= 200 && resp.Status <= 299 && resp.Header.Get("Content-Type") == "" {
-			if resp, verdict, err = nameType(ctx, resp, c.startWait(req.Buffered), c.peekIdle(req.Buffered)); err != nil {
+			if resp, verdict, err = nameType(ctx, resp, c.startWait(req.Buffered), c.peekIdle(req.Buffered), executor.MaxAnswer); err != nil {
 				return executor.Response{}, err
 			}
 		}

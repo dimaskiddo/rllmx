@@ -61,7 +61,7 @@ Status: **built** (implemented and tested), **partial** (some behavior missing),
 | Provider checks, custom endpoints and models, aliases, header overrides | built |
 | Live model catalog per account and a models.dev catalog sync | built |
 | Quota readers with reset credits and auto-ping | built |
-| Provider and model catalog in sync with 9router 0.6.5 | built |
+| Provider and model catalog in sync with 9router 0.6.13 | built |
 | ChatGPT plan and OpenDesign Go sign-ins, and Cursor session renewal (not tried against a live account) | built |
 | Scheduled model-list sync per provider, merged with the built-in models | built |
 | Google AI Ultra plan, OpenCode console sign-in and MiniMax live model lists (not tried against a live account) | built |

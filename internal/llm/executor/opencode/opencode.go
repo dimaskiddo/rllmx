@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 // The free lane's fixed identity. It is what the gateway's free tier expects of
 // a client, not this program's own name.
 const (
-	openCodeFreeAgent   = "opencode/latest/2.0.26/cli"
+	openCodeFreeAgent   = "opencode/latest/2.7.0/cli"
 	openCodePublicKey   = "Bearer public"
 	openCodeClient      = "cli"
 	openCodeProject     = "global"
@@ -68,7 +69,7 @@ const (
 func (o *OpenCodeFree) Execute(ctx context.Context, req executor.Request) (executor.Response, error) {
 	lane := o.lane()
 	req.URL = openCodeURL(lane, openCodeEntryBase(req), req.Model)
-	req.Body = openCodeFreeBody(req.Body, openCodeIsResponses(req.Model))
+	req.Body = openCodeFreeBody(req.Body, openCodeIsResponses(req.Model), openCodeIsMessages(req.Model))
 	// The free lane's 1.3 model is only accepted with a tool choice present.
 	if strings.Contains(req.Model, "muse-spark-1.3") {
 		req.Body = executor.SetValue(req.Body, "tool_choice", "auto")
@@ -85,10 +86,9 @@ func (o *OpenCodeFree) Execute(ctx context.Context, req executor.Request) (execu
 		copied.Client = o.Client
 		d = &copied
 	}
-	// The lane authenticates nobody: its identity is the client's shape, and the
-	// fixed word is what an unauthenticated client sends.
-	req.Auth = &upstream.Auth{Headers: map[string]string{
-		"Authorization":         openCodePublicKey,
+	// The lane's identity is the client's shape; a key is sent when the account
+	// has one, and the public word a client without one sends otherwise.
+	headers := map[string]string{
 		"User-Agent":            lane.ua,
 		"x-opencode-client":     lane.client,
 		openCodeSessionHead:     session,
@@ -97,10 +97,15 @@ func (o *OpenCodeFree) Execute(ctx context.Context, req executor.Request) (execu
 		"x-session-id":          session,
 		"x-opencode-project":    lane.project,
 		"Accept":                openCodeAccept(req.Stream),
-	}}
-	if strings.HasSuffix(req.URL, "/messages") {
-		req.Auth.Headers["anthropic-version"] = openCodeMessagesVer
 	}
+	if strings.HasSuffix(req.URL, "/messages") {
+		headers["x-api-key"] = openCodeCredential(req.Key)
+		headers["anthropic-version"] = openCodeMessagesVer
+	} else {
+		headers["Authorization"] = "Bearer " + openCodeCredential(req.Key)
+	}
+	auth := upstream.Auth{Headers: headers}
+	req.Auth = &auth
 	return o.send(ctx, d, req, seed)
 }
 
@@ -118,7 +123,6 @@ func (o *OpenCodeFree) send(ctx context.Context, d executor.Executor, req execut
 			body, overloaded := peekBody(resp.Body, openCodeBodyPeek)
 			resp.Body = body
 			if !overloaded {
-				o.sessions.forget(seed, req.Auth.Headers["x-session-id"])
 				return resp, nil
 			}
 			if try >= openCodeOverloadTries {
@@ -217,6 +221,15 @@ func openCodeEntryBase(req executor.Request) string {
 	return req.URL
 }
 
+// openCodeCredential is the key a lane sends: its own key when it has one, or
+// the public word a free client sends.
+func openCodeCredential(key string) string {
+	if key != "" {
+		return key
+	}
+	return "public"
+}
+
 // openCodeURL picks the lane's address for the model: one the lane names wins,
 // else the provider's own base gains the lane's path. The data names the chat
 // address, so the base is cut back to the host first.
@@ -226,18 +239,18 @@ func openCodeURL(l openCodeLane, entryBase, model string) string {
 		if l.responses != "" {
 			return l.responses
 		}
-		return openCodeRoot(entryBase) + "/inference/v1/responses"
+		return openCodeRoot(entryBase) + "/inference/openai/v1/responses"
 	}
 	if openCodeIsMessages(base) {
 		if l.messages != "" {
 			return l.messages
 		}
-		return openCodeRoot(entryBase) + "/inference/v1/messages"
+		return openCodeRoot(entryBase) + "/inference/anthropic/v1/messages"
 	}
 	if l.chat != "" {
 		return l.chat
 	}
-	return openCodeRoot(entryBase) + "/inference/v1/chat/completions"
+	return openCodeRoot(entryBase) + "/inference/openai/v1/chat/completions"
 }
 
 // openCodeRoot cuts a known endpoint off an address, leaving the host the lane's
@@ -245,6 +258,8 @@ func openCodeURL(l openCodeLane, entryBase, model string) string {
 func openCodeRoot(base string) string {
 	base = strings.TrimSpace(base)
 	for _, suffix := range []string{
+		"/inference/openai/v1/chat/completions", "/inference/openai/v1/responses",
+		"/inference/anthropic/v1/messages",
 		"/inference/v1/chat/completions", "/inference/v1/responses", "/inference/v1/messages",
 		"/v1/chat/completions", "/chat/completions",
 	} {
@@ -264,22 +279,55 @@ func openCodeBaseModel(model string) string {
 	return strings.TrimSpace(model)
 }
 
-// openCodeIsResponses and openCodeIsMessages name the models each lane serves.
-func openCodeIsResponses(model string) bool {
-	return strings.Contains(model, "muse-spark-1.2") || strings.Contains(model, "muse-spark-1.3")
+var openCodeResponsesModels = map[string]bool{
+	"crouton-alpha-free":              true,
+	"muse-ember-1.1-free":             true,
+	"muse-spark-1.2-contributor-free": true,
+	"muse-spark-1.3-contributor-free": true,
+	"tinsel-alpha-free":               true,
 }
 
-func openCodeIsMessages(model string) bool { return openCodeBaseModel(model) == "union-alpha" }
+var openCodeMessagesModels = map[string]bool{
+	"union-alpha":       true,
+	"minimax-m2.1-free": true,
+	"minimax-m2.5-free": true,
+	"minimax-m3-free":   true,
+	"qwen3.6-plus-free": true,
+	"qwen4-max-free":    true,
+}
+
+var openCodeMuseEmber = regexp.MustCompile(`(?i)^muse[-_]?ember(?:$|[-_:.\s])`)
+
+// openCodeIsResponses and openCodeIsMessages name the models each lane serves.
+func openCodeIsResponses(model string) bool {
+	base := openCodeBaseModel(model)
+	id := base
+	if i := strings.LastIndexByte(base, '/'); i >= 0 {
+		id = base[i+1:]
+	}
+	return openCodeResponsesModels[base] || openCodeResponsesModels[id] || openCodeMuseEmber.MatchString(id)
+}
+
+func openCodeIsMessages(model string) bool {
+	base := openCodeBaseModel(model)
+	if i := strings.LastIndexByte(base, '/'); i >= 0 {
+		base = base[i+1:]
+	}
+	return openCodeMessagesModels[base]
+}
 
 // openCodeFreeBody fits the body to the lane: the forced stream, the Responses
 // rewrite when the lane is one, the free tier's fingerprint tools and the
 // environment marker.
-func openCodeFreeBody(body []byte, responses bool) []byte {
+func openCodeFreeBody(body []byte, responses, claude bool) []byte {
 	body = executor.SetValue(body, "stream", true)
 	if responses {
 		body = openCodeResponsesBody(body, nil)
 		body = openCodeFingerprint(body, true)
 		return body
+	}
+	if claude {
+		return openCodeFingerprintFor(body, false, true)
 	}
 	body = openCodeDropAutoEffort(body)
 	return openCodeFingerprint(body, false)

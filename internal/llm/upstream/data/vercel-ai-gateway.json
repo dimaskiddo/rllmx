@@ -8,6 +8,9 @@
   },
   "transport": {
     "baseUrl": "https://ai-gateway.vercel.sh/v1/chat/completions",
+    "quirks": {
+      "reasoningAliasFields": true
+    },
     "retry": {
       "429": {
         "attempts": 1,

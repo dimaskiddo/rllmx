@@ -64,7 +64,19 @@ func (o *OpenCodeKeyed) Execute(ctx context.Context, req executor.Request) (exec
 		headers["User-Agent"] = ua
 	}
 	auth := &upstream.Auth{Scheme: upstream.SchemeBearer, Header: "Authorization", Headers: headers}
-	if o.Zen && openCodeFreeModel(model) {
+	if strings.HasSuffix(req.URL, "/messages") {
+		auth.Scheme = ""
+		delete(auth.Headers, "Authorization")
+		if o.Zen && openCodeFreeModel(model) {
+			auth.Headers["x-api-key"] = "public"
+		} else {
+			auth.Headers["x-api-key"] = openCodeCredential(req.Key)
+		}
+		auth.Headers["anthropic-version"] = openCodeMessagesVer
+		if o.Zen && openCodeFreeModel(model) {
+			auth.Headers["x-opencode-request"] = opencodeRequestID(o.now().UnixMilli())
+		}
+	} else if o.Zen && openCodeFreeModel(model) {
 		// A free id is gated behind the free identity even on a keyed account: a
 		// real key is refused where this pair succeeds.
 		auth.Scheme = ""
@@ -74,7 +86,7 @@ func (o *OpenCodeKeyed) Execute(ctx context.Context, req executor.Request) (exec
 	req.Auth = auth
 	resp, err := o.Default.Execute(ctx, req)
 	// A refused id is not sent again: the next turn asks for a fresh one.
-	if o.Zen && err == nil && (resp.Status == http.StatusForbidden || resp.Status == http.StatusTooManyRequests) {
+	if o.Zen && err == nil && resp.Status == http.StatusForbidden {
 		o.sessions.forget(memo, session)
 	}
 	return resp, err

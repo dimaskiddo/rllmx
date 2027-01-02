@@ -34,54 +34,12 @@ type Flow struct {
 	Provider string
 	ClientID string
 	// ClientSecret is the secret of the client: from configuration for a provider
-	// whose client has one (Google), or the one of an application that came with
-	// the account. Empty means the exchange and the renewal send none.
+	// whose client has one (Google). Empty means the exchange and renewal send none.
 	ClientSecret string
-	// AppBase is the server address of that application, or "".
-	AppBase string
 	// UserAgent is the value a call carries when nothing else named it, as the
 	// provider's data file declares it; UserAgentNone means no such header.
 	UserAgent string
 	upstream.OAuth
-}
-
-// App is an OAuth application that comes with a login request: the server it
-// lives on, its id and, when it has one, its secret. It is held in memory for
-// the length of the login and sealed with the account.
-type App struct {
-	BaseURL      string
-	ClientID     string
-	ClientSecret string
-}
-
-const maxAppField = 256
-
-// Valid reports an application fit to log in with: a bare https origin and an
-// id and secret that are short and free of spaces and control characters.
-func (a App) Valid() bool {
-	return upstream.BareOrigin(a.BaseURL) && appText(a.ClientID, true) && appText(a.ClientSecret, false)
-}
-
-func appText(s string, required bool) bool {
-	if s == "" {
-		return !required
-	}
-	return len(s) <= maxAppField && !strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r == 0x7f })
-}
-
-// WithApp returns the flow for an application that came with the account: its
-// own id and secret, and every provider address moved onto its server. Only a
-// login whose data asks for it takes one.
-func (f Flow) WithApp(a App) (Flow, error) {
-	if !f.AppFromAccount || !a.Valid() {
-		return Flow{}, ErrUnsupported
-	}
-	f.ClientID, f.ClientSecret, f.AppBase = a.ClientID, a.ClientSecret, a.BaseURL
-	f.AuthorizeURL = rebase(f.AuthorizeURL, a.BaseURL)
-	f.TokenURL = rebase(f.TokenURL, a.BaseURL)
-	f.Refresh.URL = rebase(f.Refresh.URL, a.BaseURL)
-	f.Endpoints = rebaseAll(f.Endpoints, a.BaseURL)
-	return f, nil
 }
 
 // rebaseAll moves every endpoint address onto another server.
@@ -126,7 +84,7 @@ func NewFlow(e upstream.Entry, clientID string) (Flow, error) {
 	if e.OAuth == nil {
 		return Flow{}, ErrUnsupported
 	}
-	if clientID == "" && !e.OAuth.NoClient && !e.OAuth.AppFromAccount && e.OAuth.Flow != upstream.FlowImport {
+	if clientID == "" && !e.OAuth.NoClient && e.OAuth.Flow != upstream.FlowImport {
 		return Flow{}, ErrDisabled
 	}
 	return Flow{Provider: e.ID, ClientID: clientID, UserAgent: e.UserAgent, OAuth: *e.OAuth}, nil

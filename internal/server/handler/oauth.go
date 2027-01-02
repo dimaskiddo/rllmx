@@ -58,30 +58,7 @@ func (h *OAuth) routerPort(r *http.Request, local bool) int {
 // Authorize answers GET /api/oauth/{provider}/authorize for a provider that
 // uses the application of the deployment.
 func (h *OAuth) Authorize(c *gin.Context) {
-	h.start(c, nil)
-}
-
-type authorizeBody struct {
-	BaseURL      string `json:"baseUrl"`
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-}
-
-// AuthorizeApp answers POST /api/oauth/{provider}/authorize for a provider
-// whose OAuth application comes with the request. The secret travels in the
-// body, never the address, and nothing returns it.
-func (h *OAuth) AuthorizeApp(c *gin.Context) {
-	var b authorizeBody
-	if err := bindJSON(c, &b); err != nil {
-		flat(c, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-	app := oauth.App{BaseURL: strings.TrimSpace(b.BaseURL), ClientID: strings.TrimSpace(b.ClientID), ClientSecret: strings.TrimSpace(b.ClientSecret)}
-	if !app.Valid() {
-		flat(c, http.StatusBadRequest, "The server address must be a bare https address and the application id a short word")
-		return
-	}
-	h.start(c, &app)
+	h.start(c)
 }
 
 type patBody struct {
@@ -282,7 +259,7 @@ func (h *OAuth) Import(c *gin.Context) {
 	flat(c, http.StatusInternalServerError, "The token could not be saved")
 }
 
-func (h *OAuth) start(c *gin.Context, app *oauth.App) {
+func (h *OAuth) start(c *gin.Context) {
 	r := c.Request
 	bind := h.bind(r)
 	if bind == "" {
@@ -297,7 +274,7 @@ func (h *OAuth) start(c *gin.Context, app *oauth.App) {
 	}
 	started, err := h.Service.Start(oauth.StartRequest{
 		Provider: c.Param("provider"), Bind: bind, Local: local,
-		RouterPort: h.routerPort(r, local), PublicBase: base, App: app,
+		RouterPort: h.routerPort(r, local), PublicBase: base,
 		Variant: strings.TrimSpace(c.Query("variant")), Reconnect: reconnect,
 	})
 	switch {
@@ -309,9 +286,6 @@ func (h *OAuth) start(c *gin.Context, app *oauth.App) {
 		return
 	case errors.Is(err, oauth.ErrDisabled):
 		flat(c, http.StatusBadRequest, "This login is switched off: its client id is not configured")
-		return
-	case errors.Is(err, oauth.ErrApp):
-		flat(c, http.StatusBadRequest, "This provider's login does not take that request: it needs its own application, or none")
 		return
 	case errors.Is(err, oauth.ErrPublicBase):
 		flat(c, http.StatusBadRequest, "Set APP_URL to the address of this gateway to use this login")

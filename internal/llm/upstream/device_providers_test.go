@@ -45,7 +45,7 @@ func TestTheDeviceLoginsOf110dDeclareWhatTheyNeed(t *testing.T) {
 
 func TestTheNewProvidersListTheirModelsAndFormats(t *testing.T) {
 	reg, _ := Default()
-	want := map[string]int{"kimi": 12, "muse": 8, "nous": 8, "kilocode": 8}
+	want := map[string]int{"kimi": 13, "muse": 8, "nous": 8, "kilocode": 8}
 	for id, n := range want {
 		e, ok := reg.ByID(id)
 		if !ok || len(e.Models) != n {
@@ -272,7 +272,7 @@ func TestTheGoogleFilesDeclareWhatTheyNeed(t *testing.T) {
 		login            bool
 	}{
 		"gemini-cli":     {ExecutorGeminiCLI, FormatCloudCode, 7, true},
-		"antigravity":    {ExecutorAntigravity, FormatCloudCode, 50, true},
+		"antigravity":    {ExecutorAntigravity, FormatCloudCode, 51, true},
 		"vertex":         {ExecutorVertex, FormatVertex, 9, false},
 		"vertex-partner": {ExecutorVertexPartner, FormatOpenAI, 4, false},
 	} {
@@ -335,7 +335,7 @@ func TestTheLoginsThatCannotRenewInPlaceAreMarked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"kiro", "cursor", "zed", "gitlab", "codex", "xai"} {
+	for _, id := range []string{"kiro", "cursor", "zed", "codex", "xai"} {
 		e, ok := reg.ByID(id)
 		if !ok || e.OAuth == nil || !e.OAuth.NoReconnect {
 			t.Errorf("%s: not marked noReconnect", id)

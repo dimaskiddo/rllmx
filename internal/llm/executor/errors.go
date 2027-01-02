@@ -21,6 +21,9 @@ import (
 // MaxErrorBody bounds how much of an error body is read.
 const MaxErrorBody = 64 << 10
 
+// MaxAnswer bounds an upstream answer read whole.
+const MaxAnswer = 64 << 20
+
 const maxMessage = 300
 
 // UpstreamError is a failed answer reduced to what the pipeline may use: the

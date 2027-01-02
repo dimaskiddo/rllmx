@@ -3,6 +3,7 @@ package fetch
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/tidwall/gjson"
 
@@ -35,7 +36,7 @@ func (Ollama) Parse(_ context.Context, r media.Request, _ media.Client, status i
 		return media.Response{}, refused(status)
 	}
 	content := gjson.GetBytes(raw, "content")
-	if content.Type != gjson.String {
+	if content.Type != gjson.String || strings.TrimSpace(content.String()) == "" {
 		return media.Response{}, &media.ProviderError{Status: http.StatusBadGateway, Text: "the provider answered no page"}
 	}
 	links := []string{}

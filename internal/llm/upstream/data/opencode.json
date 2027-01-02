@@ -8,7 +8,7 @@
     "name": "OpenCode Free"
   },
   "transport": {
-    "baseUrl": "https://opencode.ai/inference/v1/chat/completions",
+    "baseUrl": "https://opencode.ai",
     "format": "openai",
     "reasoningInject": "all",
     "quirks": {
@@ -17,9 +17,10 @@
   },
   "executor": "opencode",
   "systemoneConfig": {
-    "baseUrl": "https://opencode.ai/zen/v1/systemone",
+    "baseUrl": "https://opencode.ai/inference/systemone/v1/systemone",
     "headers": {
-      "x-opencode-client": "desktop"
+      "x-opencode-client": "cli",
+      "User-Agent": "opencode/latest/2.7.0/cli"
     }
   },
   "forceStream": true,
@@ -35,8 +36,48 @@
       "targetFormat": "openai-responses"
     },
     {
+      "id": "muse-ember-1.1-free",
+      "name": "Muse Ember 1.1 Free",
+      "targetFormat": "openai-responses"
+    },
+    {
+      "id": "crouton-alpha-free",
+      "name": "Crouton Alpha Free",
+      "targetFormat": "openai-responses"
+    },
+    {
+      "id": "tinsel-alpha-free",
+      "name": "Tinsel Alpha Free",
+      "targetFormat": "openai-responses"
+    },
+    {
       "id": "union-alpha",
       "name": "Union Alpha Free",
+      "targetFormat": "claude"
+    },
+    {
+      "id": "minimax-m2.1-free",
+      "name": "MiniMax M2.1 Free",
+      "targetFormat": "claude"
+    },
+    {
+      "id": "minimax-m2.5-free",
+      "name": "MiniMax M2.5 Free",
+      "targetFormat": "claude"
+    },
+    {
+      "id": "minimax-m3-free",
+      "name": "MiniMax M3 Free",
+      "targetFormat": "claude"
+    },
+    {
+      "id": "qwen3.6-plus-free",
+      "name": "Qwen3.6 Plus Free",
+      "targetFormat": "claude"
+    },
+    {
+      "id": "qwen4-max-free",
+      "name": "Qwen4 Max Free",
       "targetFormat": "claude"
     },
     { "id": "jev-1.13-free", "name": "Jev 1.13 Free", "kind": "systemone" }

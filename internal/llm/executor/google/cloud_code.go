@@ -24,10 +24,6 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/store/document"
 )
 
-// imageModel names the models that make images, which Google answers only
-// without a stream.
-var imageModel = regexp.MustCompile(`(?i)image|imagen`)
-
 // cliAgentHeader is the data key that holds the Gemini CLI user agent template.
 // It is a name no request ever carries, so the common header merge cannot send
 // the template itself.
@@ -98,7 +94,7 @@ func (c *CloudCode) Execute(ctx context.Context, req executor.Request) (executor
 	if !upstream.ValidProject(project) {
 		return executor.Response{}, executor.ErrBadAccount
 	}
-	image := c.Antigravity && imageModel.MatchString(req.Model)
+	image := c.Antigravity && upstream.IsImageModel(req.Model)
 	stream := req.Stream && !image
 	req.Stream = stream
 	req.URL = cloudCodeURL(req.URL, stream)

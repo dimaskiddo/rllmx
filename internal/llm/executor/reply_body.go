@@ -38,9 +38,16 @@ func IsEventStream(h http.Header) bool {
 	return strings.Contains(strings.ToLower(h.Get("Content-Type")), "text/event-stream")
 }
 
-// StreamHeader marks an answer as the stream it is, whatever it called itself.
-func StreamHeader(h http.Header) http.Header {
+// WithType is h with its content type set, leaving h as it was. A nil h gives a
+// fresh header.
+func WithType(h http.Header, contentType string) http.Header {
 	out := h.Clone()
-	out.Set("Content-Type", "text/event-stream")
+	if out == nil {
+		out = http.Header{}
+	}
+	out.Set("Content-Type", contentType)
 	return out
 }
+
+// StreamHeader marks an answer as the stream it is, whatever it called itself.
+func StreamHeader(h http.Header) http.Header { return WithType(h, "text/event-stream") }

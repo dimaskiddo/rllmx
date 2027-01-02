@@ -27,6 +27,15 @@ func (h HTTP) Do(ctx context.Context, method, target string, header map[string]s
 // DoCapped is Do with a limit for this one answer, for an image fetch the
 // caller bounds tighter than a media answer.
 func (h HTTP) DoCapped(ctx context.Context, method, target string, header map[string]string, body []byte, limit int64) (int, http.Header, []byte, error) {
+	return h.doCapped(ctx, method, target, header, body, limit, false)
+}
+
+// DoOnce sends a create once: no replayable body, no kept-alive connection.
+func (h HTTP) DoOnce(ctx context.Context, method, target string, header map[string]string, body []byte) (int, http.Header, []byte, error) {
+	return h.doCapped(ctx, method, target, header, body, h.Cap, true)
+}
+
+func (h HTTP) doCapped(ctx context.Context, method, target string, header map[string]string, body []byte, limit int64, once bool) (int, http.Header, []byte, error) {
 	if h.Client == nil {
 		return 0, nil, nil, errNoClient
 	}
@@ -37,6 +46,14 @@ func (h HTTP) DoCapped(ctx context.Context, method, target string, header map[st
 	req, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {
 		return 0, nil, nil, err
+	}
+	if once {
+		if body != nil {
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			req.GetBody = nil
+			req.ContentLength = int64(len(body))
+		}
+		req.Close = true
 	}
 	for k, v := range header {
 		req.Header.Set(k, v)

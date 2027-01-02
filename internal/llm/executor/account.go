@@ -43,16 +43,6 @@ func fillAccount(req Request) (string, error) {
 		}
 		target = strings.ReplaceAll(target, upstream.AccountIDToken, id)
 	}
-	if strings.Contains(target, upstream.BaseURLToken) {
-		base := ""
-		if req.Account != nil {
-			base = req.Account("baseUrl")
-		}
-		if !upstream.BareOrigin(base) {
-			return "", ErrBadAccount
-		}
-		target = strings.ReplaceAll(target, upstream.BaseURLToken, base)
-	}
 	return target, nil
 }
 

@@ -150,6 +150,12 @@ func (ResponsesCodec) ReadRequest(body []byte, c *translate.Ctx) (*translate.Req
 		req.Thinking = translate.EffortToThinking(e)
 	}
 	req.Extra = translate.ExtraOf(body, responsesKnown)
+	if reasoning := g.Get("reasoning"); reasoning.IsObject() {
+		if req.Extra == nil {
+			req.Extra = map[string]codec.RawMessage{}
+		}
+		req.Extra["reasoning"] = codec.RawMessage(reasoning.Raw)
+	}
 	return req, nil
 }
 
@@ -341,11 +347,23 @@ func (ResponsesCodec) WriteRequest(r *translate.Request, c *translate.Ctx) ([]by
 			effort = "none"
 		}
 		if effort != "" {
-			o["reasoning"] = translate.Obj{"effort": effort, "summary": "auto"}
+			o["reasoning"] = responsesReasoning(r.Extra["reasoning"], effort)
 			o["include"] = []string{"reasoning.encrypted_content"}
 		}
 	}
 	return codec.Marshal(translate.WithExtra(o, r.Extra))
+}
+
+// responsesReasoning keeps the reasoning fields the client sent and sets the
+// effort the request resolved to.
+func responsesReasoning(client codec.RawMessage, effort string) translate.Obj {
+	out := translate.Obj{"summary": "auto"}
+	gjson.ParseBytes(client).ForEach(func(k, v gjson.Result) bool {
+		out[k.String()] = codec.RawMessage(v.Raw)
+		return true
+	})
+	out["effort"] = effort
+	return out
 }
 
 // responsesInput turns the conversation into the system text and the input

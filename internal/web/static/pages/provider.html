@@ -454,14 +454,6 @@
             <template x-for="variant in (loginOffer() && loginOffer().variants ? loginOffer().variants : [])" x-bind:key="variant"><option x-bind:value="variant" x-bind:selected="login.variant === variant" x-text="variant"></option></template>
           </select>
         </div>
-        <div x-show="loginOffer() && loginOffer().appFromAccount">
-          <label class="form-label" for="login-base" x-t="provider.loginBaseUrl"></label>
-          <input class="form-control" id="login-base" x-bind:value="login.app.baseUrl" x-on:input="setLoginApp('baseUrl', $event)">
-          <label class="form-label" for="login-client-id" x-t="provider.loginClientId"></label>
-          <input class="form-control" id="login-client-id" x-bind:value="login.app.clientId" x-on:input="setLoginApp('clientId', $event)">
-          <label class="form-label" for="login-client-secret" x-t="provider.loginClientSecret"></label>
-          <input class="form-control" id="login-client-secret" type="password" autocomplete="off" x-bind:value="login.app.clientSecret" x-on:input="setLoginApp('clientSecret', $event)">
-        </div>
       </div>
 
       <div x-show="login.mode === 'code'">

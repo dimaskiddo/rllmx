@@ -23,6 +23,8 @@ Then:
 
 A `Snapshot` reads aliases, nodes and combo names at most once every 5 s each (`Invalidate` drops them at once). A failed read is an error, never a guess, and is not cached. A node whose data is not JSON, or whose prefix is not a string, has an empty prefix.
 
+The 0.6.13 sync resolves a self-prefixed model row (`nvidia/nemotron-...`) when a client names the bare id after the provider prefix, restores the provider namespace for unlisted ids of a provider whose data sets `selfPrefixed` (NVIDIA), and reads self-prefixed capability rows. Upstage Solar is a direct API-key provider; GitLab Duo is removed. PAT import remains for Qoder and Qoder CN.
+
 ### Combos
 
 A combo has a name and an ordered list of `provider/model` strings or other combo names. Strategy: `settings.comboStrategies[name].fallbackStrategy`, then `settings.comboStrategy` while `routingEnabled` is on, then `fallback`.
@@ -104,7 +106,7 @@ sequenceDiagram
 | Media model resolution (bare id, slash id, `provider/model`, per-kind) | `internal/llm/upstream` media index | done |
 | A search or fetch provider named in the body (`provider`, else `model`), and a connection borrowed from another provider (`credentialFallback`) | `internal/gateway/media`, the provider's media block | done |
 | `/api/oauth/{provider}/authorize`, `exchange`, `callback`, `status`, `device-code`, `poll` and `/callback` | `internal/llm/oauth`, `internal/server/handler`, `web` | partial (authorize, exchange, callback, status and `/callback` for claude and codex, D150-153; `device-code` and `poll` are); replaces `[provider]/[action]` |
-| `/api/oauth/*` importers | `internal/llm/oauth` | built: plain import, bulk (codex, grok-cli), PAT (gitlab, qoder with its exchange), codex-token, zed, kiro-refresh and kiro-external-idp; kiro-apikey and mimo-key deferred with their connection shapes (doc 22); Windsurf and Trae have no provider entry (doc 22) |
+| `/api/oauth/*` importers | `internal/llm/oauth` | built: plain import, bulk (codex, grok-cli), PAT (qoder with its exchange), codex-token, zed, kiro-refresh and kiro-external-idp; kiro-apikey and mimo-key deferred with their connection shapes (doc 22); Windsurf and Trae have no provider entry (doc 22) |
 
 ---
 

@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -344,17 +345,20 @@ func worthSending(b []byte) bool {
 		d.Get("reasoning_details").Exists() || !d.Exists()
 }
 
-// liftReasoning copies a string `reasoning` into `reasoning_content` on each
-// choice's delta that has none, for a client that reads only the second name. A
-// `reasoning` that is not a string is left as it came.
+// liftReasoning copies a vendor reasoning alias into `reasoning_content` on
+// each choice's delta that has none, for a client that reads only the second
+// name. A non-string alias is left as it came.
 func liftReasoning(data []byte) []byte {
+	if !bytes.Contains(data, []byte("reasoning")) && !bytes.Contains(data, []byte(`"thinking"`)) {
+		return data
+	}
 	for i := range gjson.GetBytes(data, "choices").Array() {
 		prefix := choicePath(i, "delta")
-		if gjson.GetBytes(data, prefix+".reasoning_content").Exists() {
+		if v := gjson.GetBytes(data, prefix+".reasoning_content"); v.Type == gjson.String && v.String() != "" {
 			continue
 		}
-		if v := gjson.GetBytes(data, prefix+".reasoning"); v.Type == gjson.String && v.String() != "" {
-			data, _ = sjson.SetBytes(data, prefix+".reasoning_content", v.String())
+		if text := translate.ReasoningText(gjson.GetBytes(data, prefix)); text != "" {
+			data, _ = sjson.SetBytes(data, prefix+".reasoning_content", text)
 		}
 	}
 	return data

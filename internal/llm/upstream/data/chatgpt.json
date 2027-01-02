@@ -12,7 +12,8 @@
   },
   "transport": {
     "baseUrl": "https://api.openai.com/v1/responses",
-    "format": "openai-responses"
+    "format": "openai-responses",
+    "thinkingFormat": "openai-responses"
   },
   "auth": {
     "scheme": "bearer",

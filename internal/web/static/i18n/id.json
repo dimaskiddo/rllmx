@@ -413,8 +413,6 @@
   "provider.importToken": "Access token",
   "provider.loginAddress": "Alamat masuk",
   "provider.loginBaseUrl": "Alamat server",
-  "provider.loginClientId": "Client ID",
-  "provider.loginClientSecret": "Client secret",
   "provider.loginDeviceHint": "Masukkan kode ini di halaman penyedia.",
   "provider.loginDisabled": "Login belum dikonfigurasi",
   "provider.loginDone": "Akun terhubung",

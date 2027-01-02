@@ -6,9 +6,9 @@ Each endpoint resolves model and account as chat does, then calls a per-provider
 
 | Endpoint | Notes |
 |---|---|
-| Embeddings | OpenAI shape; custom embedding nodes supported |
+| Embeddings | OpenAI shape; Voyage 4 uses its own retrieval fields (`input_type`, `output_dimension`, validation) and normalizes total-token usage; custom embedding nodes supported |
 | Images | OpenAI-style and vendor adapters; image models never stream |
-| Audio | Speech, transcriptions, voice lists |
+| Audio | Speech, transcriptions, voice lists; Deepgram Flux/Aura batch TTS |
 | Video | Create, edit, extend, then poll by id |
 | Search | Normalizes results across search vendors; SearXNG through `MEDIA_SEARXNG_URL` |
 | Fetch | URL to markdown; a vendor extracts it, or the built-in reader converts it; every target goes through the SSRF guard |
@@ -20,7 +20,7 @@ Each endpoint resolves model and account as chat does, then calls a per-provider
 | Slice | Scope | Status |
 |---|---|---|
 | Foundations | Media schema, index, `media/mux`, `internal/gateway/media`, embeddings, non-browser images, probes, one usage row per request | done |
-| Vendor images | Stability, BFL, fal, HuggingFace, ComfyUI, SD WebUI, Runway, Cloudflare, NanoBanana, SenseNova intl, plus the codex and antigravity bridges | done |
+| Vendor images | BFL, fal, HuggingFace, ComfyUI, SD WebUI, Runway, Cloudflare, NanoBanana, SenseNova intl, plus the codex and antigravity bridges; Stability AI is retired and answers 410 | done |
 | Audio | TTS, STT, voice lists: `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/voices`, the two dashboard routes | done |
 | Video | `/v1/videos/generations\|edits\|extensions` and `GET /v1/videos/{id}`: xAI's shape, OpenRouter and Vertex (Veo) | done |
 | Search and fetch | `/v1/search` and `/v1/web/fetch`: 14 dedicated search vendors, 9 chat searches, 6 fetch vendors and the built-in reader; `MEDIA_SEARXNG_URL`; SSRF on every target | done |
@@ -37,6 +37,8 @@ No search or fetch adapter sends a credential to an address a client chose. A fe
 The built-in reader is the one path that reads the target here: one GET through a guarded client that follows at most five redirects, each hop dialled through the guard, and a 5 MiB bound.
 
 `MEDIA_SEARXNG_URL` empty serves no SearXNG; when set, its host is permitted for these calls and nothing else, so a local SearXNG needs no `UPSTREAM_ALLOW_PRIVATE` entry of its own.
+
+The 0.6.13 sync sends a video creation POST once at the transport layer (no replay body, fresh connection) while status polls keep normal retries. Voyage 4 adds `voyage-4-large`, `voyage-4` and `voyage-4-lite` with 256/512/1024/2048 output dimensions; Deepgram adds Flux/Aura batch speech with separate v2/v1 endpoints and Flux speed ranges; Antigravity refuses a non-image model with 400 and runs Nano Banana 3 without sampling parameters; Stability AI answers 410 Gone from its retired configuration.
 
 A video create is a billable job. It moves to another account only on 401, 403 or 429, never after a network error, a timeout or a 5xx. Its answer carries `x-9router-connection-id` and `X-Rllm-Connection-Id`, and a poll reads the account from `x-connection-id`, then `?provider=`, then xAI. Runway's video models are served through the images route, as the reference does.
 

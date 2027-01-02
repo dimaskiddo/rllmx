@@ -233,6 +233,14 @@
         "maxOutput": 131072,
         "videoInput": true
       },
+      "k3.2-flash": {
+        "vision": true,
+        "videoInput": true,
+        "reasoning": true,
+        "thinkingFormat": "kimi",
+        "thinkingCanDisable": false,
+        "contextWindow": 1048576
+      },
       "kimi-for-coding": {
         "reasoning": true,
         "thinkingFormat": "kimi",
@@ -1449,6 +1457,14 @@
       }
     },
     "qwencloud": {
+      "qwen4-35b-a3b": {
+        "vision": true,
+        "videoInput": true,
+        "reasoning": true,
+        "thinkingFormat": "qwen",
+        "contextWindow": 1000000,
+        "maxOutput": 262144
+      },
       "qwen4-max": {
         "vision": true,
         "videoInput": true,
@@ -1501,6 +1517,14 @@
       }
     },
     "alitp-intl": {
+      "qwen4-35b-a3b": {
+        "vision": true,
+        "videoInput": true,
+        "reasoning": true,
+        "thinkingFormat": "qwen",
+        "contextWindow": 1000000,
+        "maxOutput": 262144
+      },
       "qwen4-max": {
         "vision": true,
         "videoInput": true,
@@ -1828,6 +1852,14 @@
       }
     },
     "alims-intl": {
+      "qwen4-35b-a3b": {
+        "vision": true,
+        "videoInput": true,
+        "reasoning": true,
+        "thinkingFormat": "qwen",
+        "contextWindow": 1000000,
+        "maxOutput": 262144
+      },
       "qwen4-max": {
         "vision": true,
         "videoInput": true,
@@ -2281,6 +2313,24 @@
         "thinkingFormat": "openai",
         "contextWindow": 1048576,
         "maxOutput": 262144
+      }
+    },
+    "upstage": {
+      "solar-mini-4-5": {
+        "tools": true,
+        "reasoning": true,
+        "thinkingFormat": "openai",
+        "thinkingCanDisable": true,
+        "contextWindow": 524288,
+        "maxOutput": 131072
+      },
+      "solar-pro-4": {
+        "tools": true,
+        "reasoning": true,
+        "thinkingFormat": "openai",
+        "thinkingCanDisable": true,
+        "contextWindow": 524288,
+        "maxOutput": 131072
       }
     },
     "gemini": {
@@ -2781,6 +2831,15 @@
         "reasoning": true,
         "thinkingFormat": "openai",
         "thinkingCanDisable": false
+      }
+    },
+    {
+      "pattern": "*gemini*nano-banana*",
+      "set": {
+        "vision": true,
+        "imageOutput": true,
+        "search": true,
+        "contextWindow": 1048576
       }
     },
     {

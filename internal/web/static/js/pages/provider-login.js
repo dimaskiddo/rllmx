@@ -24,7 +24,6 @@ export const loginMethods = {
     this.login = {
       open: true, kind: kind, busy: false, error: "", state: "", authUrl: "", input: "",
       userCode: "", verificationUri: "", variant: "", mode: "", flow: "",
-      app: { baseUrl: "", clientId: "", clientSecret: "" },
       token: "", baseUrl: "", email: "", fields: {}, bulk: "", results: null,
       reconnect: "",
     };
@@ -60,9 +59,7 @@ export const loginMethods = {
       this.login.variant = offer.variants[0];
       return;
     }
-    if (!offer.appFromAccount) {
-      this.startCode();
-    }
+    this.startCode();
   },
 
   closeLogin() {
@@ -80,11 +77,6 @@ export const loginMethods = {
     this.login.input = "";
     this.login.bulk = "";
     this.login.fields = {};
-    this.login.app.clientSecret = "";
-  },
-
-  setLoginApp(field, event) {
-    this.login.app[field] = event.target.value;
   },
 
   setLoginField(name, event) {
@@ -112,16 +104,8 @@ export const loginMethods = {
     this.login.error = "";
     this.login.busy = true;
     try {
-      let out;
-      if (this.loginOffer().appFromAccount) {
-        out = await api("/api/oauth/" + encodeURIComponent(this.id) + "/authorize", {
-          method: "POST",
-          body: { baseUrl: this.login.app.baseUrl, clientId: this.login.app.clientId, clientSecret: this.login.app.clientSecret },
-        });
-      } else {
-        const query = (this.login.variant ? "?variant=" + encodeURIComponent(this.login.variant) : "") + this.reconnectQuery(this.login.variant ? "&" : "?");
-        out = await api("/api/oauth/" + encodeURIComponent(this.id) + "/authorize" + query);
-      }
+      const query = (this.login.variant ? "?variant=" + encodeURIComponent(this.login.variant) : "") + this.reconnectQuery(this.login.variant ? "&" : "?");
+      const out = await api("/api/oauth/" + encodeURIComponent(this.id) + "/authorize" + query);
       if (run !== this.loginRun) {
         return;
       }

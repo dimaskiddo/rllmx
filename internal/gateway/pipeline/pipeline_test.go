@@ -148,6 +148,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 	ctx := context.Background()
 
 	forced := `{"id":"forced","category":"apikey","display":{"name":"F"},"forceStream":true,"transport":{"baseUrl":"` + up.URL + `/v1/chat/completions","format":"openai"},"models":[{"id":"fm"},{"id":"fm-img","kind":"image"}]}`
+	oll := `{"id":"oll","category":"apikey","display":{"name":"OL"},"transport":{"baseUrl":"` + up.URL + `/api/chat","format":"ollama"},"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"ol"}]}`
 	gem := `{"id":"gem","alias":"gem","category":"apikey","display":{"name":"G"},"transport":{"baseUrl":"` + up.URL + `/v1beta/models","format":"gemini"},"auth":{"scheme":"raw","header":"x-goog-api-key"},"models":[{"id":"g-vision"}]}`
 	sub := `{"id":"sub","category":"oauth","display":{"name":"S"},"transport":{"baseUrl":"` + up.URL + `/v1/messages","format":"claude"},` +
 		`"oauth":{"flow":"code-pkce","authorizeUrl":"https://a.example/authorize","tokenUrl":"https://a.example/token","scope":"s","redirect":"local","exchange":"json",` +
@@ -167,7 +168,6 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"am"}]}`
 	cln := `{"id":"cln","category":"oauth","display":{"name":"N"},"transport":{"baseUrl":"` + up.URL + `/api/v1/chat/completions","format":"openai","quirks":{"clineEnvelope":true}},` +
 		`"auth":{"scheme":"workos","header":"Authorization"},"models":[{"id":"cl-1"}]}`
-	glb := `{"id":"glb","category":"oauth","display":{"name":"B"},"transport":{"baseUrl":"{baseUrl}/api/v4/chat/completions","format":"openai"},"models":[{"id":"gm1"}]}`
 	cbn := `{"id":"cbn","category":"oauth","display":{"name":"CB"},"executor":"codebuddy-cn","forceStream":true,` +
 		`"transport":{"baseUrl":"` + up.URL + `/v2/chat/completions","format":"openai","thinkingFormat":"openai"},` +
 		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"cb-1"},{"id":"gpt-5-cb"}]}`
@@ -235,7 +235,7 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 	ocn := `{"id":"ocn","category":"free","noAuth":true,"executor":"opencode","display":{"name":"ON"},` +
 		`"transport":{"baseUrl":"` + up.URL + `/inference/v1/chat/completions","format":"openai"},` +
 		`"systemoneConfig":{"baseUrl":"` + up.URL + `/zen/v1/systemone","headers":{"x-opencode-client":"desktop"}},` +
-		`"models":[{"id":"jev"}]}`
+		`"models":[{"id":"jev"},{"id":"minimax-m3-free","targetFormat":"claude"}]}`
 	ocg := `{"id":"ocg","category":"apikey","executor":"opencode-go","display":{"name":"OG"},` +
 		`"transport":{"baseUrl":"` + up.URL + `/inference/go/openai/v1/chat/completions","format":"openai"},` +
 		`"auth":{"scheme":"bearer","header":"Authorization"},"models":[{"id":"g1"}]}`
@@ -250,10 +250,10 @@ func newRigWith(t *testing.T, settingsJSON string, steps ...tests.Reply) *rig {
 		"data/zed.json": {Data: []byte(zex)}, "data/kir.json": {Data: []byte(kir)}, "data/cmd.json": {Data: []byte(cmd)},
 		"data/cur.json": {Data: []byte(cur)},
 		"data/kim.json": {Data: []byte(kim)}, "data/mus.json": {Data: []byte(mus)}, "data/kc.json": {Data: []byte(kc)}, "data/lane.json": {Data: []byte(lane)}, "data/qwn.json": {Data: []byte(qwn)},
-		"data/cop.json": {Data: []byte(cop)}, "data/cln.json": {Data: []byte(cln)}, "data/glb.json": {Data: []byte(glb)},
+		"data/cop.json": {Data: []byte(cop)}, "data/cln.json": {Data: []byte(cln)},
 		"data/gcl.json": {Data: []byte(gcl)}, "data/antigravity.json": {Data: []byte(agy)}, "data/cbn.json": {Data: []byte(cbn)}, "data/mmx.json": {Data: []byte(mmx)},
 		"data/cdx.json": {Data: []byte(cdx)}, "data/grk.json": {Data: []byte(grk)},
-		"data/forced.json": {Data: []byte(forced)}, "data/gem.json": {Data: []byte(gem)}, "data/sub.json": {Data: []byte(sub)}, "data/subx.json": {Data: []byte(subx)},
+		"data/forced.json": {Data: []byte(forced)}, "data/oll.json": {Data: []byte(oll)}, "data/gem.json": {Data: []byte(gem)}, "data/sub.json": {Data: []byte(sub)}, "data/subx.json": {Data: []byte(subx)},
 		"data/wire.json": {Data: []byte(wire)}, "data/acct.json": {Data: []byte(acct)}, "data/free.json": {Data: []byte(free)},
 	}, "data")
 	if err != nil {

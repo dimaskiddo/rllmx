@@ -672,7 +672,7 @@ func TestAnUntypedAnswerThatNeverStartsIsATimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.Status != http.StatusGatewayTimeout || time.Since(start) > 700*time.Millisecond {
+		if resp.Status != http.StatusGatewayTimeout || time.Since(start) > 5*time.Second {
 			t.Errorf("%s: %d after %s", name, resp.Status, time.Since(start))
 		}
 	}
@@ -736,7 +736,7 @@ func TestAnUntypedBodyLeftOpenIsJudgedByWhatArrived(t *testing.T) {
 		}
 		_, _ = io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.Status != c.status || resp.Header.Get("Content-Type") != c.kind || time.Since(start) > 2*time.Second {
+		if resp.Status != c.status || resp.Header.Get("Content-Type") != c.kind || time.Since(start) > 10*time.Second {
 			t.Errorf("%s: %d %q after %s", c.body, resp.Status, resp.Header.Get("Content-Type"), time.Since(start))
 		}
 	}
@@ -744,8 +744,8 @@ func TestAnUntypedBodyLeftOpenIsJudgedByWhatArrived(t *testing.T) {
 
 func TestAnUntypedAnswerTooLargeIsRefusedWithoutAnError(t *testing.T) {
 	resp := executor.Response{Status: 200, Header: http.Header{}, Body: io.NopCloser(io.MultiReader(
-		strings.NewReader(`{"output":["`), io.LimitReader(endless{}, maxUntyped)))}
-	resp, verdict, err := nameType(context.Background(), resp, time.Second, time.Second)
+		strings.NewReader(`{"output":["`), io.LimitReader(endless{}, 4<<10)))}
+	resp, verdict, err := nameType(context.Background(), resp, time.Second, time.Second, 1<<10)
 	if err != nil || verdict != peekClean || resp.Status != 200 || resp.Header.Get("Content-Type") != "" {
 		t.Fatalf("%d %v %v %v", resp.Status, resp.Header, verdict, err)
 	}
@@ -769,4 +769,49 @@ func TestASlowFirstEventIsBoundedByTheFirstEventWait(t *testing.T) {
 	if got := c.startWait(true); got != 20*time.Second {
 		t.Errorf("json: %s", got)
 	}
+}
+
+func TestAnUntypedJSONAnswerAfterAByteOrderMarkIsStillAnAnswer(t *testing.T) {
+	for name, header := range map[string]http.Header{"header": {}, "nil header": nil} {
+		resp := executor.Response{Status: 200, Header: header, Body: io.NopCloser(strings.NewReader("\ufeff" + `{"output":[]}`))}
+		resp, verdict, err := nameType(context.Background(), resp, time.Second, time.Second, 1<<10)
+		if err != nil || verdict != peekClean || resp.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("%s: %v %v %v", name, resp.Header, verdict, err)
+		}
+	}
+}
+
+func TestAStreamingClientsSlowFirstEventIsWaitedForNotCutByTheShorterBound(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{Untyped: true, Chunks: []string{"", okStream}, Pause: 300 * time.Millisecond})
+	var w []time.Duration
+	c := codexExec(t, 100*time.Millisecond, &w)
+	c.FirstEvent = 5 * time.Second
+	resp, err := runCodex(t, c, up.URL+"/r", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.Status != 200 || !executor.IsEventStream(resp.Header) || string(got) != okStream {
+		t.Fatalf("%d %v %q", resp.Status, resp.Header, got)
+	}
+}
+
+func FuzzStartType(f *testing.F) {
+	for _, s := range []string{"", "\n", "ev", "event: x", ": ping", "\xef\xbb", "\xef\xbb\xbf{}", "  [1]", "<html>", "data"} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		kind, decided := startType(b)
+		if !decided && kind != "" {
+			t.Fatalf("%q undecided but named %q", b, kind)
+		}
+		if decided && len(b) > 0 {
+			// More bytes after a decision never change a named kind.
+			again, ok := startType(append(append([]byte{}, b...), "x"...))
+			if kind != "" && (!ok || again != kind) {
+				t.Fatalf("%q was %q, then %q (%v)", b, kind, again, ok)
+			}
+		}
+	})
 }

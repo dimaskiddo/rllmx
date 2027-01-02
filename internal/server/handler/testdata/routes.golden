@@ -177,7 +177,6 @@ POST /api/models/catalog-sync class=2
 POST /api/models/custom class=2
 POST /api/models/disabled class=2
 POST /api/models/test class=2
-POST /api/oauth/:provider/authorize class=3
 POST /api/oauth/:provider/bulk-import class=3
 POST /api/oauth/:provider/import class=3
 POST /api/oauth/:provider/pat class=3

@@ -24,6 +24,8 @@ var embedded embed.FS
 
 const (
 	maxFileBytes = 1 << 20
+	// MaxDimension bounds an embedding size a data file or a request names.
+	MaxDimension = 1 << 20
 	maxNameBytes = 256
 )
 
@@ -238,8 +240,19 @@ func validateModels(models []Model) (map[string]bool, error) {
 		if m.Kind == "" || m.Kind == KindLLM {
 			chatModels[m.ID] = true
 		}
-		if m.Dimensions < 0 || m.Dimensions > 1<<20 || len(m.Params) > 32 || len(m.Transport) > 64 || text.HasASCIIControl(m.Transport) {
+		if m.Dimensions < 0 || m.Dimensions > MaxDimension || len(m.Params) > 32 || len(m.Transport) > 64 || text.HasASCIIControl(m.Transport) {
 			return nil, errors.New("a model has a bad media field")
+		}
+		if len(m.OutputDimensions) > 64 {
+			return nil, errors.New("a model has too many output dimensions")
+		}
+		for i, d := range m.OutputDimensions {
+			if d <= 0 || d > MaxDimension || (i > 0 && d <= m.OutputDimensions[i-1]) {
+				return nil, errors.New("a model has a bad output dimension")
+			}
+		}
+		if m.Dimensions > 0 && len(m.OutputDimensions) > 0 && !slices.Contains(m.OutputDimensions, m.Dimensions) {
+			return nil, errors.New("a model's default dimension is not one of its output dimensions")
 		}
 		if m.ContextLength < 0 || m.ContextLength > maxOverlayLimit {
 			return nil, errors.New("a model has a bad context length")
@@ -303,15 +316,46 @@ func (r *Registry) Models(id string) []Model {
 
 // Model returns the registry row of a model, if the provider lists it.
 func (r *Registry) Model(id, model string) (Model, bool) {
-	m, ok := r.models[id][model]
-	return m, ok
+	return r.modelRow(id, model)
+}
+
+// modelRow finds a row by its published id or by a self-prefixed id
+// (nvidia/nemotron-...), which a client may address with the provider bare.
+func (r *Registry) modelRow(id, model string) (Model, bool) {
+	if m, ok := r.models[id][model]; ok {
+		return m, true
+	}
+	if m, ok := r.models[id][id+"/"+model]; ok {
+		return m, true
+	}
+	if e, ok := r.entries[id]; ok && e.Alias != "" && e.Alias != id {
+		if m, ok := r.models[id][e.Alias+"/"+model]; ok {
+			return m, true
+		}
+	}
+	return Model{}, false
+}
+
+// IsImageModel reports whether a model id names an image model, which the
+// Google cloud lanes answer without a stream.
+func IsImageModel(model string) bool {
+	return strings.Contains(strings.ToLower(model), "image")
 }
 
 // WireModel is the id to send to the provider for a model: the listed upstream
 // id when there is one, else the model as it came.
 func (r *Registry) WireModel(id, model string) string {
-	if m, ok := r.models[id][model]; ok && m.UpstreamID != "" {
-		return m.UpstreamID
+	if m, ok := r.modelRow(id, model); ok {
+		if m.UpstreamID != "" {
+			return m.UpstreamID
+		}
+		if m.ID != "" && m.ID != model {
+			return m.ID
+		}
+		return model
+	}
+	if e, ok := r.entries[id]; ok && e.SelfPrefixed && model != "" && !strings.Contains(model, "/") {
+		return id + "/" + model
 	}
 	return model
 }

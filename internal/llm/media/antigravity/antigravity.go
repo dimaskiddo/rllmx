@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,10 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 )
+
+const defaultImageModel = "gemini-3.1-flash-image"
+
+var nanoBananaPattern = regexp.MustCompile(`(?i)nano-banana`)
 
 // Images speaks the image generation request of the Antigravity executor.
 type Images struct{}
@@ -38,7 +43,13 @@ func (Images) Build(ctx context.Context, r media.Request, c media.Client) (media
 		return media.Call{}, media.BadRequestf("the account has no project")
 	}
 	body := gjson.ParseBytes(r.Body)
-	model, ratio := modelAndRatio(r.WireModel, body.Get("size").String(), body.Get("aspect_ratio").String())
+	requested := strings.TrimSpace(r.WireModel)
+	if requested == "" {
+		requested = defaultImageModel
+	} else if !upstream.IsImageModel(requested) && !nanoBananaPattern.MatchString(requested) {
+		return media.Call{}, media.BadRequestf("That is not an Antigravity image model. Use an image model such as gemini-3.1-flash-image, or call /v1/chat/completions.")
+	}
+	model, ratio := modelAndRatio(requested, body.Get("size").String(), body.Get("aspect_ratio").String())
 	prompt := body.Get("prompt").String()
 	if neg := body.Get("negative_prompt").String(); neg != "" {
 		prompt += "\n\nNegative prompt: " + neg
@@ -69,6 +80,16 @@ func (Images) Build(ctx context.Context, r media.Request, c media.Client) (media
 		parts = append(parts, map[string]any{"inlineData": map[string]string{"mimeType": "image/png", "data": b64}})
 	}
 	parts = append(parts, map[string]any{"text": prompt})
+	imageConfig := map[string]string{"aspectRatio": ratio}
+	var generationConfig map[string]any
+	if nanoBananaPattern.MatchString(model) {
+		generationConfig = map[string]any{"imageConfig": imageConfig}
+	} else {
+		generationConfig = map[string]any{
+			"temperature": 1.0, "topP": 0.95, "topK": 40, "maxOutputTokens": 8192,
+			"imageConfig": imageConfig,
+		}
+	}
 	reqBody := map[string]any{
 		"project":     project,
 		"model":       model,
@@ -76,12 +97,9 @@ func (Images) Build(ctx context.Context, r media.Request, c media.Client) (media
 		"requestType": "image_gen",
 		"requestId":   "agent/" + uuid.NewString() + "/" + strconv.FormatInt(time.Now().UnixMilli(), 10) + "/" + uuid.NewString() + "/1",
 		"request": map[string]any{
-			"contents": []map[string]any{{"role": "user", "parts": parts}},
-			"generationConfig": map[string]any{
-				"temperature": 1.0, "topP": 0.95, "topK": 40, "maxOutputTokens": 8192,
-				"imageConfig": map[string]string{"aspectRatio": ratio},
-			},
-			"sessionId": uuid.NewString(),
+			"contents":         []map[string]any{{"role": "user", "parts": parts}},
+			"generationConfig": generationConfig,
+			"sessionId":        uuid.NewString(),
 		},
 	}
 	raw, err := codec.Marshal(reqBody)

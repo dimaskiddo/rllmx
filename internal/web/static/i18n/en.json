@@ -413,8 +413,6 @@
   "provider.importToken": "Access token",
   "provider.loginAddress": "Sign-in address",
   "provider.loginBaseUrl": "Server address",
-  "provider.loginClientId": "Client ID",
-  "provider.loginClientSecret": "Client secret",
   "provider.loginDeviceHint": "Enter this code on the provider's page.",
   "provider.loginDisabled": "Login not configured",
   "provider.loginDone": "Account connected",

@@ -65,10 +65,16 @@ func TestTheOverloadRetryStopsAtEight(t *testing.T) {
 }
 
 func TestARejectedSessionGetsAFreshIdOnTheNextTurn(t *testing.T) {
-	for name, status := range map[string]int{"429 not overload": http.StatusTooManyRequests, "403": http.StatusForbidden} {
+	for name, tc := range map[string]struct {
+		status int
+		fresh  bool
+	}{
+		"429 not overload": {http.StatusTooManyRequests, false},
+		"403":              {http.StatusForbidden, true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			up := tests.NewUpstream(t,
-				tests.Reply{Status: status, Body: `{"error":"no session"}`},
+				tests.Reply{Status: tc.status, Body: `{"error":"no session"}`},
 				tests.Reply{Body: `{}`},
 			)
 			o := freeLane(up)
@@ -82,10 +88,9 @@ func TestARejectedSessionGetsAFreshIdOnTheNextTurn(t *testing.T) {
 			if len(calls) != 2 {
 				t.Fatalf("%d calls", len(calls))
 			}
-			if calls[0].Header.Get("x-opencode-session") == calls[1].Header.Get("x-opencode-session") {
-				t.Fatal("the rejected id was sent again")
+			if got := calls[0].Header.Get("x-opencode-session") == calls[1].Header.Get("x-opencode-session"); got != !tc.fresh {
+				t.Fatalf("same session %v, want fresh %v", got, tc.fresh)
 			}
-			// One conversation, one generation: the third turn keeps the new id.
 			if _, err := o.Execute(context.Background(), openCodeFreeReq(up, "glm-5")); err != nil {
 				t.Fatal(err)
 			}

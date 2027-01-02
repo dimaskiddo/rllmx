@@ -316,7 +316,6 @@ func webDashboard(router *gin.Engine, guard *server.Guard, base Base) {
 func webLogin(router *gin.Engine, guard *server.Guard, base Base) {
 	if o := base.OAuth; o != nil {
 		guard.Handle(router, server.ClassAlwaysProtected, http.MethodGet, "/api/oauth/{provider}/authorize", o.Authorize)
-		guard.Handle(router, server.ClassAlwaysProtected, http.MethodPost, "/api/oauth/{provider}/authorize", o.AuthorizeApp)
 		guard.Handle(router, server.ClassAlwaysProtected, http.MethodPost, "/api/oauth/{provider}/pat", o.ConnectToken)
 		guard.Handle(router, server.ClassAlwaysProtected, http.MethodPost, "/api/oauth/{provider}/import", o.Import)
 		guard.Handle(router, server.ClassAlwaysProtected, http.MethodPost, "/api/oauth/{provider}/bulk-import", o.BulkImport)

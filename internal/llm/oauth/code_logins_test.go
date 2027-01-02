@@ -8,7 +8,6 @@ import (
 
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/cline"
-	"github.com/dimaskiddo/rllmx/internal/llm/oauth/gitlab"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/xai"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 )
@@ -16,7 +15,7 @@ import (
 func clineTable() oauth.Dialects {
 	return oauth.Dialects{
 		Code:  map[string]oauth.CodeDialect{"cline": {Exchange: cline.Exchange, Refresh: cline.Refresh}},
-		Hooks: map[string]oauth.Hook{"xai": xai.Xai, "grokCli": xai.Grok, "gitlab": gitlab.Account},
+		Hooks: map[string]oauth.Hook{"xai": xai.Xai, "grokCli": xai.Grok},
 	}
 }
 
@@ -37,15 +36,14 @@ func codeService(t *testing.T, reg *upstream.Registry, hc *http.Client, clients 
 
 func TestThePublicRedirectIsTheGatewayAddressOrRefused(t *testing.T) {
 	svc, _ := codeService(t, registry(t), nil, nil)
-	app := &oauth.App{BaseURL: "https://git.example", ClientID: "app-id"}
-	s, err := svc.Start(oauth.StartRequest{Provider: "gitlab", Bind: "b", Local: false, RouterPort: 20128, PublicBase: "https://gw.example", App: app})
+	s, err := svc.Start(oauth.StartRequest{Provider: "cline", Bind: "b", Local: false, RouterPort: 20128, PublicBase: "https://gw.example"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Redirect != "https://gw.example/callback" || s.Paste {
 		t.Fatalf("%+v", s)
 	}
-	if _, err := svc.Start(oauth.StartRequest{Provider: "gitlab", Bind: "b", RouterPort: 20128, App: app}); err != oauth.ErrPublicBase {
+	if _, err := svc.Start(oauth.StartRequest{Provider: "cline", Bind: "b", RouterPort: 20128}); err != oauth.ErrPublicBase {
 		t.Fatalf("no public base: %v", err)
 	}
 }

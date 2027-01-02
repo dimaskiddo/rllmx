@@ -13,6 +13,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/executor"
+	"github.com/dimaskiddo/rllmx/internal/llm/translate"
 	"github.com/dimaskiddo/rllmx/internal/platform/file"
 )
 
@@ -218,7 +219,6 @@ var byteOrderMark = []byte("\ufeff")
 
 const (
 	maxBlankStart = 4 << 10
-	maxUntyped    = 64 << 20
 	quietMessage  = "The upstream did not start answering in time"
 )
 
@@ -250,8 +250,9 @@ func startType(seen []byte) (kind string, decided bool) {
 // body starts. A page or an empty body stays unnamed, so it is refused and never
 // read as a stream with nothing in it. No type is guessed from silence: past
 // wait the answer is a 504. idle bounds each later silence of a body that is no
-// stream. A verdict other than clean means the body is closed.
-func nameType(ctx context.Context, resp executor.Response, wait, idle time.Duration) (executor.Response, peekVerdict, error) {
+// stream, and limit the size of a JSON body read whole. A verdict other than
+// clean means the body is closed.
+func nameType(ctx context.Context, resp executor.Response, wait, idle time.Duration, limit int64) (executor.Response, peekVerdict, error) {
 	look := ctx
 	if wait > 0 {
 		var cancel context.CancelFunc
@@ -278,7 +279,7 @@ func nameType(ctx context.Context, resp executor.Response, wait, idle time.Durat
 		resp.Body = io.NopCloser(bytes.NewReader(seen))
 		return resp, peekClean, err
 	case kind == "application/json":
-		return nameJSON(ctx, resp, idle)
+		return nameJSON(ctx, resp, idle, limit)
 	case kind != "":
 		resp.Header = executor.StreamHeader(resp.Header)
 		return resp, peekClean, nil
@@ -317,40 +318,34 @@ func (r *idleReader) Read(b []byte) (int, error) {
 
 // nameJSON names a whole Responses object JSON. Anything else, such as an error
 // object under the 200, stays unnamed or gets the verdict its text carries.
-func nameJSON(ctx context.Context, resp executor.Response, idle time.Duration) (executor.Response, peekVerdict, error) {
+func nameJSON(ctx context.Context, resp executor.Response, idle time.Duration, limit int64) (executor.Response, peekVerdict, error) {
 	body := &idleReader{body: resp.Body, idle: idle}
-	raw, err := file.ReadCapped(body, maxUntyped)
+	raw, err := file.ReadCapped(body, limit)
 	_ = resp.Body.Close()
+	// The stream reader skips a byte-order mark and the JSON readers after this do not.
+	raw = bytes.TrimPrefix(raw, byteOrderMark)
 	resp.Body = io.NopCloser(bytes.NewReader(raw))
-	valid := gjson.ValidBytes(raw)
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return resp, peekClean, ctx.Err()
-	case errors.Is(err, file.ErrTooLarge):
+	}
+	if errors.Is(err, file.ErrTooLarge) {
 		// Refused for its size, which is not the account's fault.
 		return resp, peekClean, nil
+	}
+	valid := gjson.ValidBytes(raw)
+	switch {
 	case body.quiet.Load() && !valid:
 		return quietResponse(), peekClean, nil
 	case err != nil && !valid:
 		return resp, peekClean, err
 	}
-	if valid && answersJSON(raw) {
-		resp.Header = resp.Header.Clone()
-		resp.Header.Set("Content-Type", "application/json")
+	if translate.ResponsesAnswer(raw) {
+		resp.Header = executor.WithType(resp.Header, "application/json")
 		return resp, peekClean, nil
 	}
 	var scan peekScan
 	verdict, _ := scan.add(raw)
 	return resp, verdict, nil
-}
-
-// answersJSON reports a Responses object that holds an answer, not a failure.
-func answersJSON(raw []byte) bool {
-	switch gjson.GetBytes(raw, "status").String() {
-	case "failed", "cancelled":
-		return false
-	}
-	return gjson.GetBytes(raw, "error").Type == gjson.Null && gjson.GetBytes(raw, "output").IsArray()
 }
 
 // quietResponse is the 504 for an answer whose headers came and whose body did not.

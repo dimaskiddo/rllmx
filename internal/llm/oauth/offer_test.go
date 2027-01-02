@@ -4,7 +4,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
@@ -41,12 +40,6 @@ func TestOfferMatchesNewFlow(t *testing.T) {
 			name:   "an import login needs no client id",
 			entry:  upstream.Entry{ID: "x", OAuth: &upstream.OAuth{Flow: upstream.FlowImport, Fields: []string{"machineId"}}},
 			want:   oauth.Offer{Flow: upstream.FlowImport, Fields: []string{"machineId"}, Enabled: true},
-			wantOK: true,
-		},
-		{
-			name:   "a login that brings its own application",
-			entry:  upstream.Entry{ID: "x", OAuth: &upstream.OAuth{Flow: upstream.FlowCode, AppFromAccount: true, PAT: true}},
-			want:   oauth.Offer{Flow: upstream.FlowCode, AppFromAccount: true, PAT: true, Enabled: true},
 			wantOK: true,
 		},
 		{
@@ -148,11 +141,7 @@ func TestTheOfferAndTheStartRoutesAgreeOnEveryShippedLogin(t *testing.T) {
 		if !ok {
 			continue
 		}
-		var app *oauth.App
-		if e.OAuth.AppFromAccount {
-			app = &oauth.App{BaseURL: "https://git.example", ClientID: "app-id"}
-		}
-		_, err := svc.Start(oauth.StartRequest{Provider: e.ID, Bind: "b", Local: true, RouterPort: 20128, Reconnect: "c1", App: app})
+		_, err := svc.Start(oauth.StartRequest{Provider: e.ID, Bind: "b", Local: true, RouterPort: 20128, Reconnect: "c1"})
 		if refused := errors.Is(err, oauth.ErrNoReconnect); refused == offer.Reconnect {
 			t.Errorf("%s: the offer says reconnect=%v and Start answered %v", e.ID, offer.Reconnect, err)
 		}
@@ -163,28 +152,5 @@ func TestTheOfferAndTheStartRoutesAgreeOnEveryShippedLogin(t *testing.T) {
 	}
 	if checked < 10 {
 		t.Fatalf("only %d logins were compared", checked)
-	}
-}
-
-// A login that brings its own application with the account, and says nothing
-// about noReconnect, is still one the API refuses to reconnect: the page does not
-// offer it and the two must not differ.
-func TestALoginWithItsOwnApplicationRefusesAReconnectWithoutAFlag(t *testing.T) {
-	reg, err := upstream.Load(fstest.MapFS{
-		"data/own.json": {Data: []byte(`{"id":"own","category":"oauth","transport":{"baseUrl":"https://x.example/v1","format":"openai"},"models":[],` +
-			`"oauth":{"flow":"code-pkce","authorizeUrl":"https://a.example/authorize","tokenUrl":"https://a.example/token","scope":"s","redirect":"public","exchange":"form","appFromAccount":true,"refresh":{"encoding":"form","leadSeconds":300}}}`)},
-	}, "data")
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := &oauth.Service{Registry: reg, ClientID: func(string) string { return "cid" }, Sessions: oauth.NewSessions(), Now: time.Now}
-	e, _ := reg.ByID("own")
-	if offer, _ := svc.Offer(e); offer.Reconnect {
-		t.Fatal("the page offers a reconnect")
-	}
-	app := &oauth.App{BaseURL: "https://git.example", ClientID: "app-id"}
-	_, err = svc.Start(oauth.StartRequest{Provider: "own", Bind: "b", RouterPort: 20128, PublicBase: "https://gw.example", Reconnect: "c1", App: app})
-	if !errors.Is(err, oauth.ErrNoReconnect) {
-		t.Fatalf("the API accepted a reconnect the page does not offer: %v", err)
 	}
 }

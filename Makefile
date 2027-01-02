@@ -59,7 +59,10 @@ build:
 	echo "Build '$(SERVICE_NAME)' complete."
 
 pgo:
-	go test -tags $(BUILD_TAGS) -run '^$$' -bench BenchmarkChatHotPath -benchtime 20s -cpuprofile cmd/rllmx/default.pgo ./internal/server/handler
+	@TMP_DIR="$$(mktemp -d "$(CURDIR)/.tmp-pgo.XXXXXX")" \
+		&& trap 'rm -rf "$$TMP_DIR" handler.test' EXIT INT TERM \
+		&& TMPDIR="$$TMP_DIR" GOTMPDIR="$$TMP_DIR" \
+				go test -tags $(BUILD_TAGS) -run '^$$' -bench BenchmarkChatHotPath -benchtime 20s -cpuprofile cmd/rllmx/default.pgo ./internal/server/handler
 	rm -f handler.test
 	echo "Profile 'cmd/rllmx/default.pgo' written, commit it."
 

@@ -10,10 +10,9 @@ import (
 // ways in, and whether this deployment has configured it. It holds no URL,
 // scope or client id.
 type Offer struct {
-	Flow           string `json:"flow"`
-	PAT            bool   `json:"pat,omitempty"`
-	Bulk           bool   `json:"bulk,omitempty"`
-	AppFromAccount bool   `json:"appFromAccount,omitempty"`
+	Flow string `json:"flow"`
+	PAT  bool   `json:"pat,omitempty"`
+	Bulk bool   `json:"bulk,omitempty"`
 	// Reconnect says this login can refresh an existing account in place.
 	Reconnect bool     `json:"reconnect,omitempty"`
 	Fields    []string `json:"fields,omitempty"`
@@ -38,10 +37,9 @@ func (s *Service) Offer(e upstream.Entry) (Offer, bool) {
 	}
 	o := Offer{
 		Flow: e.OAuth.Flow, PAT: e.OAuth.PAT, Bulk: e.OAuth.Bulk,
-		AppFromAccount: e.OAuth.AppFromAccount,
-		Reconnect:      e.OAuth.RenewsInPlace(),
-		Fields:         e.OAuth.Fields,
-		Enabled:        !errors.Is(err, ErrDisabled),
+		Reconnect: e.OAuth.RenewsInPlace(),
+		Fields:    e.OAuth.Fields,
+		Enabled:   !errors.Is(err, ErrDisabled),
 	}
 	if d, ok := s.dials().Code[e.OAuth.Dialect]; ok {
 		o.Variants = d.Variants

@@ -20,9 +20,6 @@ import (
 
 // Errors only this file raises; the others are in flow.go.
 var (
-	// ErrApp means the request brought an application a provider does not take,
-	// or none to a provider that needs one.
-	ErrApp = errors.New("oauth: the login needs its own application, or takes none")
 	// ErrPublicBase means the login's redirect is the gateway's public address and
 	// none is known.
 	ErrPublicBase = errors.New("oauth: the login needs APP_URL to build its redirect")
@@ -100,8 +97,6 @@ type StartRequest struct {
 	// PublicBase is the address this gateway is reached at, or "" when none is
 	// known; only a login on the public redirect reads it.
 	PublicBase string
-	// App is the application that came with the request, or nil.
-	App *App
 	// Variant names which of a provider's several logins this is, when its data
 	// offers more than one: Kiro signs in through AWS SSO or through an identity
 	// provider, and only the second needs the user to choose which.
@@ -111,28 +106,9 @@ type StartRequest struct {
 	Reconnect string
 }
 
-// flowFor resolves the login of a request: the provider's own, or the one the
-// request's application rebuilds.
-func (s *Service) flowFor(provider string, app *App) (Flow, error) {
-	f, err := s.flow(provider)
-	if err != nil {
-		return Flow{}, err
-	}
-	if f.AppFromAccount != (app != nil) {
-		return Flow{}, ErrApp
-	}
-	if app == nil {
-		return f, nil
-	}
-	if f, err = f.WithApp(*app); err != nil {
-		return Flow{}, ErrApp
-	}
-	return f, nil
-}
-
 // Start opens a login.
 func (s *Service) Start(req StartRequest) (Started, error) {
-	f, err := s.flowFor(req.Provider, req.App)
+	f, err := s.flow(req.Provider)
 	if err != nil {
 		return Started{}, err
 	}
@@ -182,7 +158,7 @@ func (s *Service) Start(req StartRequest) (Started, error) {
 			paste = true
 		}
 	}
-	state, err := s.Sessions.Put(Session{Provider: f.Provider, Redirect: redirect, Verifier: verifier, Port: port, Bind: req.Bind, App: req.App, Variant: req.Variant, Reconnect: req.Reconnect})
+	state, err := s.Sessions.Put(Session{Provider: f.Provider, Redirect: redirect, Verifier: verifier, Port: port, Bind: req.Bind, Variant: req.Variant, Reconnect: req.Reconnect})
 	if err != nil {
 		if port != 0 && s.Listeners != nil {
 			s.Listeners.Release(port)
@@ -224,7 +200,7 @@ func (s *Service) finish(ctx context.Context, state string, in Input, allow func
 	if in.Failed {
 		return "", s.end(state, sess, "", CodeDenied)
 	}
-	f, err := s.flowFor(sess.Provider, sess.App)
+	f, err := s.flow(sess.Provider)
 	if err != nil {
 		return "", s.end(state, sess, "", CodeInput)
 	}
@@ -310,14 +286,6 @@ func (s *Service) save(ctx context.Context, f Flow, t Tokens, acc Account, recon
 	}
 	if len(deviceID) > 0 && deviceID[0] != "" {
 		psd = WithPSD(psd, deviceIDKey, deviceID[0])
-	}
-	if f.AppBase != "" {
-		psd = WithPSD(psd, "baseUrl", f.AppBase)
-		psd = WithPSD(psd, "clientId", f.ClientID)
-		if f.ClientSecret != "" {
-			psd = WithPSD(psd, "clientSecret", f.ClientSecret)
-		}
-		psd = WithPSD(psd, "authKind", "oauth")
 	}
 	if reconnect != "" {
 		if err := accounts.Reconnect(ctx, reconnect, f.Provider, acc.Email, fields, psd); err != nil {

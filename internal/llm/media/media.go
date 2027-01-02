@@ -89,6 +89,11 @@ type Client interface {
 	Do(ctx context.Context, method, target string, header map[string]string, body []byte) (status int, h http.Header, respBody []byte, err error)
 }
 
+// OnceClient sends one call that must not be replayed by the transport.
+type OnceClient interface {
+	DoOnce(ctx context.Context, method, target string, header map[string]string, body []byte) (status int, h http.Header, respBody []byte, err error)
+}
+
 // Call is what an adapter builds: the first HTTP call of a media request.
 type Call struct {
 	Method string

@@ -158,6 +158,10 @@ type Entry struct {
 	// ones below. An id the list does not name already reaches the executor; the
 	// flag is what a catalog or the dashboard reads.
 	PassthroughModels bool `json:"passthroughModels,omitempty"`
+	// SelfPrefixed marks a provider whose own namespace is part of its model
+	// ids: an id the list does not name, and that carries no namespace, is sent
+	// as "<provider>/<id>".
+	SelfPrefixed bool `json:"selfPrefixed,omitempty"`
 	// UserAgent is the value a call to this provider carries when nothing else
 	// named it, so a provider whose CLI runs on Node, Bun, Rust or Go looks like
 	// that runtime rather than like a browser. Empty leaves the browser identity.
@@ -415,6 +419,10 @@ type Model struct {
 	Params []string `json:"params,omitempty"`
 	// Dimensions is an embedding's vector length, when the provider fixes one.
 	Dimensions int `json:"dimensions,omitempty"`
+	// OutputDimensions are the variable vector sizes an embedding model accepts.
+	OutputDimensions []int `json:"outputDimensions,omitempty"`
+	// ImageGen marks a chat model that also serves image generation.
+	ImageGen bool `json:"imageGen,omitempty"`
 	// Transport overrides the service's format for one model (an STT vendor).
 	Transport string `json:"transport,omitempty"`
 	// Voices are the voices a speech model offers.

@@ -34,6 +34,19 @@ func itoa(n int) string {
 	return string(b)
 }
 
+func TestOllamaFetchIgnoresMimeTypeAndRejectsBlankContent(t *testing.T) {
+	header := http.Header{"Content-Type": []string{"text/html; charset=utf-8"}}
+	out, err := (Ollama{}).Parse(context.Background(), req("ollama", body("https://example.com/a", "markdown", 1000), &upstream.MediaConfig{}), nil, 200, header, []byte(`{"content":"page","title":"T"}`))
+	if err != nil || gjson.GetBytes(out.Body, "content.text").String() != "page" {
+		t.Fatalf("non-json MIME envelope: %v %s", err, out.Body)
+	}
+	for _, raw := range []string{`{"content":""}`, `{"content":"   \n"}`, `{"title":"only"}`} {
+		if _, err := (Ollama{}).Parse(context.Background(), req("ollama", body("https://example.com/a", "markdown", 1000), &upstream.MediaConfig{}), nil, 200, header, []byte(raw)); err == nil {
+			t.Errorf("%s was accepted", raw)
+		}
+	}
+}
+
 func TestTheVendorsReadTheirOwnAnswer(t *testing.T) {
 	cases := []struct {
 		name     string

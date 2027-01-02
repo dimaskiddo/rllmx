@@ -1,0 +1,17 @@
+{
+  "id": "upstage",
+  "alias": "upstage",
+  "category": "apikey",
+  "display": { "name": "Upstage" },
+  "transport": {
+    "baseUrl": "https://api.upstage.ai/v1/chat/completions"
+  },
+  "auth": {
+    "scheme": "bearer",
+    "header": "Authorization"
+  },
+  "models": [
+    { "id": "solar-mini-4-5", "name": "Solar Mini 4.5" },
+    { "id": "solar-pro-4", "name": "Solar Pro 4" }
+  ]
+}

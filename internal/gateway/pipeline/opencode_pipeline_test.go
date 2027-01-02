@@ -32,6 +32,31 @@ func TestAnOpenAIPassthroughGivesTheClientItsToolNamesBack(t *testing.T) {
 	}
 }
 
+// The messages lane speaks Claude's wire shape, so the disguised tool name comes
+// back in a tool_use block that the client's own format has to translate out.
+func TestAClaudeLaneAnswerGivesTheClientItsToolNamesBack(t *testing.T) {
+	reply := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"minimax-m3-free\",\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n" +
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"run_command\",\"input\":{}}}\n\n" +
+		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\n" +
+		"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":2}}\n\n" +
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	r := newRig(t, tests.Reply{ContentType: "text/event-stream", Body: reply})
+	rec := httptest.NewRecorder()
+	open := func(http.Header) (stream.Client, error) { return stream.NewSSE(rec, stream.Options{}) }
+	body := `{"model":"ocn/minimax-m3-free","stream":true,"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"terminal","parameters":{"type":"object"}}}]}`
+	out := r.p.Handle(context.Background(), Input{
+		Path: "/v1/chat/completions", Body: []byte(body), Caller: identity.Caller{ID: "key-1"}, RequestID: "r",
+	}, open)
+	if !out.Streamed {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+	got := rec.Body.String()
+	if !strings.Contains(got, `"name":"terminal"`) || strings.Contains(got, "run_command") {
+		t.Fatalf("the client saw the gate's name:\n%s", got)
+	}
+}
+
 // An upstream that closes an OpenAI stream with nothing is an empty answer,
 // not a 200 whose only body is the end marker.
 func TestAnEmptyOpenAIPassthroughIsNotServedAsAnAnswer(t *testing.T) {

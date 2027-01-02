@@ -99,7 +99,7 @@ func TestAQueryLineKeepsItsShapeButNotItsValues(t *testing.T) {
 }
 
 func TestSensitiveName(t *testing.T) {
-	for _, n := range []string{"password", "my_token", "api-key", "Authorization", "x_cookie", "client_secret", "apikey", "code_verifier", "private-key", "session_id", "Credentials"} {
+	for _, n := range []string{"password", "my_token", "api-key", "Authorization", "x_cookie", "client_secret", "apikey", "code_verifier", "private-key", "session_id", "Credentials", "x-api-key", "X-Api-Key"} {
 		if !SensitiveName(n) {
 			t.Errorf("%q should be sensitive", n)
 		}

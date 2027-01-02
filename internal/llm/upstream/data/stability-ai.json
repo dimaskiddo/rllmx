@@ -5,7 +5,12 @@
   "display": { "name": "Stability AI" },
   "media": {
     "serviceKinds": ["image"],
-    "imageConfig": { "baseUrl": "https://api.stability.ai/v2beta/stable-image/generate", "authType": "apikey", "authHeader": "bearer" }
+    "imageConfig": {
+      "baseUrl": "https://api.stability.ai/v2beta/stable-image/generate",
+      "authType": "apikey",
+      "authHeader": "bearer",
+      "retiredMessage": "Stability AI retired its image API on December 10, 2026. Select a different image provider."
+    }
   },
   "models": [
     { "id": "stable-image-ultra", "name": "Stable Image Ultra", "kind": "image", "params": ["size"] },

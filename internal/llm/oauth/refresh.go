@@ -83,13 +83,12 @@ type Refresher struct {
 	rejects rejectCount
 }
 
-// flowOf is the login an account renews with: the provider's own, or for a
-// provider whose application came with the account, the one stored with it. An
-// account that lost its application cannot be renewed.
 // dials returns the dialect table in force: an empty one follows the standard
 // calls only.
 func (r *Refresher) dials() Dialects { return r.Dialects }
 
+// FlowOf is the login an account renews with: the provider's own, with the
+// client a device dialect stored on the account when it registers one.
 func (r *Refresher) FlowOf(conn repository.Connection) (Flow, bool) {
 	f, ok := r.Flow(conn.Provider)
 	if !ok {
@@ -97,7 +96,7 @@ func (r *Refresher) FlowOf(conn repository.Connection) (Flow, bool) {
 	}
 	// A device dialect that registers its own client keeps that client on the
 	// account, since the pair belongs to the login and not to the provider.
-	if !f.AppFromAccount && r.dials().Device[f.Dialect].Refresh != nil {
+	if r.dials().Device[f.Dialect].Refresh != nil {
 		psd, _ := conn.Doc().GetRaw("providerSpecificData")
 		f.ClientID = gjson.Get(psd, "clientId").String()
 		f.ClientSecret = gjson.Get(psd, "clientSecret").String()
@@ -106,26 +105,14 @@ func (r *Refresher) FlowOf(conn repository.Connection) (Flow, bool) {
 	// A code dialect that signs in through an identity provider renews with the
 	// one the account used, which its own data recorded.
 	if d := r.dials().Code[f.Dialect]; d.Refresh != nil {
-		if !f.AppFromAccount {
-			psd, _ := conn.Doc().GetRaw("providerSpecificData")
-			names := slices.Sorted(maps.Keys(d.RenewParams))
-			for _, name := range names {
-				f.Params = append(append([]upstream.Param{}, f.Params...), upstream.Param{Name: name, Value: gjson.Get(psd, d.RenewParams[name]).String()})
-			}
-			return f, true
+		psd, _ := conn.Doc().GetRaw("providerSpecificData")
+		names := slices.Sorted(maps.Keys(d.RenewParams))
+		for _, name := range names {
+			f.Params = append(append([]upstream.Param{}, f.Params...), upstream.Param{Name: name, Value: gjson.Get(psd, d.RenewParams[name]).String()})
 		}
-	}
-	if !f.AppFromAccount {
 		return f, true
 	}
-	psd, _ := conn.Doc().GetRaw("providerSpecificData")
-	app := App{
-		BaseURL:      gjson.Get(psd, "baseUrl").String(),
-		ClientID:     gjson.Get(psd, "clientId").String(),
-		ClientSecret: gjson.Get(psd, "clientSecret").String(),
-	}
-	f, err := f.WithApp(app)
-	return f, err == nil
+	return f, true
 }
 
 func (r *Refresher) now() time.Time {

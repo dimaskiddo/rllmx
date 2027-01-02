@@ -27,7 +27,7 @@ const PROVIDER_ICONS = {
 
 // NO_ICON lists the providers with no mark file here; they keep the initials
 // tile instead of requesting a file that is not there.
-const NO_ICON = ["local-fetch", "runcrate", "synthetic", "opendesign-go", "deeprelay", "qwencloud", "desearch"];
+const NO_ICON = ["local-fetch", "runcrate", "synthetic", "opendesign-go", "deeprelay", "qwencloud", "desearch", "upstage"];
 
 // errorTag names the latest failure of a connection in the few words a card
 // shows. The store keeps a status code and a message, nothing richer.

@@ -572,12 +572,18 @@ func (c *Capabilities) table(provider, model string) (Capability, bool) {
 	apply := func(raw codec.RawMessage) { _ = codec.Unmarshal(raw, &out) }
 	names := modelNames(model)
 	owners := c.owners(provider)
-	for _, o := range owners {
-		for _, n := range names {
-			if raw, ok := c.caps.Providers[o][n]; ok {
-				apply(raw)
-				out.VisionSet = true
-				return out, true
+	for _, prefixed := range [2]bool{false, true} {
+		for _, o := range owners {
+			for _, n := range names {
+				key := n
+				if prefixed {
+					key = o + "/" + n
+				}
+				if raw, ok := c.caps.Providers[o][key]; ok {
+					apply(raw)
+					out.VisionSet = true
+					return out, true
+				}
 			}
 		}
 	}

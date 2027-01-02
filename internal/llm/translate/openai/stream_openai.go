@@ -51,7 +51,7 @@ func (r *openAIReader) Read(_ string, data []byte) []translate.Chunk {
 	if choice.Exists() {
 		d := choice.Get("delta")
 		ch.Text, ch.Reasoning = streamContent(d)
-		if r := StreamReasoning(d); r != "" {
+		if r := translate.ReasoningText(d); r != "" {
 			ch.Reasoning = r
 		}
 		if r.c.Taps() {
@@ -99,20 +99,6 @@ func (r *openAIReader) toolCall(tc gjson.Result) translate.ToolCallDelta {
 		d.ID = ""
 	}
 	return d
-}
-
-// StreamReasoning reads reasoning under the names providers use for it.
-func StreamReasoning(delta gjson.Result) string {
-	for _, k := range []string{"reasoning_content", "reasoning"} {
-		if v := delta.Get(k); v.Type == gjson.String && v.String() != "" {
-			return v.String()
-		}
-	}
-	var b strings.Builder
-	for _, d := range delta.Get("reasoning_details").Array() {
-		b.WriteString(d.Get("text").String())
-	}
-	return b.String()
 }
 
 // ReadErrorObject reads an error a stream carried: either a bare message or an

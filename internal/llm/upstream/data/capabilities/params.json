@@ -171,6 +171,12 @@
       "defaults": {
         "chat_template_kwargs.force_nonempty_content": true
       }
+    },
+    {
+      "provider": "upstage",
+      "drop": [
+        "client_metadata"
+      ]
     }
   ]
 }

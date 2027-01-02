@@ -39,9 +39,6 @@ type Session struct {
 	// DeviceExtra is what a device dialect kept for its poll: a mode flag, a
 	// one-off poll token. The browser never sees it.
 	DeviceExtra string
-	// App is the OAuth application that came with the request, for a login
-	// whose data asks for one. It lives here and in the stored account only.
-	App *App
 	// Variant is which of a provider's several logins this is.
 	Variant string
 	// Reconnect names the connection a finished login writes its tokens onto,

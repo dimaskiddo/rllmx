@@ -29,9 +29,6 @@ func TestTheLoaderChecksTheTransport(t *testing.T) {
 		"unknown holder":     {strings.Replace(withTransport(""), "/v1/chat", "/{region}/chat", 1), "placeholder"},
 		"credentials in url": {strings.Replace(withTransport(""), "https://x", "https://u:p@x", 1), "plain http"},
 		"account id holder":  {strings.Replace(withTransport(""), "/v1/chat", "/accounts/{accountId}/chat", 1), ""},
-		"base url holder":    {strings.Replace(withTransport(""), "https://x.example/v1", "{baseUrl}/api/v4", 1), ""},
-		"base url mid-path":  {strings.Replace(withTransport(""), "/v1/chat", "/{baseUrl}/chat", 1), "at its start"},
-		"base url twice":     {strings.Replace(withTransport(""), "https://x.example/v1", "{baseUrl}{baseUrl}", 1), "at its start"},
 		"clineEnvelope":      {withTransport(`,"quirks":{"clineEnvelope":true}`), ""},
 		"header over auth":   {`{"id":"a","category":"apikey","transport":{"baseUrl":"https://x.example/v1","headers":{"X-Api-Key":"k"}},"auth":{"scheme":"raw","header":"x-api-key"},"models":[]}`, "credential or framing"},
 	}
@@ -325,7 +322,7 @@ func TestAWorkOSAuthBlockMustNameTheAuthorizationHeaderOrAnotherOne(t *testing.T
 	}
 }
 
-func TestTheShippedClineAndGitLabFilesDeclareWhatTheirLoginsNeed(t *testing.T) {
+func TestTheShippedClineFilesDeclareWhatTheirLoginsNeed(t *testing.T) {
 	reg, err := Default()
 	if err != nil {
 		t.Fatal(err)
@@ -344,10 +341,6 @@ func TestTheShippedClineAndGitLabFilesDeclareWhatTheirLoginsNeed(t *testing.T) {
 				t.Errorf("%s header %s names a host runtime or product: %s", id, name, v)
 			}
 		}
-	}
-	g, _ := reg.ByID("gitlab")
-	if g.OAuth == nil || !g.OAuth.AppFromAccount || !g.OAuth.PAT || g.OAuth.Redirect != RedirectPublic || !strings.HasPrefix(g.Transport.BaseURL, BaseURLToken+"/") {
-		t.Fatalf("gitlab: %+v", g)
 	}
 	x, _ := reg.ByID("xai")
 	if x.OAuth == nil || x.OAuth.RedirectHost != "127.0.0.1" || x.OAuth.FixedPort != 56121 || x.OAuth.CallbackPath != "/callback" || x.OAuth.Hook != "xai" {

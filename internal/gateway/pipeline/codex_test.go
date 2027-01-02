@@ -317,3 +317,25 @@ func TestAnUntypedCompactionAnswerReachesTheClientAsItCame(t *testing.T) {
 		t.Fatalf("%d %s", out.Status, out.Body)
 	}
 }
+
+func TestATypedJSONErrorUnderA200IsNeverAnEmptySuccess(t *testing.T) {
+	for _, body := range []string{`{"detail":"Unauthorized"}`, `{"error":{"message":"nope"}}`, `{"status":"failed","output":[]}`} {
+		for _, path := range []string{"/v1/chat/completions", "/v1/responses/compact"} {
+			r := newRig(t, tests.Reply{ContentType: "application/json", Body: body})
+			r.conn("cdx", "k1")
+			out, _ := r.do(path, `{"model":"cdx/cm","messages":[{"role":"user","content":"hi"}],"input":"hi"}`)
+			if out.Status != 502 {
+				t.Errorf("%s %q: %d %s", path, body, out.Status, out.Body)
+			}
+		}
+	}
+}
+
+func TestAnUntypedJSONErrorKeepsTheUpstreamsWordsFromTheClient(t *testing.T) {
+	r := newRig(t, tests.Reply{Untyped: true, Body: `{"detail":"Unauthorized account acct-123"}`})
+	r.conn("cdx", "k1")
+	out, _ := r.do("/v1/chat/completions", `{"model":"cdx/cm","messages":[{"role":"user","content":"hi"}]}`)
+	if out.Status != 502 || strings.Contains(string(out.Body), "acct-123") {
+		t.Fatalf("%d %s", out.Status, out.Body)
+	}
+}

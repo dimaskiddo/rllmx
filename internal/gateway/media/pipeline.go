@@ -321,11 +321,14 @@ func (p *Pipeline) run(ctx context.Context, kind string, in Input, req parsed) O
 	if !p.mayCall(in.Caller, ref) {
 		return bad(http.StatusForbidden, failure.NotAllowed(model))
 	}
+	cfg := entry.Media.Config(kind)
+	if cfg != nil && cfg.RetiredMessage != "" {
+		return bad(http.StatusGone, cfg.RetiredMessage)
+	}
 	if out, ok := p.budget(ctx, in.Caller, row); !ok {
-		p.nameIntendedAccount(ctx, ref.Provider, ref.Model, model, in.ConnectionID, keyAuth(entry.Media.Config(kind)), row)
+		p.nameIntendedAccount(ctx, ref.Provider, ref.Model, model, in.ConnectionID, keyAuth(cfg), row)
 		return out
 	}
-	cfg := entry.Media.Config(kind)
 	if cfg == nil {
 		return bad(http.StatusBadRequest, "This provider does not serve that model here")
 	}
@@ -804,7 +807,13 @@ func (p *Pipeline) call(ctx context.Context, adapter media.Handler, req media.Re
 	if err != nil {
 		return media.Response{}, false, err
 	}
-	status, header, body, err := client.Do(cctx, call.Method, call.URL, call.Header, call.Body)
+	send := client.Do
+	if req.Kind == upstream.KindVideo && req.JobID == "" && call.Method == http.MethodPost {
+		if once, ok := client.(media.OnceClient); ok {
+			send = once.DoOnce
+		}
+	}
+	status, header, body, err := send(cctx, call.Method, call.URL, call.Header, call.Body)
 	if err != nil {
 		return media.Response{}, false, p.timedOut(ctx, cctx, err)
 	}

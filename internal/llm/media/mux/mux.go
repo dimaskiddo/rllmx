@@ -21,6 +21,7 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/media/ucweb"
 	"github.com/dimaskiddo/rllmx/internal/llm/media/veoaifree"
 	"github.com/dimaskiddo/rllmx/internal/llm/media/video"
+	"github.com/dimaskiddo/rllmx/internal/llm/media/voyage"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
 )
 
@@ -52,11 +53,12 @@ func New(o Options) *Table {
 func (t *Table) embeddings() {
 	shared := openai.Embeddings{}
 	for _, id := range []string{
-		"openai", "openrouter", "mistral", "voyage-ai", "fireworks", "together",
+		"openai", "openrouter", "mistral", "fireworks", "together",
 		"nebius", "nvidia", "jina-ai", "vercel-ai-gateway", "tokenrouter", "venice",
 	} {
 		t.add(shared, id)
 	}
+	t.add(voyage.Embeddings{}, "voyage-ai")
 	t.add(google.Embeddings{}, "gemini")
 	t.add(github.Embeddings{}, "github")
 	t.add(ollama.Embeddings{}, "ollama-local")
@@ -114,6 +116,7 @@ func (t *Table) audio() {
 		{tts.PlayHT{}, "playht"},
 		{tts.FishAudio{}, "fish-audio"},
 		{tts.NVIDIA{}, "nvidia"},
+		{tts.Deepgram{}, "deepgram"},
 		{tts.Coqui{}, "coqui"},
 		{tts.Tortoise{}, "tortoise"},
 		{stt.OpenAI{}, "openai"},

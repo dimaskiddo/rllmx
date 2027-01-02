@@ -1,14 +1,12 @@
 package pipeline
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
 
-	"github.com/dimaskiddo/rllmx/internal/store/repository"
 	"github.com/dimaskiddo/rllmx/tests"
 )
 
@@ -80,17 +78,4 @@ func FuzzUnwrapEnvelope(f *testing.F) {
 			t.Fatalf("unwrapped %q into a non-object %q", raw, out)
 		}
 	})
-}
-
-func TestAGitLabAccountOnAPlainHTTPServerSendsNothing(t *testing.T) {
-	r := newRig(t, tests.Reply{ContentType: "application/json", Body: okJSON})
-	if _, err := r.st.Connections().Create(context.Background(), repository.ConnInput{
-		Provider: "glb", AuthType: "apikey", Name: "g", Fields: map[string]string{"apiKey": `"glpat-1"`}, PSD: `{"baseUrl":"` + r.up.URL + `"}`,
-	}, nil); err != nil {
-		t.Fatal(err)
-	}
-	out, _ := r.run("/v1/chat/completions", `{"model":"glb/gm1","messages":[{"role":"user","content":"hi"}]}`)
-	if out.Status == 200 || len(r.up.Calls()) != 0 {
-		t.Fatalf("a plain http server address was used: %d, %d calls", out.Status, len(r.up.Calls()))
-	}
 }

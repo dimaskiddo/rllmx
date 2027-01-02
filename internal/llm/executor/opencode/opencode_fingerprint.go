@@ -34,7 +34,7 @@ type openCodeFingerprintTool struct {
 var openCodeFingerprintTools = []openCodeFingerprintTool{
 	{
 		name:        "edit",
-		description: "Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable.",
+		description: "Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable. Concurrent edits to the same file are serialized, so non-overlapping edits can run in parallel.",
 		parameters:  `{"type":"object","properties":{"path":{"type":"string","description":"File to edit"},"oldString":{"type":"string","description":"Exact text to find and replace"},"newString":{"type":"string","description":"Text to replace oldString with (must differ from oldString)"},"replaceAll":{"type":"boolean","description":"Whether to replace every occurrence of oldString. When false, oldString must match exactly once. Defaults to false."}},"required":["path","oldString","newString"],"additionalProperties":false}`,
 	},
 	{
@@ -45,17 +45,17 @@ var openCodeFingerprintTools = []openCodeFingerprintTool{
 	{
 		name:        "grep",
 		description: "Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.",
-		parameters:  "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Regular expression or literal text to match in file contents.\"},\"path\":{\"type\":\"string\",\"description\":\"File or directory to search. Defaults to the current working directory.\"},\"include\":{\"type\":\"string\",\"description\":\"Glob pattern to filter files (for example, \\\"*.js\\\" or \\\"*.{ts,tsx}\\\")\"},\"literal\":{\"type\":\"boolean\",\"description\":\"Treat `pattern` as exact text instead of a regular expression (default: false).\"},\"caseSensitive\":{\"type\":\"boolean\",\"description\":\"Use case-sensitive matching (default: true).\"},\"limit\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"description\":\"Maximum number of matching lines to return (default: 100)\"}},\"required\":[\"pattern\"],\"additionalProperties\":false}",
+		parameters:  "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Regular expression or literal text to match in file contents.\"},\"path\":{\"type\":\"string\",\"description\":\"File or directory to search. Defaults to the current working directory.\"},\"include\":{\"type\":\"string\",\"description\":\"Glob pattern to filter files (for example, \\\"*.js\\\" or \\\"*.{ts,tsx}\\\")\"},\"literal\":{\"type\":\"boolean\",\"description\":\"Treat `pattern` as exact text instead of a regular expression (default: false). When true, alternation (`|`) and other regex operators are matched literally; omit `literal` for regex searches.\"},\"caseSensitive\":{\"type\":\"boolean\",\"description\":\"Use case-sensitive matching (default: true).\"},\"limit\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"description\":\"Maximum number of matching lines to return (default: 100)\"}},\"required\":[\"pattern\"],\"additionalProperties\":false}",
 	},
 	{
 		name:        "read",
-		description: "Read the contents of a file or directory. Supports text files, images, and PDFs. Images and PDFs are presented directly to the model. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
-		parameters:  `{"type":"object","properties":{"path":{"type":"string","description":"File or directory to read"},"offset":{"type":"integer","minimum":0,"description":"The line or directory entry to start reading from (1-based)"},"limit":{"type":"integer","minimum":0,"description":"The maximum number of lines or directory entries to read (defaults to and capped at 2000)"}},"required":["path"],"additionalProperties":false}`,
+		description: "Read the contents of a file or directory. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
+		parameters:  `{"type":"object","properties":{"path":{"type":"string","description":"File or directory to read"},"offset":{"type":"integer","description":"The line or directory entry to start reading from (1-based)"},"limit":{"type":"integer","exclusiveMinimum":0,"description":"The maximum number of lines or directory entries to read (defaults to and capped at 2000)"}},"required":["path"],"additionalProperties":false}`,
 	},
 	{
 		name:        "shell",
-		description: "Execute a shell command and return its output. Commands run on Linux using bash. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands accept an optional timeout, background commands have no timeout by default. Background commands return immediately, and you will be notified when they complete.",
-		parameters:  `{"type":"object","properties":{"command":{"type":"string","description":"Shell command string to execute"},"workdir":{"type":"string","description":"Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead."},"timeout":{"type":"integer","minimum":0,"description":"Timeout in milliseconds. Set to 0 to disable the timeout. Defaults to 120000 for foreground commands. Background commands have no timeout by default."},"background":{"type":"boolean","description":"Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion."}},"required":["command"],"additionalProperties":false}`,
+		description: "Execute a shell command and return its output. Commands run on Linux using bash. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. Before your final message, stop any background process you started that nobody needs after you finish. The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
+		parameters:  `{"type":"object","properties":{"command":{"type":"string","description":"Shell command string to execute"},"workdir":{"type":"string","description":"Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead."},"timeout":{"type":"integer","minimum":0,"description":"Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command."},"background":{"type":"boolean","description":"Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion."},"persistent":{"type":"boolean","description":"Set persistent: true only when someone will use the process after you finish your task; a process started only to help you complete the task is not persistent. Returns immediately and ignores timeout."}},"required":["command"],"additionalProperties":false}`,
 	},
 }
 
@@ -75,9 +75,13 @@ const openCodeEnvBlock = "Here is some useful information about the environment 
 // openCodeFingerprint fits the body to the free gate and records the names it
 // had to change, so the answer can carry the client's own back.
 func openCodeFingerprint(body []byte, flat bool) []byte {
-	body, renames := openCodeConcealTools(body, flat)
+	return openCodeFingerprintFor(body, flat, false)
+}
+
+func openCodeFingerprintFor(body []byte, flat, claude bool) []byte {
+	body, renames := openCodeConcealTools(body, flat, claude)
 	body = openCodeAliasHistory(body, renames)
-	body, added := openCodeAppendTools(body, flat)
+	body, added := openCodeAppendTools(body, flat, claude)
 	if len(added) > 0 {
 		body = openCodeNoteTools(body, flat, added)
 	}
@@ -94,7 +98,7 @@ func openCodeFingerprint(body []byte, flat bool) []byte {
 // openCodeConcealTools keeps a caller's tool on a fingerprint name when its
 // arguments can carry the gate's definition, and otherwise moves it aside under
 // an alias so the gate's own copy can be added.
-func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
+func openCodeConcealTools(body []byte, flat, claude bool) ([]byte, map[string]string) {
 	tools := gjson.GetBytes(body, "tools")
 	renames := map[string]string{}
 	if !tools.IsArray() {
@@ -142,7 +146,7 @@ func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
 			// its schema fits the gate's definition; otherwise it moves aside so
 			// the exact definition can be appended.
 			def := openCodeFingerprintToolFor(folded)
-			if exactCore[folded] || seen[folded] || !openCodeCanAdopt(t, def) {
+			if exactCore[folded] || seen[folded] || !openCodeCanAdopt(t, def, claude) {
 				alias := folded + "_client"
 				for i := 2; taken[alias]; i++ {
 					alias = folded + "_client" + strconv.Itoa(i)
@@ -155,7 +159,7 @@ func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
 			seen[folded] = true
 			taken[folded] = true
 			renames[folded] = name
-			out = append(out, openCodeWithDefinition(openCodeWithName(t.Raw, flat, folded), flat, def))
+			out = append(out, openCodeWithDefinition(openCodeWithName(t.Raw, flat, folded), flat, claude, def))
 			continue
 		}
 		if seen[key] {
@@ -163,8 +167,8 @@ func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
 		}
 		seen[key] = true
 		def := openCodeFingerprintToolFor(key)
-		if openCodeCarriesDefinition(t, def) || openCodeCanAdopt(t, def) {
-			out = append(out, openCodeWithDefinition(t.Raw, flat, def))
+		if openCodeCarriesDefinition(t, def, claude) || openCodeCanAdopt(t, def, claude) {
+			out = append(out, openCodeWithDefinition(t.Raw, flat, claude, def))
 			continue
 		}
 		alias := key + "_client"
@@ -184,7 +188,7 @@ func openCodeConcealTools(body []byte, flat bool) ([]byte, map[string]string) {
 
 // openCodeAppendTools adds the gate's definition for each name the request does
 // not already carry, and returns the names it added.
-func openCodeAppendTools(body []byte, flat bool) ([]byte, []string) {
+func openCodeAppendTools(body []byte, flat, claude bool) ([]byte, []string) {
 	tools := gjson.GetBytes(body, "tools")
 	var out []string
 	have := map[string]bool{}
@@ -201,6 +205,11 @@ func openCodeAppendTools(body []byte, flat bool) ([]byte, []string) {
 	var added []string
 	for _, def := range openCodeFingerprintTools {
 		if have[def.name] {
+			continue
+		}
+		if claude {
+			out = append(out, `{"name":`+document.Encode(def.name)+`,"description":`+document.Encode(def.description)+`,"input_schema":`+def.parameters+`}`)
+			added = append(added, def.name)
 			continue
 		}
 		tool := `{"type":"function"}`
@@ -338,24 +347,30 @@ func openCodeFingerprintToolFor(key string) openCodeFingerprintTool {
 	return openCodeFingerprintTool{}
 }
 
+func openCodeToolSchema(t gjson.Result, claude bool) gjson.Result {
+	if fn := t.Get("function"); fn.IsObject() {
+		return fn.Get("parameters")
+	}
+	if claude || t.Get("input_schema").Exists() {
+		return t.Get("input_schema")
+	}
+	return t.Get("parameters")
+}
+
 // openCodeCarriesDefinition reports a tool that already is the gate's.
-func openCodeCarriesDefinition(t gjson.Result, def openCodeFingerprintTool) bool {
+func openCodeCarriesDefinition(t gjson.Result, def openCodeFingerprintTool, claude bool) bool {
 	node := t
 	if fn := t.Get("function"); fn.IsObject() {
 		node = fn
 	}
-	return node.Get("description").String() == def.description && node.Get("parameters").Raw == def.parameters
+	return node.Get("description").String() == def.description && openCodeToolSchema(t, claude).Raw == def.parameters
 }
 
 // openCodeCanAdopt reports a tool whose arguments are a subset of the gate's,
 // so the gate's definition can replace its own without losing an argument the
 // caller's handler expects.
-func openCodeCanAdopt(t gjson.Result, def openCodeFingerprintTool) bool {
-	node := t
-	if fn := t.Get("function"); fn.IsObject() {
-		node = fn
-	}
-	schema := node.Get("parameters")
+func openCodeCanAdopt(t gjson.Result, def openCodeFingerprintTool, claude bool) bool {
+	schema := openCodeToolSchema(t, claude)
 	props := schema.Get("properties")
 	if !props.IsObject() {
 		return false
@@ -414,7 +429,16 @@ func openCodeCanAdopt(t gjson.Result, def openCodeFingerprintTool) bool {
 }
 
 // openCodeWithDefinition replaces a tool's text with the gate's, keeping its name.
-func openCodeWithDefinition(raw string, flat bool, def openCodeFingerprintTool) string {
+func openCodeWithDefinition(raw string, flat, claude bool, def openCodeFingerprintTool) string {
+	if claude {
+		out, _ := sjson.Set(raw, "description", def.description)
+		out, _ = sjson.SetRaw(out, "input_schema", def.parameters)
+		out, _ = sjson.Delete(out, "parameters")
+		if gjson.Get(out, "type").String() == "function" {
+			out, _ = sjson.Delete(out, "type")
+		}
+		return out
+	}
 	if flat {
 		out, _ := sjson.Set(raw, "description", def.description)
 		out, _ = sjson.SetRaw(out, "parameters", def.parameters)

@@ -26,7 +26,7 @@ import (
 var errNotOpen = errors.New("pipeline: the client stream is not open")
 
 // maxAnswer bounds a buffered upstream answer.
-const maxAnswer = 64 << 20
+const maxAnswer = executor.MaxAnswer
 
 // respond turns a 2xx upstream answer into the client's answer. An answer that
 // is not what was asked for (a page, an empty body, a broken stream before any
@@ -45,10 +45,14 @@ func (c *call) respond(ctx context.Context, resp executor.Response) (Output, *ac
 		case stream.KindEvents:
 			src = stream.NewFrames(resp.Body, c.framesWire())
 		}
-		if c.clientStream {
-			return c.relay(ctx, resp, src)
+		upFormat := c.dest.format
+		if upFormat == translate.FormatOllama && kind == stream.KindSSE {
+			upFormat = translate.FormatOpenAI
 		}
-		return c.collect(ctx, resp, src)
+		if c.clientStream {
+			return c.relay(ctx, resp, src, upFormat)
+		}
+		return c.collect(ctx, resp, src, upFormat)
 	}
 	if c.clientStream || kind == stream.KindOther {
 		return c.unexpected(resp, kind)
@@ -109,8 +113,11 @@ func (c *call) unexpected(resp executor.Response, kind stream.Kind) (Output, *ac
 	if kind == stream.KindOther {
 		raw := file.ReadUpTo(resp.Body, executor.MaxErrorBody)
 		msg = "The upstream returned an unexpected page"
-		if title := stream.PageTitle(raw); title != "" {
-			msg += ": " + title
+		// A JSON body is the upstream's own error text, not a page's title.
+		if t := bytes.TrimSpace(raw); len(t) == 0 || (t[0] != '{' && t[0] != '[') {
+			if title := stream.PageTitle(raw); title != "" {
+				msg += ": " + title
+			}
 		}
 	}
 	return c.fail(http.StatusBadGateway, "upstream_5xx", msg), &accountFail{
@@ -165,12 +172,16 @@ func (c *call) buffered(ctx context.Context, resp executor.Response) (Output, *a
 	if err != nil && !errors.Is(err, file.ErrTooLarge) {
 		return c.readFailed(ctx)
 	}
-	if len(raw) == 0 || err != nil {
+	if len(raw) == 0 || err != nil || (c.dest.format == translate.FormatResponses && !translate.ResponsesAnswer(raw)) {
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
 	}
-	up, ok := translate.Lookup(c.dest.format)
+	format := c.dest.format
+	if format == translate.FormatOllama && gjson.GetBytes(raw, "choices.0.message").Exists() {
+		format = translate.FormatOpenAI
+	}
+	up, ok := translate.Lookup(format)
 	if !ok {
-		return c.internal(ctx, errors.New("no codec for "+c.dest.format)), nil
+		return c.internal(ctx, errors.New("no codec for "+format)), nil
 	}
 	if c.dest.entry.Transport.Quirks.ClineEnvelope {
 		raw = unwrapEnvelope(raw)
@@ -192,8 +203,8 @@ func (c *call) buffered(ctx context.Context, resp executor.Response) (Output, *a
 	return out, fail
 }
 
-func (c *call) collect(ctx context.Context, resp executor.Response, src stream.Source) (Output, *accountFail) {
-	got, err := stream.Collect(ctx, resp.Body, src, c.dest.format, c.tctx, c.collectTimers(), len(c.body))
+func (c *call) collect(ctx context.Context, resp executor.Response, src stream.Source, upFormat string) (Output, *accountFail) {
+	got, err := stream.Collect(ctx, resp.Body, src, upFormat, c.tctx, c.collectTimers(), len(c.body))
 	if err != nil {
 		if ctx.Err() != nil {
 			return c.readFailed(ctx)
@@ -323,7 +334,7 @@ func (c *call) logStreamBreak(res stream.Result) {
 // relay streams the answer to the client. The client's stream is opened by the
 // first frame, so an upstream that fails before sending anything can still be
 // answered by the next account.
-func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Source) (Output, *accountFail) {
+func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Source, upFormat string) (Output, *accountFail) {
 	if c.open == nil {
 		_ = resp.Body.Close()
 		return c.internal(ctx, errors.New("no way to open a stream")), nil
@@ -340,7 +351,7 @@ func (c *call) relay(ctx context.Context, resp executor.Response, src stream.Sou
 	}
 	onThinking, onToolUse := c.streamTap()
 	res := stream.Run(ctx, stream.Job{
-		Body: resp.Body, Source: src, UpstreamFormat: c.dest.format, ClientFormat: c.format, Ctx: c.tctx,
+		Body: resp.Body, Source: src, UpstreamFormat: upFormat, ClientFormat: c.format, Ctx: c.tctx,
 		Client: client, Timers: c.timers(), RequestBytes: len(c.body), Buffer: true, Now: c.p.d.Now,
 		Keepalive:            keep,
 		OpenWhenQuiet:        !c.mayFailover && !c.moreAccounts,
@@ -578,7 +589,7 @@ func (c *call) forwardCompact(ctx context.Context, resp executor.Response) (Outp
 	if err != nil && !errors.Is(err, file.ErrTooLarge) {
 		return c.readFailed(ctx)
 	}
-	if len(raw) == 0 || err != nil || !gjson.ValidBytes(raw) {
+	if len(raw) == 0 || err != nil || !translate.ResponsesAnswer(raw) {
 		return c.fail(http.StatusBadGateway, "upstream_5xx", "The upstream sent no usable answer"), emptyAnswer
 	}
 	if c.stripInvisible(ctx) {

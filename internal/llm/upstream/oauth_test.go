@@ -43,8 +43,6 @@ func TestALoginBlockIsValidatedAtLoad(t *testing.T) {
 		{"an unknown redirect host", `"redirect":"fixed","fixedPort":1455,"callbackPath":"/cb","redirectHost":"example.com","exchange":"json","refresh":{"encoding":"json","leadSeconds":300}`, "redirectHost"},
 		{"a loopback redirect host", `"redirect":"fixed","fixedPort":1455,"callbackPath":"/cb","redirectHost":"127.0.0.1","exchange":"json","refresh":{"encoding":"json","leadSeconds":300}`, ""},
 		{"a redirect host on a local redirect", local + `,"redirectHost":"127.0.0.1"`, "fixed redirect"},
-		{"an application from the account", local + `,"appFromAccount":true`, ""},
-		{"an application on a fixed redirect", `"redirect":"fixed","fixedPort":1455,"callbackPath":"/cb","exchange":"json","appFromAccount":true,"refresh":{"encoding":"json","leadSeconds":300}`, "appFromAccount"},
 		{"a refresh address that is not https", `"redirect":"local","exchange":"json","refresh":{"encoding":"json","leadSeconds":1,"url":"http://a.example/r"}`, "https"},
 		{"a placeholder the code-pkce flow does not fill", local + `,"params":[{"name":"a","value":"{redirect}"}]`, "placeholder"},
 		{"the nonce placeholder", local + `,"params":[{"name":"nonce","value":"{nonce}"}]`, ""},
@@ -225,13 +223,11 @@ func TestALoginRenewsInPlaceOnlyWhenNothingTiesItsTokensElsewhere(t *testing.T) 
 		o    *OAuth
 		want bool
 	}{
-		"a plain code login":          {&OAuth{Flow: FlowCode}, true},
-		"a device login":              {&OAuth{Flow: FlowDevice}, true},
-		"a provider that says no":     {&OAuth{Flow: FlowCodePKCE, NoReconnect: true}, false},
-		"an application of its own":   {&OAuth{Flow: FlowCode, AppFromAccount: true}, false},
-		"an import":                   {&OAuth{Flow: FlowImport}, false},
-		"no login at all":             {nil, false},
-		"an own application and a no": {&OAuth{Flow: FlowCode, AppFromAccount: true, NoReconnect: true}, false},
+		"a plain code login":      {&OAuth{Flow: FlowCode}, true},
+		"a device login":          {&OAuth{Flow: FlowDevice}, true},
+		"a provider that says no": {&OAuth{Flow: FlowCodePKCE, NoReconnect: true}, false},
+		"an import":               {&OAuth{Flow: FlowImport}, false},
+		"no login at all":         {nil, false},
 	} {
 		if got := tc.o.RenewsInPlace(); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)

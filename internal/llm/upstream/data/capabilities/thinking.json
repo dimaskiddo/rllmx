@@ -14,6 +14,14 @@
       "high",
       "xhigh"
     ],
+    "openai-responses": [
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
     "claude-adaptive": [
       "none",
       "low",
@@ -502,6 +510,19 @@
     {
       "provider": "opencode-go",
       "pattern": "*muse-ember*",
+      "levels": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "provider": "upstage",
+      "pattern": "solar-*",
       "levels": [
         "none",
         "minimal",

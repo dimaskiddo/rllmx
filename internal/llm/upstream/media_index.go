@@ -31,6 +31,9 @@ func (r *Registry) indexMedia(e Entry) {
 		if m.Kind != "" && m.Kind != KindLLM {
 			add(m.Kind, m.ID)
 		}
+		if m.ImageGen && m.Kind != KindImage {
+			add(KindImage, m.ID)
+		}
 	}
 	for _, kind := range []string{KindEmbedding, KindImage, KindTTS, KindSTT, KindVideo, KindSearch, KindFetch} {
 		cfg := e.Media.Config(kind)

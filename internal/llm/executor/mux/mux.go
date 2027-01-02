@@ -72,7 +72,8 @@ type Options struct {
 	// Google AI plan never sends them back.
 	Placeholders []string
 	// FirstEvent is how long an Antigravity stream may stay silent after its
-	// headers before the attempt is failed over; zero waits without a bound.
+	// headers before the attempt is failed over, and how long a Codex stream with
+	// no content type may take to begin; zero waits without a bound.
 	FirstEvent time.Duration
 }
 

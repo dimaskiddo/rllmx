@@ -92,7 +92,7 @@ var (
 	// redirectHosts are the names a fixed redirect may use for this machine.
 	redirectHosts = map[string]bool{"": true, "localhost": true, "127.0.0.1": true}
 	encodings     = map[string]bool{EncodingJSON: true, EncodingForm: true}
-	hooks         = map[string]bool{"": true, "codex": true, "github": true, "muse": true, "nous": true, "kilocode": true, "grokCli": true, "gitlab": true, "xai": true, "google": true, "antigravity": true, "kiro": true, "kiroSocial": true, "zed": true, "freebuff": true, "qoder": true, "kimchi": true}
+	hooks         = map[string]bool{"": true, "codex": true, "github": true, "muse": true, "nous": true, "kilocode": true, "grokCli": true, "xai": true, "google": true, "antigravity": true, "kiro": true, "kiroSocial": true, "zed": true, "freebuff": true, "qoder": true, "kimchi": true}
 	mints         = map[string]bool{"": true, MintCopilot: true}
 	// refreshHooks run after a token renewal; dialects replace the start and the
 	// poll of a device login that does not follow RFC 8628.
@@ -149,9 +149,6 @@ type OAuth struct {
 	// RedirectHost names this machine in a fixed redirect: localhost (default) or
 	// 127.0.0.1, for a client registered that way.
 	RedirectHost string `json:"redirectHost,omitempty"`
-	// AppFromAccount marks a login whose OAuth application and server address come
-	// with the request that starts it, not from configuration.
-	AppFromAccount bool `json:"appFromAccount,omitempty"`
 	// NoPKCE sends no code challenge and no verifier, for a client registered
 	// without it that authenticates with a secret instead (Google).
 	NoPKCE bool `json:"noPkce,omitempty"`
@@ -408,9 +405,6 @@ func (o *OAuth) validateFlow() error {
 	if o.NoPKCE && o.Flow != FlowCodePKCE {
 		return errors.New("oauth.noPkce belongs to the code-pkce flow")
 	}
-	if o.AppFromAccount && (o.Redirect == RedirectFixed || o.NoClient || o.Flow != FlowCodePKCE) {
-		return errors.New("oauth.appFromAccount needs a code-pkce login on the local or public redirect with a client")
-	}
 	if o.Flow == FlowCode {
 		return o.validateCode()
 	}
@@ -522,11 +516,9 @@ func (o *OAuth) validateDialect() error {
 }
 
 // RenewsInPlace reports a login that can refresh an existing account: not one
-// marked noReconnect, not one that brings its own application with the account
-// (its tokens belong to that application), and not an import, which has no
-// login to repeat.
+// marked noReconnect and not an import, which has no login to repeat.
 func (o *OAuth) RenewsInPlace() bool {
-	return o != nil && !o.NoReconnect && !o.AppFromAccount && o.Flow != FlowImport
+	return o != nil && !o.NoReconnect && o.Flow != FlowImport
 }
 
 // UsesDeviceID reports whether a call header asks for the account's device id.

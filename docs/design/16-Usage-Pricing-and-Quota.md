@@ -70,6 +70,8 @@ A synced catalog's context tier keeps the base card's rate for any it leaves out
 - Computed at completion and stored in the row, so a later price change never rewrites history.
 - The embedded file makes cost work on an empty database. `/api/pricing` reads the merged cards, `PATCH` merges cards into the stored rows and `DELETE ?provider[&model]` restores the embedded rate. A write resets and warms the price table, so the next request prices with the new numbers (D355).
 
+The 0.6.13 baseline adds Upstage Solar list prices: `solar-mini-4-5` 0.10/0.40/0.01/0.40 and `solar-pro-4` 0.30/1.20/0.06/1.20 (input/output/cached/reasoning per million tokens).
+
 ### Quota
 
 The Antigravity limits are read by `internal/llm/quota` for the selector; Gemini 4 Carbon counts toward the general Gemini pool, so its three tiers are among the models whose quota is kept.

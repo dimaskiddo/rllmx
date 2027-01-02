@@ -1,6 +1,7 @@
 {
   "id": "nvidia",
   "alias": "nvidia",
+  "selfPrefixed": true,
   "category": "freeTier",
   "display": {
     "name": "NVIDIA NIM"

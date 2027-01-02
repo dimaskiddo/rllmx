@@ -122,3 +122,42 @@ func TestAZenRefusalRetiresTheConversationsSession(t *testing.T) {
 		t.Error("a refused Zen id was sent again")
 	}
 }
+
+func TestAZenRateLimitKeepsTheConversationsSession(t *testing.T) {
+	up := tests.NewUpstream(t, tests.Reply{Status: http.StatusTooManyRequests, Body: "{}"}, tests.Reply{Body: "{}"})
+	keyed := &OpenCodeKeyed{
+		Default: &executor.Default{Client: up.Server.Client()},
+		Zen:     true,
+		Now:     func() time.Time { return time.UnixMilli(1_700_000_000_000) },
+	}
+	req := executor.Request{
+		URL: up.URL, Key: "k", Model: "glm-5",
+		Body: []byte(`{"model":"glm-5"}`), Auth: llm.Bearer(), Session: "conv-1",
+	}
+	for range 2 {
+		if _, err := keyed.Execute(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := up.Calls()
+	if calls[0].Header.Get("x-opencode-session") != calls[1].Header.Get("x-opencode-session") {
+		t.Error("a rate limit retired a session the gate had not refused")
+	}
+}
+
+func TestTheFreeLaneSendsTheKeyAnAccountHasAndThePublicWordOtherwise(t *testing.T) {
+	for name, tc := range map[string]struct{ key, want string }{
+		"an account key": {"sk-real", "Bearer sk-real"},
+		"no key":         {"", "Bearer public"},
+	} {
+		up := tests.NewUpstream(t, tests.Reply{Body: "{}"})
+		req := openCodeFreeReq(up, "glm-5")
+		req.Key = tc.key
+		if _, err := freeLane(up).Execute(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		if got := up.Calls()[0].Header.Get("Authorization"); got != tc.want {
+			t.Errorf("%s: Authorization = %q, want %q", name, got, tc.want)
+		}
+	}
+}

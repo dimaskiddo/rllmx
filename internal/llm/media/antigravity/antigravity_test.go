@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -49,6 +50,52 @@ func TestAModelSuffixChoosesTheRatio(t *testing.T) {
 	}
 	if _, ratio := modelAndRatio("m", "1024x1024", "4:3"); ratio != "4:3" {
 		t.Fatalf("ratio %s", ratio)
+	}
+}
+
+func TestAnUnsupportedImageModelIsRefused(t *testing.T) {
+	_, err := (Images{}).Build(context.Background(), media.Request{
+		Kind: upstream.KindImage, WireModel: "gemini-2.5-pro", Entry: antigravityEntry(),
+		Credential: "tok", Account: map[string]string{"projectId": "p"}, Body: []byte(`{"prompt":"x"}`),
+	}, nil)
+	if err == nil || !strings.Contains(err.Error(), "not an Antigravity image model") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestNanoBananaImageConfigOmitsSampling(t *testing.T) {
+	call, err := (Images{}).Build(context.Background(), media.Request{
+		Kind: upstream.KindImage, WireModel: "gemini-nano-banana-3", Entry: antigravityEntry(),
+		Credential: "tok", Account: map[string]string{"projectId": "p"},
+		Body: []byte(`{"prompt":"a cat","size":"1024x1792"}`),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := gjson.ParseBytes(call.Body)
+	if body.Get("model").String() != "gemini-nano-banana-3" || body.Get("requestType").String() != "image_gen" {
+		t.Fatalf("%s", call.Body)
+	}
+	if body.Get("request.generationConfig.imageConfig.aspectRatio").String() != "9:16" {
+		t.Fatalf("%s", call.Body)
+	}
+	for _, f := range []string{"temperature", "topP", "topK", "maxOutputTokens"} {
+		if body.Get("request.generationConfig." + f).Exists() {
+			t.Errorf("%s reached Nano Banana: %s", f, call.Body)
+		}
+	}
+}
+
+func TestAnEmptyImageModelUsesTheDefault(t *testing.T) {
+	call, err := (Images{}).Build(context.Background(), media.Request{
+		Kind: upstream.KindImage, Entry: antigravityEntry(), Credential: "tok",
+		Account: map[string]string{"projectId": "p"}, Body: []byte(`{"prompt":"x"}`),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gjson.GetBytes(call.Body, "model").String(); got != "gemini-3.1-flash-image" {
+		t.Fatalf("model %q", got)
 	}
 }
 

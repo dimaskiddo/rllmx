@@ -24,17 +24,11 @@ var regionID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // Placeholders a provider's address may hold; the executor fills them from the
 // account's data.
-const (
-	AccountIDToken = "{accountId}"
-	// BaseURLToken is the server address the account was connected to, for a
-	// provider that runs on the user's own instance.
-	BaseURLToken = "{baseUrl}"
-)
+const AccountIDToken = "{accountId}"
 
 // probeAddress is an address with its placeholders replaced by a host that
 // parses, so the address can be checked before any account exists.
 func probeAddress(addr string) string {
-	addr = strings.ReplaceAll(addr, BaseURLToken, "https://x")
 	return strings.ReplaceAll(addr, AccountIDToken, "x")
 }
 
@@ -117,7 +111,7 @@ func (t *Transport) validate(executor, authHeader string, mediaOnly bool) error 
 }
 
 // thinkingFormats are the shapes a provider may fix for all its models.
-var thinkingFormats = map[string]bool{"openai": true, "claude-adaptive": true, "claude-budget": true, "zai": true, "qwen": true, "kimi": true, "nous": true, "deepseek": true, "tokenrouter": true}
+var thinkingFormats = map[string]bool{"openai": true, "openai-responses": true, "claude-adaptive": true, "claude-budget": true, "zai": true, "qwen": true, "kimi": true, "nous": true, "deepseek": true, "tokenrouter": true}
 
 // maxLanes bounds the endpoints one provider may name: one per wire format.
 const maxLanes = 4
@@ -242,9 +236,6 @@ func (t *Transport) checkAddress(executor string, mediaOnly bool) error {
 			return errors.New("transport.baseUrl is required")
 		}
 		return nil
-	}
-	if strings.Count(t.BaseURL, BaseURLToken) > 1 || (strings.Contains(t.BaseURL, BaseURLToken) && !strings.HasPrefix(t.BaseURL, BaseURLToken)) {
-		return errors.New("transport.baseUrl may hold {baseUrl} once, at its start")
 	}
 	probe := probeAddress(t.BaseURL)
 	if strings.ContainsAny(probe, "{}") {

@@ -94,6 +94,10 @@ type Voice struct {
 // MediaConfig is one service's address, credential shape and model list.
 type MediaConfig struct {
 	BaseURL string `json:"baseUrl,omitempty"`
+	// AuraURL is a second address some speech vendors use for Aura voices.
+	AuraURL string `json:"auraUrl,omitempty"`
+	// RetiredMessage marks a service the vendor has retired; requests get it as 410.
+	RetiredMessage string `json:"retiredMessage,omitempty"`
 	// Path is appended to the base address for a service whose model is a path
 	// segment (an embedding model, a TTS voice).
 	Path       string `json:"path,omitempty"`
@@ -314,6 +318,9 @@ func (c *MediaConfig) validateAddress() error {
 	if c.BaseURL != "" && !validMediaBase(c.BaseURL, c.AuthType) {
 		return errors.New("a media address is not a plain URL")
 	}
+	if c.AuraURL != "" && !validMediaBase(c.AuraURL, c.AuthType) {
+		return errors.New("a media aura address is not a plain URL")
+	}
 	if len(c.Format) > 64 || text.HasASCIIControl(c.Format) {
 		return errors.New("a media format has a bad name")
 	}
@@ -357,6 +364,9 @@ func (c *MediaConfig) validateFields() error {
 	if len(c.Path) > maxNameBytes || text.HasASCIIControl(c.Path) {
 		return errors.New("a media path has a bad value")
 	}
+	if len(c.RetiredMessage) > 512 || text.HasASCIIControl(c.RetiredMessage) {
+		return errors.New("a media retired message has a bad value")
+	}
 	if c.ValidateURL != "" {
 		u, err := url.Parse(c.ValidateURL)
 		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
@@ -385,7 +395,7 @@ func (c *MediaConfig) validateModels(chatModels map[string]bool) error {
 		if len(m.Name) > maxNameBytes || text.HasASCIIControl(m.Name) || len(m.UpstreamID) > maxNameBytes || text.HasASCIIControl(m.UpstreamID) {
 			return errors.New("a media model has a bad name")
 		}
-		if m.Dimensions < 0 || m.Dimensions > 1<<20 || len(m.Params) > 32 {
+		if m.Dimensions < 0 || m.Dimensions > MaxDimension || len(m.Params) > 32 {
 			return errors.New("a media model has a bad dimension")
 		}
 		for _, p := range m.Params {

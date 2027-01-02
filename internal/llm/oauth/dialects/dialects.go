@@ -13,7 +13,6 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/cursor"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/freebuff"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/github"
-	"github.com/dimaskiddo/rllmx/internal/llm/oauth/gitlab"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/google"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/kilocode"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth/kimchi"
@@ -68,7 +67,6 @@ func Default() oauth.Dialects {
 			"kilocode":    kilocode.Account,
 			"grokCli":     xai.Grok,
 			"xai":         xai.Xai,
-			"gitlab":      gitlab.Account,
 			"google":      google.Account,
 			"antigravity": google.AntigravityAccount,
 			"kiro":        kiro.Account,

@@ -23,8 +23,17 @@ func TestOpenCodePicksTheLaneByModel(t *testing.T) {
 	lane := openCodeLane{responses: "https://x/responses", messages: "https://x/messages", chat: "https://x/chat"}
 	for model, want := range map[string]string{
 		"muse-spark-1.3-contributor-free": "https://x/responses",
+		"muse-ember-1.1-free":             "https://x/responses",
+		"crouton-alpha-free":              "https://x/responses",
+		"tinsel-alpha-free":               "https://x/responses",
+		"muse-ember-2":                    "https://x/responses",
 		"union-alpha":                     "https://x/messages",
 		"union-alpha(high)":               "https://x/messages",
+		"minimax-m2.1-free":               "https://x/messages",
+		"minimax-m2.5-free":               "https://x/messages",
+		"minimax-m3-free":                 "https://x/messages",
+		"qwen3.6-plus-free":               "https://x/messages",
+		"qwen4-max-free":                  "https://x/messages",
 		"glm-5":                           "https://x/chat",
 	} {
 		if got := openCodeURL(lane, "https://x", model); got != want {
@@ -36,12 +45,14 @@ func TestOpenCodePicksTheLaneByModel(t *testing.T) {
 // Production passes no lane: the address is built from the provider's own base,
 // as the reference does. Its data names only the chat endpoint.
 func TestOpenCodeBuildsTheLaneAddressFromTheProviderBase(t *testing.T) {
-	base := "https://opencode.ai/inference/v1/chat/completions"
+	base := "https://opencode.ai"
 	for model, want := range map[string]string{
-		"muse-spark-1.2-contributor-free": "https://opencode.ai/inference/v1/responses",
-		"muse-spark-1.3-contributor-free": "https://opencode.ai/inference/v1/responses",
-		"union-alpha":                     "https://opencode.ai/inference/v1/messages",
-		"jev-1.13-free":                   "https://opencode.ai/inference/v1/chat/completions",
+		"muse-spark-1.2-contributor-free": "https://opencode.ai/inference/openai/v1/responses",
+		"muse-spark-1.3-contributor-free": "https://opencode.ai/inference/openai/v1/responses",
+		"muse-ember-1.1-free":             "https://opencode.ai/inference/openai/v1/responses",
+		"union-alpha":                     "https://opencode.ai/inference/anthropic/v1/messages",
+		"minimax-m3-free":                 "https://opencode.ai/inference/anthropic/v1/messages",
+		"jev-1.13-free":                   "https://opencode.ai/inference/openai/v1/chat/completions",
 	} {
 		if got := openCodeURL(openCodeLane{}, base, model); got != want {
 			t.Errorf("%s: %s, want %s", model, got, want)
@@ -60,7 +71,7 @@ func TestOpenCodeAFreeCallCarriesTheGateIdentity(t *testing.T) {
 	if got := h.Get("Authorization"); got != "Bearer public" {
 		t.Errorf("authorization %q", got)
 	}
-	if got := h.Get("User-Agent"); !strings.HasPrefix(got, "opencode/latest/2.0.26/") {
+	if got := h.Get("User-Agent"); !strings.HasPrefix(got, "opencode/latest/2.7.0/") {
 		t.Errorf("user agent %q", got)
 	}
 	session := h.Get("x-opencode-session")

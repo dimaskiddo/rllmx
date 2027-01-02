@@ -1,68 +1,11 @@
 package oauth
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
-	"github.com/dimaskiddo/rllmx/internal/store/repository"
 )
-
-// connectionWith is an account read back from the store's own shape.
-func connectionWith(provider, psd string) repository.Connection {
-	return repository.Connection{ID: "c1", Provider: provider, AuthType: "oauth", IsActive: true, Data: `{"providerSpecificData":` + psd + `}`}
-}
-
-func gitlabConn(base, secret string) repository.Connection {
-	psd := `{"baseUrl":"` + base + `","clientId":"APP-ID"`
-	if secret != "" {
-		psd += `,"clientSecret":"` + secret + `"`
-	}
-	return connectionWith("gitlab", psd+`}`)
-}
-
-func TestAGitLabAccountRenewsWithItsOwnApplication(t *testing.T) {
-	var body string
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw := make([]byte, 4096)
-		n, _ := r.Body.Read(raw)
-		body = string(raw[:n])
-		_, _ = w.Write([]byte(`{"access_token":"NEW","refresh_token":"RT2","expires_in":7200}`))
-	}))
-	defer srv.Close()
-	reg, err := upstream.Default()
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &Refresher{
-		Flow: func(p string) (Flow, bool) {
-			f, err := FlowFor(reg, func(string) string { return "" }, nil, p)
-			return f, err == nil
-		},
-	}
-	f, ok := r.FlowOf(gitlabConn(srv.URL, "APP-SECRET"))
-	if !ok || f.ClientID != "APP-ID" || f.ClientSecret != "APP-SECRET" || f.TokenURL != srv.URL+"/oauth/token" {
-		t.Fatalf("%+v %v", f, ok)
-	}
-	c := &TokenClient{HTTP: srv.Client()}
-	if _, err := c.Refresh(context.Background(), f, "RT", nil); err != nil {
-		t.Fatal(err)
-	}
-	form, _ := url.ParseQuery(body)
-	if form.Get("client_secret") != "APP-SECRET" || form.Get("client_id") != "APP-ID" || form.Get("refresh_token") != "RT" {
-		t.Fatalf("%v", form)
-	}
-	if _, ok := r.FlowOf(gitlabConn("http://evil.example", "")); ok {
-		t.Fatal("an account with a bad server address was renewed")
-	}
-	if _, ok := r.FlowOf(connectionWith("gitlab", `{}`)); ok {
-		t.Fatal("an account with no application was renewed")
-	}
-}
 
 func TestAClineLoginHasNoPKCEAndSendsNoClientID(t *testing.T) {
 	reg, err := upstream.Default()
