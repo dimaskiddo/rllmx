@@ -422,8 +422,10 @@ window.Alpine.data("endpointPage", () => Object.assign({
   },
 
   async saveEdit() {
-    this.edit.error = "";
-    this.edit.busy = true;
+    // closeEdit empties this.edit, so the form is kept for the lines after it.
+    const form = this.edit;
+    form.error = "";
+    form.busy = true;
     // A standard user may only rename: the server refuses the other fields.
     const body = this.isAdmin()
       ? {
@@ -446,9 +448,9 @@ window.Alpine.data("endpointPage", () => Object.assign({
       await this.load();
       toast().success(t("keys.saved"));
     } catch (err) {
-      this.edit.error = err.message;
+      form.error = err.message;
     } finally {
-      this.edit.busy = false;
+      form.busy = false;
     }
   },
 

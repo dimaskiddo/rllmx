@@ -139,9 +139,8 @@ func Keys(ctx context.Context, c *sso.Client, store *cache.Cache, jwksURI string
 		if err := c.GetJSON(ctx, canonical, &raw); err != nil {
 			return nil, ErrDiscovery
 		}
-		set := new(jose.JSONWebKeySet)
-		if err := codec.Unmarshal(raw, set); err != nil || len(set.Keys) == 0 {
-			return nil, ErrDiscovery
+		if _, err := DecodeKeys(raw); err != nil {
+			return nil, err
 		}
 		return []byte(raw), nil
 	}
@@ -150,18 +149,36 @@ func Keys(ctx context.Context, c *sso.Client, store *cache.Cache, jwksURI string
 		if err != nil {
 			return nil, err
 		}
-		return decodeKeys(raw)
+		return DecodeKeys(raw)
 	}
 	raw, err := store.Load(ctx, cache.Discovery, "keys:"+cacheKey(canonical), DiscoveryTTL, load)
 	if err != nil {
 		return nil, ErrDiscovery
 	}
-	return decodeKeys(raw)
+	return DecodeKeys(raw)
 }
 
-func decodeKeys(raw []byte) (*jose.JSONWebKeySet, error) {
-	set := new(jose.JSONWebKeySet)
-	if err := codec.Unmarshal(raw, set); err != nil {
+// DecodeKeys reads a published key set and skips a key the parser refuses: an
+// unknown key type, an RSA modulus above its size cap, or a key with a missing
+// or out-of-range member (RFC 7517 section 5). Skipping only removes a key, so
+// no token passes that would not have before, and one bad key must not make the
+// others unreadable. A set with no usable key is ErrDiscovery.
+func DecodeKeys(raw []byte) (*jose.JSONWebKeySet, error) {
+	var in struct {
+		Keys []codec.RawMessage `json:"keys"`
+	}
+	if err := codec.Unmarshal(raw, &in); err != nil {
+		return nil, ErrDiscovery
+	}
+	set := &jose.JSONWebKeySet{Keys: make([]jose.JSONWebKey, 0, len(in.Keys))}
+	for _, r := range in.Keys {
+		var k jose.JSONWebKey
+		if codec.Unmarshal(r, &k) != nil {
+			continue
+		}
+		set.Keys = append(set.Keys, k)
+	}
+	if len(set.Keys) == 0 {
 		return nil, ErrDiscovery
 	}
 	return set, nil

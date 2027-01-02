@@ -173,9 +173,7 @@ export const studioMethods = {
     } catch (err) {
       s.error = err.message;
     } finally {
-      if (s) {
-        s.busy = false;
-      }
+      s.busy = false;
     }
   },
 

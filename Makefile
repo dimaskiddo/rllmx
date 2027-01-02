@@ -67,7 +67,7 @@ pgo:
 	echo "Profile 'cmd/rllmx/default.pgo' written, commit it."
 
 docker-build:
-	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t dimaskiddo/rllmx:v$(VERSION) .
+	docker build --pull --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t dimaskiddo/rllmx:v$(VERSION) .
 	echo "Docker Build '$(SERVICE_NAME)' complete."
 
 run:

@@ -181,7 +181,7 @@ What has to survive a quantum computer, and what is fixed by a format or a peer.
 | Dashboard session | `internal/access/auth` | HMAC-SHA256, hand-written, fixed `alg`. Symmetric, so quantum-adequate. Format fixed |
 | API key checksum, machine id | `internal/access/identity` | HMAC-SHA256 and SHA-256. Symmetric, quantum-adequate, format fixed |
 | Password hash | `internal/access/auth`, `golang.org/x/crypto/bcrypt` | Bcrypt cost 10, the hash a migrated database carries |
-| OIDC ID token | `internal/access/oidc`, `go-jose` | RS256 or ES256 only, RSA keys at least 2048 bits. Peer-dictated: no post-quantum JOSE algorithm is deployed |
+| OIDC ID token | `internal/access/oidc`, `go-jose` | RS256 or ES256 only, RSA keys from 2048 to 4096 bits. Peer-dictated: no post-quantum JOSE algorithm is deployed |
 | SAML assertion | `internal/access/saml`, `goxmldsig` | XML-DSig against one pinned certificate, RSA-SHA256 or ECDSA-*; SHA-1 methods and digests are refused before the library reads them. Peer-dictated |
 | Vendor signatures | Vertex service accounts, Zed, Qoder | RSA as the vendor protocol requires |
 | Release checksum | `internal/platform/upgrade` | SHA-256 against `checksums.txt` from the same release. It proves the download was not corrupted, not who published it |

@@ -392,6 +392,80 @@ func TestPriorityRenumberingOnUpdateAndDelete(t *testing.T) {
 	}
 }
 
+func rankedNames(t *testing.T, s *testStore, provider string) string {
+	t.Helper()
+	list, err := s.Connections().List(context.Background(), ConnFilter{Provider: provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b []string
+	for _, c := range list {
+		b = append(b, c.Name+":"+strconv.FormatInt(c.Priority, 10))
+	}
+	return strings.Join(b, ",")
+}
+
+// A priority update means "take this place", in either direction. With ties
+// going to the newest row, a move down stopped one place short.
+func TestAPriorityUpdatePlacesTheRowAtTheRankAsked(t *testing.T) {
+	s := newMigrated(t)
+	ctx := context.Background()
+	ids := map[string]string{}
+	for _, n := range []string{"a", "b", "c", "d"} {
+		ids[n] = mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: n}).ID
+	}
+	for _, step := range []struct {
+		name string
+		rank int64
+		want string
+		got  int64
+	}{
+		{"a", 3, "b:1,c:2,a:3,d:4", 3},
+		{"d", 1, "d:1,b:2,c:3,a:4", 1},
+		{"d", 2, "b:1,d:2,c:3,a:4", 2},
+		{"b", 99, "d:1,c:2,a:3,b:4", 4},
+	} {
+		rank := step.rank
+		updated, err := s.Connections().Update(ctx, ids[step.name], ConnPatch{Priority: &rank})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rankedNames(t, s, "p"); got != step.want || updated.Priority != step.got {
+			t.Fatalf("%s to %d: order %s, answer %d, want %s and %d", step.name, step.rank, got, updated.Priority, step.want, step.got)
+		}
+	}
+}
+
+// An unranked row sorts last in every list, so closing a gap must not move it
+// to the front.
+func TestADeleteKeepsAnUnrankedRowLast(t *testing.T) {
+	s := newMigrated(t)
+	a := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "a"})
+	b := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "b"})
+	c := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "c"})
+	s.exec(t, `UPDATE "providerConnections" SET "priority"=NULL WHERE "id"=?`, c.ID)
+	if ok, err := s.Connections().Delete(context.Background(), b.ID); err != nil || !ok {
+		t.Fatalf("delete: %v %v", ok, err)
+	}
+	if got := rankedNames(t, s, "p"); got != "a:1,c:2" {
+		t.Fatalf("after delete: %s, want a:1,c:2 (a %s)", got, a.ID)
+	}
+}
+
+func TestANewConnectionCanAskForItsRank(t *testing.T) {
+	s := newMigrated(t)
+	mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "a"})
+	mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "b"})
+	c := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "c", Priority: 1})
+	if c.Priority != 1 || rankedNames(t, s, "p") != "c:1,a:2,b:3" {
+		t.Fatalf("first: answer %d, order %s", c.Priority, rankedNames(t, s, "p"))
+	}
+	d := mkConn(t, s, ConnInput{Provider: "p", AuthType: "apikey", Name: "d", Priority: 99})
+	if d.Priority != 4 || rankedNames(t, s, "p") != "c:1,a:2,b:3,d:4" {
+		t.Fatalf("past the end: answer %d, order %s", d.Priority, rankedNames(t, s, "p"))
+	}
+}
+
 func TestMarkUnavailableReadsBackoffInsideTheTransaction(t *testing.T) {
 	s := newMigrated(t)
 	ctx := context.Background()
@@ -1317,7 +1391,7 @@ func TestReorderComparesInstantsNotBytes(t *testing.T) {
 	insert("newer", "2026-10-29T08:00:00.000Z")      // 08:00Z
 
 	if err := s.Tx(ctx, func(tx sqldb.Conn) error {
-		return s.Connections().reorder(tx, "p", "")
+		return s.Connections().reorder(tx, "p")
 	}); err != nil {
 		t.Fatal(err)
 	}

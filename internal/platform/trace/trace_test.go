@@ -322,3 +322,40 @@ func (failingExporter) ExportSpans(context.Context, []trace.ReadOnlySpan) error 
 	return errors.New("collector down")
 }
 func (failingExporter) Shutdown(context.Context) error { return nil }
+
+func TestTheExportIgnoresTheOTLPEnvironment(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:1/other")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "X-Env=leak")
+	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "gzip")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json")
+	type seen struct{ path, env, encoding, ctype string }
+	var got atomic.Pointer[seen]
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(&seen{r.URL.Path, r.Header.Get("X-Env"), r.Header.Get("Content-Encoding"), r.Header.Get("Content-Type")})
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	tr, err := New(Options{Endpoint: srv.URL, SampleRatio: 1, ServiceName: "x", Allowed: allowed, Client: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sp := tr.Start(context.Background(), "s", Attr{"rllmx.model", "x"})
+	sp.End()
+	_ = tr.Shutdown(context.Background())
+	s := got.Load()
+	if s == nil {
+		t.Fatal("the export did not reach the https collector")
+	}
+	if s.path != "/v1/traces" || s.env != "" || s.encoding != "" || !strings.Contains(s.ctype, "protobuf") {
+		t.Fatalf("the environment changed the export: %+v", *s)
+	}
+}
+
+func TestAnEndpointWithoutAWebSchemeIsRefused(t *testing.T) {
+	for _, endpoint := range []string{"//collector:4318", "ftp://collector:4318", "collector:4318"} {
+		if tr, err := New(Options{Endpoint: endpoint, SampleRatio: 1, ServiceName: "x", Client: &http.Client{}}); err == nil {
+			t.Errorf("%q built a tracer: %v", endpoint, tr)
+		}
+	}
+}

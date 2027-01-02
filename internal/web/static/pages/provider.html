@@ -313,7 +313,7 @@
           <span class="badge badge-ok" x-show="edit && edit.check && edit.check.valid" x-t="providers.valid"></span>
           <span class="badge badge-err" x-show="edit && edit.check && !edit.check.valid" x-t="providers.invalid"></span>
         </div>
-        <p class="rl-error" x-show="edit && edit.check && !edit.check.valid && edit.check.error" x-text="edit.check ? edit.check.error : ''"></p>
+        <p class="rl-error" x-show="edit && edit.check && !edit.check.valid && edit.check.error" x-text="edit && edit.check ? edit.check.error : ''"></p>
       </div>
       <label class="form-label" for="edit-model" x-t="provider.defaultModel"></label>
       <input class="form-control" id="edit-model" maxlength="256" x-bind:value="edit ? edit.defaultModel : ''" x-on:input="setField('edit.defaultModel', $event)">

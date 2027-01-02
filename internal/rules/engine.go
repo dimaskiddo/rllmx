@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"math"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -34,6 +35,10 @@ var engine = sync.OnceValue(func() *validator.Validate {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 			return true
+		case reflect.Float32, reflect.Float64:
+			// A JSON number decoded into an any is always a float64.
+			f := fl.Field().Float()
+			return f == math.Trunc(f)
 		}
 		return false
 	})

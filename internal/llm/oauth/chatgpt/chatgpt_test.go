@@ -86,3 +86,13 @@ func TestAnExchangeWithoutThePlanScopeIsRefused(t *testing.T) {
 		t.Fatalf("class %q, %d key reads", oauth.ClassOf(err), r.F.Count("/jwks"))
 	}
 }
+
+func TestAKeySetWithNoUsableKeyIsMalformed(t *testing.T) {
+	r, f := rig(t)
+	r.F.On("/token", login.OK(`{"access_token":"AT","id_token":"x.y.z","scope":"openid chatgpt.tokens.use.direct","expires_in":3600}`))
+	r.F.On("/jwks", login.OK(`{"keys":[{"kty":"OKP","crv":"X25519","kid":"x","x":"AAAA"}]}`))
+	_, err := r.Service.Tokens.ExchangeFrom(context.Background(), f, oauth.CodeExchange{Code: "C", Verifier: "V", Redirect: "http://localhost/cb", ClientID: "oaiapp_abc"}, "s")
+	if oauth.ClassOf(err) != oauth.ClassMalformed || r.F.Count("/jwks") != 1 {
+		t.Fatalf("class %q, %d key reads", oauth.ClassOf(err), r.F.Count("/jwks"))
+	}
+}

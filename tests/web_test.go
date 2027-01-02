@@ -1878,7 +1878,8 @@ func TestTheExpiryDialogIsWideAndNamesItsWindows(t *testing.T) {
 // The reset-credit rows size their columns so the refills list wraps inside
 // its own cell instead of pushing the date and the count off the dialog.
 func TestTheResetCreditTableSizesItsColumns(t *testing.T) {
-	if page := readWeb(t, "static/pages/quota.html"); !strings.Contains(page, `rl-expiry-table rl-credits-table`) {
+	page := readWeb(t, "static/pages/quota.html")
+	if !strings.Contains(page, `rl-expiry-table rl-credits-table`) {
 		t.Error("the reset-credit table has no class of its own")
 	}
 	css := readWeb(t, "static/css/components.css")
@@ -1887,12 +1888,25 @@ func TestTheResetCreditTableSizesItsColumns(t *testing.T) {
 		t.Fatal("the reset-credit table has no rule")
 	}
 	end := strings.Index(css[start:], "}")
-	if rule := css[start : start+end]; !strings.Contains(rule, "table-layout: fixed") {
-		t.Error("the reset-credit table sizes its columns from content")
+	rule := css[start : start+end]
+	for _, want := range []string{"table-layout: fixed", "min-width: 44rem"} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("the reset-credit table lacks %q: a narrow dialog squeezes a nowrap date into its neighbour", want)
+		}
 	}
 	for _, want := range []string{".rl-credits-table th:nth-child(3)", "white-space: normal"} {
 		if !strings.Contains(css, want) {
 			t.Errorf("the reset-credit styles lack %q", want)
+		}
+	}
+	at := strings.Index(page, `x-ref="expiry"`)
+	if at < 0 {
+		t.Fatal("the quota page has no expiry dialog")
+	}
+	dialog := page[at:]
+	for _, want := range []string{`<th scope="col" class="text-end" x-t="quota.remaining"></th>`, `<td class="text-end" x-text="row.remaining"></td>`} {
+		if n := strings.Count(dialog, want); n != 2 {
+			t.Errorf("%d of the two expiry tables right-align %q", n, want)
 		}
 	}
 }
@@ -3889,6 +3903,89 @@ func TestAnOAuthConnectionEditsNoKeyAndNoAutomaticPriority(t *testing.T) {
 	}
 	if !strings.Contains(body, "defaultModel") {
 		t.Error("editBody does not send the default model the dialog edits")
+	}
+}
+
+// closeEdit empties the edit form and the dialog can be reopened on another row
+// while a key check is out, so a save and a check work from a copy taken before
+// their first await: a write through this.edit then throws, or lands on the
+// wrong connection.
+func TestTheEditDialogOutlivesTheFormItCloses(t *testing.T) {
+	js := readWeb(t, "static/js/pages/provider-connections.js")
+	for _, name := range []string{"saveEdit", "checkEdit"} {
+		body := methodBody(js, name)
+		if !strings.Contains(body, "const form = this.edit") {
+			t.Errorf("%s does not keep its form across closeEdit", name)
+		}
+		if strings.Contains(body, "this.edit.") {
+			t.Errorf("%s reads or writes through this.edit, which is null once the dialog closed", name)
+		}
+	}
+	save := methodBody(js, "saveEdit")
+	build, wait := strings.Index(save, "this.editBody()"), strings.Index(save, "await ")
+	if build < 0 || wait < 0 || build > wait {
+		t.Error("saveEdit builds its body after its first await, so a reopened dialog changes what it sends")
+	}
+	for _, want := range []string{"this.edit !== form", "editDlg.open"} {
+		if !strings.Contains(save, want) {
+			t.Errorf("saveEdit does not drop a save whose dialog was closed during the key check: no %q", want)
+		}
+	}
+}
+
+// The client key dialog empties its form on close as well, so its save ends on a
+// copy: a write through this.edit after a good save throws.
+func TestTheClientKeySaveOutlivesTheFormItCloses(t *testing.T) {
+	body := methodBody(readWeb(t, "static/js/pages/endpoint.js"), "saveEdit")
+	if !strings.Contains(body, "const form = this.edit") {
+		t.Error("saveEdit does not keep its form across closeEdit")
+	}
+	for _, gone := range []string{"this.edit.busy", "this.edit.error"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("saveEdit still writes %s, which is null once the dialog closed", gone)
+		}
+	}
+}
+
+// A row with no stored priority opens as 1, and a save that always sent it would
+// move the row to the front, so the body carries a priority only once it changed.
+func TestTheEditBodySendsPriorityOnlyWhenItChanged(t *testing.T) {
+	js := readWeb(t, "static/js/pages/provider-connections.js")
+	if !strings.Contains(methodBody(js, "openEdit"), "origPriority:") {
+		t.Error("openEdit does not remember the priority it showed")
+	}
+	body := methodBody(js, "editBody")
+	at := strings.Index(body, "this.edit.origPriority")
+	if at < 0 || strings.Index(body, "body.priority") < at {
+		t.Error("editBody does not compare the priority with the one the dialog opened with before sending it")
+	}
+}
+
+// The server places a row at the rank it is sent, so an arrow move is one write
+// and not one racing write per renumbered row, and the add dialog's priority is
+// empty until someone types one.
+func TestAMoveSendsOneWriteWithTheRankItTook(t *testing.T) {
+	js := readWeb(t, "static/js/pages/provider-connections.js")
+	move := methodBody(js, "moveRow")
+	if strings.Count(move, "api(") != 1 || strings.Contains(move, "Promise.all") {
+		t.Error("moveRow sends more than one write")
+	}
+	if !strings.Contains(move, "move.priority") {
+		t.Error("moveRow does not send the rank the row took")
+	}
+	if !strings.Contains(move, "reloadConnections") || strings.Contains(move, "conn.priority =") {
+		t.Error("moveRow numbers its own copy of the list instead of reading the server's answer")
+	}
+	status := readWeb(t, "static/js/pages/provider-status.js")
+	target := status[strings.Index(status, "export function moveTarget("):]
+	target = target[:strings.Index(target, "\n}\n")]
+	if strings.Contains(status, "changes.push") || strings.Contains(target, "slice") {
+		t.Error("moveTarget still builds a renumbered copy of the list")
+	}
+	for _, path := range []string{"static/js/pages/provider.js", "static/js/pages/provider-connections.js"} {
+		if !strings.Contains(readWeb(t, path), `defaultModel: "", priority: "",`) {
+			t.Errorf("%s: the add dialog opens with a priority nobody typed", path)
+		}
 	}
 }
 

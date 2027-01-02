@@ -5,7 +5,7 @@ import { api } from "/static/js/ui/api.js";
 import { ask } from "/static/js/ui/dialog.js";
 import { t } from "/static/js/ui/i18n.js";
 import { toast } from "/static/js/ui/toast.js";
-import { checkAllowsSave, mergeConnection, psdBody, psdRows, renumber } from "./provider-status.js";
+import { checkAllowsSave, mergeConnection, moveTarget, psdBody, psdRows } from "./provider-status.js";
 
 const nodeKeys = ["prefix", "apiType", "baseUrl", "nodeName"];
 // keyless are the auth kinds with no key to paste: an OAuth login's token lives
@@ -72,25 +72,17 @@ export const connectionMethods = {
   },
 
   async moveRow(index, direction) {
-    const moved = renumber(this.connections, index, direction);
-    if (!moved) {
+    const move = moveTarget(this.connections, index, direction);
+    if (!move) {
       return;
     }
     try {
-      await Promise.all(moved.changes.map((change) => api("/api/providers/" + encodeURIComponent(change.id), {
-        method: "PUT",
-        body: { priority: change.priority },
-      })));
-      // The rows keep the numbers the server now holds, or the next move would
-      // compare against stale ones and skip a write.
-      moved.list.forEach((conn, position) => {
-        conn.priority = position + 1;
-      });
-      this.connections = moved.list;
+      await api("/api/providers/" + encodeURIComponent(move.id), { method: "PUT", body: { priority: move.priority } });
     } catch (err) {
       toast().error(err.message);
-      await this.reloadConnections();
     }
+    // The server breaks ties its own way, so the page shows what it answers.
+    await this.reloadConnections();
   },
 
   test(conn) {
@@ -183,7 +175,7 @@ export const connectionMethods = {
 
   openAddKey() {
     this.add = {
-      name: "", key: "", defaultModel: "", priority: "1", region: "", controlKey: "",
+      name: "", key: "", defaultModel: "", priority: "", region: "", controlKey: "",
       psd: [], check: null, checking: false, busy: false, error: "",
     };
     this.$refs.addDlg.showModal();
@@ -321,6 +313,7 @@ export const connectionMethods = {
       authType: conn.authType || "",
       name: conn.name || "",
       priority: String(conn.priority || 1),
+      origPriority: String(conn.priority || 1),
       defaultModel: conn.defaultModel || "",
       apiKey: "",
       controlKey: "",
@@ -360,15 +353,17 @@ export const connectionMethods = {
   },
 
   async checkEdit() {
-    this.edit.checking = true;
-    this.edit.check = null;
-    this.edit.error = "";
+    // Cancel empties this.edit while the check is out.
+    const form = this.edit;
+    form.checking = true;
+    form.check = null;
+    form.error = "";
     try {
-      this.edit.check = await this.validateEdit();
+      form.check = await this.validateEdit();
     } catch (err) {
-      this.edit.error = err.message;
+      form.error = err.message;
     } finally {
-      this.edit.checking = false;
+      form.checking = false;
     }
   },
 
@@ -397,10 +392,13 @@ export const connectionMethods = {
     const body = {
       name: this.edit.name,
       defaultModel: this.edit.defaultModel === "" ? null : this.edit.defaultModel,
-      priority: Number(this.edit.priority) || 1,
       isActive: this.edit.isActive,
       providerSpecificData: psdBody(this.edit.psd, this.edit.psdKeys),
     };
+    // A row with no stored priority opens as 1; sending it back would move the row first.
+    if (this.edit.priority !== this.edit.origPriority) {
+      body.priority = Number(this.edit.priority) || 1;
+    }
     if (this.editUsesKey() && this.edit.apiKey !== "") {
       body.apiKey = this.edit.apiKey;
     }
@@ -414,25 +412,37 @@ export const connectionMethods = {
   },
 
   async saveEdit() {
-    this.edit.error = "";
-    this.edit.busy = true;
+    // Cancel empties this.edit and the dialog can reopen on another row while the
+    // key check is out, so the form, id and body are taken before it starts.
+    const form = this.edit;
+    const id = form.id;
+    const body = this.editBody();
+    form.error = "";
+    form.busy = true;
     try {
-      if (this.editUsesKey() && this.edit.apiKey !== "") {
+      if (body.apiKey !== undefined) {
         const check = await this.validateEdit();
-        this.edit.check = check;
+        form.check = check;
         if (!checkAllowsSave(check)) {
-          this.edit.error = check.error || t("provider.checkRequired");
+          form.error = check.error || t("provider.checkRequired");
+          return;
+        }
+        // Escape blanks the typed key on close, so a save that resumed would
+        // report a rotation it never sent.
+        if (this.edit !== form || !this.$refs.editDlg.open) {
           return;
         }
       }
-      await api("/api/providers/" + encodeURIComponent(this.edit.id), { method: "PUT", body: this.editBody() });
-      this.closeEdit();
+      await api("/api/providers/" + encodeURIComponent(id), { method: "PUT", body: body });
+      if (this.edit === form) {
+        this.closeEdit();
+      }
       await this.reloadConnections();
       toast().success(t("provider.saved"));
     } catch (err) {
-      this.edit.error = err.message;
+      form.error = err.message;
     } finally {
-      this.edit.busy = false;
+      form.busy = false;
     }
   },
 

@@ -7,6 +7,7 @@
 /storage/*
 !/storage/.gitkeep
 tmp
+.tmp-pgo.*
 dist
 vendor
 references

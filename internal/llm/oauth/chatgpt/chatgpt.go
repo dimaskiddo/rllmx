@@ -17,7 +17,6 @@ import (
 	"github.com/dimaskiddo/rllmx/internal/access/oidc"
 	"github.com/dimaskiddo/rllmx/internal/llm/oauth"
 	"github.com/dimaskiddo/rllmx/internal/llm/upstream"
-	"github.com/dimaskiddo/rllmx/internal/platform/codec"
 )
 
 const (
@@ -122,8 +121,8 @@ func keys(ctx context.Context, c *oauth.TokenClient, f oauth.Flow) (*jose.JSONWe
 	if status < 200 || status > 299 {
 		return nil, &oauth.Error{Class: oauth.StatusClass(status)}
 	}
-	set := new(jose.JSONWebKeySet)
-	if codec.Unmarshal(raw, set) != nil || len(set.Keys) == 0 {
+	set, err := oidc.DecodeKeys(raw)
+	if err != nil {
 		return nil, &oauth.Error{Class: oauth.ClassMalformed}
 	}
 	return set, nil

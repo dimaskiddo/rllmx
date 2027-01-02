@@ -572,7 +572,8 @@ func TestTheListenerNegotiatesTLS13AndStillServesTLS12(t *testing.T) {
 		wantCurve   tls.CurveID
 	}{
 		"a client that can do TLS 1.3": {0, tls.VersionTLS13, tls.X25519MLKEM768},
-		"a client capped at TLS 1.2":   {tls.VersionTLS12, tls.VersionTLS12, tls.X25519},
+		// The classical group is Go's pick and it changed in 1.26.12, so only the version is pinned.
+		"a client capped at TLS 1.2": {tls.VersionTLS12, tls.VersionTLS12, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := testTLS(t, cert)
@@ -591,7 +592,7 @@ func TestTheListenerNegotiatesTLS13AndStillServesTLS12(t *testing.T) {
 				state = *resp.TLS
 				return true
 			})
-			if state.Version != tc.wantVersion || state.CurveID != tc.wantCurve {
+			if state.Version != tc.wantVersion || (tc.wantCurve != 0 && state.CurveID != tc.wantCurve) {
 				t.Fatalf("version %x curve %v, want %x and %v", state.Version, state.CurveID, tc.wantVersion, tc.wantCurve)
 			}
 		})

@@ -12,7 +12,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker build -t "$image" .
+docker build --pull -t "$image" .
 
 echo "1: an empty bind mount owned by 1000"
 owned="$work/owned"

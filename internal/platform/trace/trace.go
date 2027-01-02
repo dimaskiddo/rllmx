@@ -107,7 +107,7 @@ func New(o Options) (*Tracer, error) {
 
 func newExporter(o Options) (sdktrace.SpanExporter, error) {
 	u, err := url.Parse(o.Endpoint)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, errors.New("trace: the endpoint is not an address")
 	}
 	// The library would fall back to its own unguarded client, which reaches
@@ -115,18 +115,18 @@ func newExporter(o Options) (sdktrace.SpanExporter, error) {
 	if o.Client == nil {
 		return nil, errors.New("trace: the export has no guarded client")
 	}
+	// Every setting the library also reads from an OTEL_EXPORTER_* variable is
+	// set here, so the environment cannot downgrade an https collector, redirect
+	// the export, add headers or change the encoding. A nil header map replaces
+	// the environment's too. The export's time bound is the batch processor's.
 	opts := []otlptracehttp.Option{
-		otlptracehttp.WithEndpoint(u.Host),
-		otlptracehttp.WithTimeout(exportTimeout),
+		otlptracehttp.WithEndpointURL(u.Scheme + "://" + u.Host + "/v1/traces"),
 		otlptracehttp.WithHTTPClient(o.Client),
+		otlptracehttp.WithHeaders(o.Headers),
+		otlptracehttp.WithCompression(otlptracehttp.NoCompression),
+		otlptracehttp.WithEncoding(otlptracehttp.EncodingProtobuf),
 		// A failed export is dropped, never retried into a growing queue.
 		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}),
-	}
-	if u.Scheme == "http" {
-		opts = append(opts, otlptracehttp.WithInsecure())
-	}
-	if len(o.Headers) > 0 {
-		opts = append(opts, otlptracehttp.WithHeaders(o.Headers))
 	}
 	return otlptracehttp.New(context.Background(), opts...)
 }

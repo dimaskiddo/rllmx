@@ -54,6 +54,7 @@ var (
 		"displayName":    nameRule,
 		"defaultModel":   optionalName,
 		"globalPriority": "bail|sometimes|nullable|integer|between:0,1000000",
+		"priority":       "bail|integer|between:1,1000000",
 		"allowOverwrite": "bail|sometimes|boolean",
 		"overwrite":      "bail|sometimes|boolean",
 	}
@@ -225,6 +226,7 @@ type createBody struct {
 	Name                 string           `json:"name"`
 	DisplayName          string           `json:"displayName"`
 	GlobalPriority       *int64           `json:"globalPriority"`
+	Priority             *int64           `json:"priority"`
 	DefaultModel         *string          `json:"defaultModel"`
 	AllowOverwrite       bool             `json:"allowOverwrite"`
 	Overwrite            bool             `json:"overwrite"`
@@ -396,8 +398,12 @@ func (h *Providers) createConn(rc context.Context, st *repository.Store, b creat
 		authType = "cookie"
 	}
 	overwrite := b.ID != "" || b.AllowOverwrite || b.Overwrite
+	var priority int64
+	if b.Priority != nil {
+		priority = *b.Priority
+	}
 	conn, err := st.Connections().Create(rc, repository.ConnInput{
-		Provider: provider, AuthType: authType, Name: name, Fields: fields, PSD: psd,
+		Provider: provider, AuthType: authType, Name: name, Fields: fields, PSD: psd, Priority: priority,
 	}, &overwrite)
 	if err != nil {
 		var conflict *repository.ErrNameConflict

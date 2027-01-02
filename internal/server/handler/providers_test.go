@@ -564,18 +564,86 @@ func TestProviderBodiesAreCheckedByRules(t *testing.T) {
 	}
 }
 
-// An update patch is a map, so its rules run over the decoded values.
+// An update patch is a map, so its rules run over the decoded values. Each
+// refusal names the check that fired, so a body refused for the wrong reason
+// fails here.
 func TestProviderPatchFieldsAreCheckedByRules(t *testing.T) {
 	m := newMgmtRig(t)
 	id := connID(t, m.ok(t, "POST", "/api/providers", `{"provider":"opendesign-go","apiKey":"k","name":"a"}`, 201))
-	for name, body := range map[string]string{
-		"priority below one":      `{"priority":0}`,
-		"global priority over it": `{"globalPriority":2000000}`,
-		"name blank":              `{"name":" "}`,
-		"control character":       `{"defaultModel":"a\u0001b"}`,
+	for _, tc := range []struct{ name, body, want string }{
+		{"priority below one", `{"priority":0}`, "invalid priority"},
+		{"priority with a fraction", `{"priority":1.5}`, "must be an integer"},
+		{"priority as text", `{"priority":"3"}`, "must be an integer"},
+		{"priority over the bound", `{"priority":2000000}`, "between 1 and 1000000"},
+		{"global priority over it", `{"globalPriority":2000000}`, "between 0 and 1000000"},
+		{"name blank", `{"name":" "}`, "invalid name"},
+		{"control character", `{"defaultModel":"a\u0001b"}`, "not allowed"},
 	} {
-		if code, _, raw := m.call("PUT", "/api/providers/"+id, body, true); code != 400 {
-			t.Errorf("%s: %d %s", name, code, raw)
+		code, out, raw := m.call("PUT", "/api/providers/"+id, tc.body, true)
+		msg, _ := out["error"].(string)
+		if code != 400 || !strings.Contains(strings.ToLower(msg), tc.want) {
+			t.Errorf("%s: %d %s, want 400 naming %q", tc.name, code, raw, tc.want)
 		}
+	}
+}
+
+// The add dialog's priority and the edit dialog's both mean a place in the list.
+func TestANewConnectionAndAMoveLandWhereTheyAreAsked(t *testing.T) {
+	m := newMgmtRig(t)
+	ctx := context.Background()
+	m.ok(t, "POST", "/api/providers", `{"provider":"openai","apiKey":"k1","name":"a"}`, 201)
+	b := connID(t, m.ok(t, "POST", "/api/providers", `{"provider":"openai","apiKey":"k2","name":"b"}`, 201))
+	c := connID(t, m.ok(t, "POST", "/api/providers", `{"provider":"openai","apiKey":"k3","name":"c","priority":1}`, 201))
+	order := func() string {
+		t.Helper()
+		list, err := m.st.Connections().List(ctx, repository.ConnFilter{Provider: "openai"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, 0, len(list))
+		for _, conn := range list {
+			names = append(names, conn.Name)
+		}
+		return strings.Join(names, ",")
+	}
+	if got := order(); got != "c,a,b" {
+		t.Fatalf("a create that asked for first: %s, want c,a,b", got)
+	}
+	m.ok(t, "PUT", "/api/providers/"+c, `{"priority":2}`, 200)
+	if got := order(); got != "a,c,b" {
+		t.Fatalf("a move down to second: %s, want a,c,b", got)
+	}
+	m.ok(t, "PUT", "/api/providers/"+b, `{"priority":1}`, 200)
+	if got := order(); got != "b,a,c" {
+		t.Fatalf("a move up to first: %s, want b,a,c", got)
+	}
+	if code, _, raw := m.call("POST", "/api/providers", `{"provider":"openai","apiKey":"k4","name":"d","priority":0}`, true); code != 400 || !strings.Contains(raw, "between 1 and 1000000") {
+		t.Fatalf("a create asking for rank 0: %d %s", code, raw)
+	}
+}
+
+// The edit dialog sends its priority as a JSON number, which the patch decodes
+// as a float. An unchanged priority must save, and a move must renumber.
+func TestTheEditFormBodySavesWithItsPriority(t *testing.T) {
+	m := newMgmtRig(t)
+	ctx := context.Background()
+	a := connID(t, m.ok(t, "POST", "/api/providers", `{"provider":"openai","apiKey":"k1","name":"a"}`, 201))
+	b := connID(t, m.ok(t, "POST", "/api/providers", `{"provider":"openai","apiKey":"k2","name":"b"}`, 201))
+	m.ok(t, "PUT", "/api/providers/"+b, `{"name":"b","defaultModel":null,"priority":2,"isActive":true,"providerSpecificData":{}}`, 200)
+	m.ok(t, "PUT", "/api/providers/"+b, `{"priority":1}`, 200)
+	get := func(id string) repository.Connection {
+		t.Helper()
+		c, ok, err := m.st.Connections().Get(ctx, id)
+		if err != nil || !ok {
+			t.Fatalf("connection %s: found %v, err %v", id, ok, err)
+		}
+		return c
+	}
+	if first, second := get(b), get(a); first.Priority != 1 || second.Priority != 2 {
+		t.Fatalf("priorities after a move: b=%d a=%d, want 1 and 2", first.Priority, second.Priority)
+	}
+	m.ok(t, "PUT", "/api/providers/"+a, `{"globalPriority":5}`, 200)
+	if v, _ := get(a).Doc().GetRaw("globalPriority"); v != "5" {
+		t.Fatalf("globalPriority = %q, want 5", v)
 	}
 }

@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -116,6 +117,38 @@ func TestAnRSAKeyBelowTheFloorMatchesNothing(t *testing.T) {
 	_, err = VerifyIDToken(token(t, k, validClaims()), k.set, testIssuer, expect())
 	if !errors.Is(err, ErrSignature) {
 		t.Fatalf("a 1024-bit key answered %v", err)
+	}
+}
+
+func TestAKeySetSkipsTheKeysItCannotUse(t *testing.T) {
+	good, err := rsaKey(t, "good").set.Keys[0].MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x25519 := `{"kty":"OKP","crv":"X25519","kid":"x","x":"` + base64.RawURLEncoding.EncodeToString(make([]byte, 32)) + `"}`
+	// The modulus is not a real key: the parser refuses it by size alone.
+	huge := `{"kty":"RSA","kid":"huge","e":"AQAB","n":"` + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, 1025)) + `"}`
+	malformed := `{"kty":"RSA","kid":"bad","e":"AQAB","n":"!!"}`
+	set := func(keys ...string) []byte { return []byte(`{"keys":[` + strings.Join(keys, ",") + `]}`) }
+
+	got, err := DecodeKeys(set(x25519, huge, string(good)))
+	if err != nil || len(got.Keys) != 1 || got.Keys[0].KeyID != "good" {
+		t.Fatalf("a usable key beside two it cannot use answered %+v, %v", got, err)
+	}
+	got, err = DecodeKeys(set(malformed, string(good)))
+	if err != nil || len(got.Keys) != 1 || got.Keys[0].KeyID != "good" {
+		t.Fatalf("a usable key beside a malformed one answered %+v, %v", got, err)
+	}
+	for name, raw := range map[string][]byte{
+		"only keys it cannot use": set(x25519, huge),
+		"only a malformed key":    set(malformed),
+		"an empty set":            set(),
+		"no keys member":          []byte(`{}`),
+		"not JSON":                []byte(`nope`),
+	} {
+		if _, err := DecodeKeys(raw); !errors.Is(err, ErrDiscovery) {
+			t.Errorf("%s answered %v", name, err)
+		}
 	}
 }
 

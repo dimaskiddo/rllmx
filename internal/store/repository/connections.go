@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,6 +78,8 @@ type ConnInput struct {
 	Name     string
 	Email    string
 	IsActive *bool
+	// Priority asks for a place in the provider's list; zero or less appends.
+	Priority int64
 	Fields   map[string]string
 	PSD      string
 }
@@ -497,6 +500,10 @@ func (r *ConnectionsRepo) insertNew(tx sqldb.Conn, in ConnInput, psd gjson.Resul
 	out.stored = sealed
 	err = r.s.stmt(tx, `INSERT INTO "providerConnections"(`+connCols+`) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		out.ID, out.Provider, out.AuthType, dialect.NullText(out.Name), dialect.NullText(out.Email), out.Priority, dialect.BoolInt(out.IsActive), sealed, ts, ts)
+	if err != nil || in.Priority < 1 {
+		return out, err
+	}
+	out.Priority, err = r.place(tx, out.Provider, out.ID, in.Priority)
 	return out, err
 }
 
@@ -532,44 +539,57 @@ func (r *ConnectionsRepo) Update(ctx context.Context, id string, p ConnPatch) (C
 			return err
 		}
 		if p.Priority != nil {
-			return r.reorder(tx, c.Provider, c.ID)
+			out.Priority, err = r.place(tx, c.Provider, c.ID, *p.Priority)
 		}
-		return nil
+		return err
 	})
 	return out, err
 }
 
-// reorder renumbers a provider's priorities to 1..N. Ties go to the most
-// recently updated row, and then to prefer.
-func (r *ConnectionsRepo) reorder(tx sqldb.Conn, provider, prefer string) error {
+// reorder renumbers a provider's priorities to 1..N. An unranked row sorts
+// last, as in every list; ties go to the most recently updated row.
+func (r *ConnectionsRepo) reorder(tx sqldb.Conn, provider string) error {
+	_, err := r.place(tx, provider, "", 0)
+	return err
+}
+
+// place renumbers a provider's list to 1..N, first putting the row id at rank
+// (a rank past the end is the end). It returns the rank the row took, or 0 when
+// id is empty.
+func (r *ConnectionsRepo) place(tx sqldb.Conn, provider, id string, rank int64) (int64, error) {
 	list, err := r.rows(tx, ` WHERE "provider" = ?`, provider)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
-		if a.Priority != b.Priority {
-			return a.Priority < b.Priority
+		if pa, pb := sortPriority(a.Priority), sortPriority(b.Priority); pa != pb {
+			return pa < pb
 		}
 		if c := dialect.CompareTimestamps(a.UpdatedAt, b.UpdatedAt); c != 0 {
 			return c > 0
-		}
-		if (a.ID == prefer) != (b.ID == prefer) {
-			return a.ID == prefer
 		}
 		if c := dialect.CompareTimestamps(a.CreatedAt, b.CreatedAt); c != 0 {
 			return c < 0
 		}
 		return a.ID < b.ID
 	})
+	var took int64
+	if at := slices.IndexFunc(list, func(c Connection) bool { return c.ID == id }); at >= 0 {
+		row := list[at]
+		list = slices.Delete(list, at, at+1)
+		to := min(max(rank, 1)-1, int64(len(list)))
+		list = slices.Insert(list, int(to), row)
+		took = to + 1
+	}
 	for i, c := range list {
 		if want := int64(i + 1); c.Priority != want {
 			if err := r.s.stmt(tx, `UPDATE "providerConnections" SET "priority" = ? WHERE "id" = ?`, want, c.ID); err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
-	return nil
+	return took, nil
 }
 
 // Delete removes a connection and closes the gap in its provider's priorities.
@@ -587,7 +607,7 @@ func (r *ConnectionsRepo) Delete(ctx context.Context, id string) (bool, error) {
 			return err
 		}
 		found = true
-		return r.reorder(tx, provider[0], "")
+		return r.reorder(tx, provider[0])
 	})
 	return found, err
 }

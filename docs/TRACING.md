@@ -21,7 +21,7 @@ TRACE_SAMPLE_RATIO=0.1
 | `TRACE_SERVICE_NAME` | `rllmx` | The `service.name` of the trace. |
 | `TRACE_PROPAGATE_UPSTREAM` | `false` | Send `traceparent` and `tracestate` to the upstream provider too. See below. |
 
-The export uses the same guarded client as every outbound call: TLS verified, no proxy, and a private-network address (including `localhost`) refused unless listed in `UPSTREAM_ALLOW_PRIVATE`. A collector beside the router needs `UPSTREAM_ALLOW_PRIVATE=127.0.0.1`.
+The export uses the same guarded client as every outbound call: TLS verified, no proxy, and a private-network address (including `localhost`) refused unless listed in `UPSTREAM_ALLOW_PRIVATE`. A collector beside the router needs `UPSTREAM_ALLOW_PRIVATE=127.0.0.1`. The export's address, headers and encoding come from the `TRACE_*` settings alone; the OpenTelemetry `OTEL_EXPORTER_OTLP_*` variables do not apply.
 
 ## What a trace holds
 

@@ -1,26 +1,16 @@
 // Pure helpers for the provider pages. This file imports nothing and touches no
 // global, so a script can load it on its own and check the rules below.
 
-// renumber swaps the connection at index with its neighbour and numbers the
-// whole list from 1. changes holds only the rows whose number differs from the
-// one they carry now, so a move sends no more requests than it must. It returns
-// null when the neighbour is outside the list.
-export function renumber(list, index, direction) {
+// moveTarget names the connection at index and the rank it takes when it trades
+// places with its neighbour. The server places the row and renumbers the rest, and
+// the page reads the list back. It returns null when the neighbour is outside the
+// list.
+export function moveTarget(list, index, direction) {
   const other = index + direction;
   if (other < 0 || other >= list.length) {
     return null;
   }
-  const next = list.slice();
-  const held = next[index];
-  next[index] = next[other];
-  next[other] = held;
-  const changes = [];
-  next.forEach((conn, position) => {
-    if (conn.priority !== position + 1) {
-      changes.push({ id: conn.id, priority: position + 1 });
-    }
-  });
-  return { list: next, changes: changes };
+  return { id: list[index].id, priority: other + 1 };
 }
 
 // psdRows turns the stored provider data into editable rows. A masked value or

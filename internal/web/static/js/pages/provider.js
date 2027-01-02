@@ -35,7 +35,7 @@ window.Alpine.data("providerPage", () => Object.assign({
   gone: false,
   working: {},
   edit: null,
-  add: { name: "", key: "", defaultModel: "", priority: "1", region: "", psd: [], check: null, checking: false, busy: false, error: "" },
+  add: { name: "", key: "", defaultModel: "", priority: "", region: "", psd: [], check: null, checking: false, busy: false, error: "" },
   bulk: { text: "", results: null, busy: false, error: "" },
   nodeForm: { name: "", prefix: "", apiType: "chat", baseUrl: "", error: "", busy: false },
   models: { items: [], disabled: [], byTarget: {}, test: {}, error: "", loading: false },
