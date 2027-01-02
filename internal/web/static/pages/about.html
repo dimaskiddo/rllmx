@@ -27,7 +27,7 @@
           <p class="rl-list-title" x-t="about.updateAvailable"></p>
           <p class="rl-hint"><span x-t="about.latest"></span> <a x-bind:href="check.url" target="_blank" rel="noopener" x-text="check.latest"></a><span x-show="check.releasedOn !== ''" x-text="' · ' + label('about.released') + ' ' + check.releasedOn"></span></p>
           <p class="rl-hint" x-t="about.updateHow"></p>
-          <p class="rl-hint"><code class="rl-code">rllmx artisan upgrade</code></p>
+          <p class="rl-hint"><code class="rl-code">rllmx upgrade</code></p>
           <div class="rl-actions" x-show="admin">
             <button type="button" class="btn btn-sm btn-primary" x-bind:disabled="upgrading" x-on:click="upgrade()"><span x-t="about.updateNow"></span></button>
           </div>

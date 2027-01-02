@@ -2,6 +2,7 @@ package tests
 
 import (
 	"os"
+	"path"
 	"regexp"
 	"strings"
 	"testing"
@@ -47,6 +48,18 @@ func TestTheBuildPinsTheBaselineCPU(t *testing.T) {
 	}
 }
 
+// hidesProfile reports whether an ignore rule matches the profile itself, so the
+// scratch directories `make pgo` creates can stay ignored.
+func hidesProfile(rule string) bool {
+	rule = strings.Trim(rule, "/")
+	for _, name := range []string{"default.pgo", "cmd/rllmx/default.pgo", "cmd/rllmx", "cmd"} {
+		if ok, _ := path.Match(rule, name); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // default.pgo is read by `go build` only when it exists and reaches the build
 // context, so a rule that ignores it turns the optimization off without a word.
 func TestTheProfileReachesTheBuild(t *testing.T) {
@@ -57,7 +70,10 @@ func TestTheProfileReachesTheBuild(t *testing.T) {
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
 			line = strings.TrimSpace(line)
-			if line != "" && !strings.HasPrefix(line, "!") && (strings.Contains(line, "pgo") || line == "*" || line == "cmd") {
+			if line == "" || strings.HasPrefix(line, "!") {
+				continue
+			}
+			if hidesProfile(line) {
 				t.Errorf("%s has %q, which can hide cmd/rllmx/default.pgo", name, line)
 			}
 		}

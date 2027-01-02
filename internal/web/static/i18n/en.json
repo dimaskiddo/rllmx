@@ -16,7 +16,7 @@
   "about.upToDate": "This build is the newest release.",
   "about.updateAvailable": "A newer release is available.",
   "about.updateBody": "This downloads the release, replaces this binary and restarts the router. A misconfigured host stays down until it is started again.",
-  "about.updateHow": "Or run `rllmx artisan upgrade` on the host: it downloads this platform's release, verifies its checksum, replaces the binary and restarts it.",
+  "about.updateHow": "Or run `rllmx upgrade` on the host: it downloads this platform's release, verifies its checksum, replaces the binary and restarts it.",
   "about.updateNow": "Update now",
   "about.updateTitle": "Install the newest release?",
   "about.versionTitle": "Version",

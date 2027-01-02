@@ -16,7 +16,7 @@
   "about.upToDate": "Build ini adalah rilis terbaru.",
   "about.updateAvailable": "Rilis yang lebih baru tersedia.",
   "about.updateBody": "Tindakan ini mengunduh rilis, mengganti biner ini, dan memulai ulang router. Host yang salah konfigurasi tetap mati sampai dinyalakan lagi.",
-  "about.updateHow": "Atau jalankan `rllmx artisan upgrade` di host: perintah itu mengunduh rilis untuk platform ini, memeriksa checksum, mengganti biner, lalu memulainya ulang.",
+  "about.updateHow": "Atau jalankan `rllmx upgrade` di host: perintah itu mengunduh rilis untuk platform ini, memeriksa checksum, mengganti biner, lalu memulainya ulang.",
   "about.updateNow": "Perbarui sekarang",
   "about.updateTitle": "Pasang rilis terbaru?",
   "about.versionTitle": "Versi",
